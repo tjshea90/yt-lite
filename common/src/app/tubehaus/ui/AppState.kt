@@ -237,14 +237,12 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     /** the list of chapters is open (kept here, not in the player's controls: they hide while the video plays) */
     var chaptersOpen by mutableStateOf(false)
 
-    /** someone else uses the app now: their library, recommendations, settings and server login */
+    /** someone else uses the app now: their library, recommendations and settings */
     fun switchPerson(id: String) {
         if (id == store.people.value.current) return
         playback.close()
         store.switchPerson(id)
-        sync.personChanged()
         stack.clear(); stack.add(homeRoot)
-        sync.refreshSoon()
     }
 
     /** a Short opened from a list: the Shorts player starts on it (then goes on with others) */

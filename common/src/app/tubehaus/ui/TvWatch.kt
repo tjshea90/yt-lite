@@ -268,7 +268,6 @@ fun TvWatch(app: AppState) {
         if (st.buffering || (pb.video != null && pb.stream == null && pb.error == null)) {
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(56.dp), color = Color.White, strokeWidth = 4.dp)
         }
-        SponsorPill(app, lifted = shown)
 
         // the top: what is playing
         AnimatedVisibility(shown && v != null, Modifier.align(Alignment.TopStart).fillMaxWidth(), enter = fadeIn(tween(Motion.MEDIUM)), exit = fadeOut(tween(Motion.MEDIUM))) {

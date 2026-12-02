@@ -825,7 +825,6 @@ private fun importFiles(app: AppState, takeout: String?, done: (Boolean) -> Unit
             return@openTextFiles done(profile)
         }
         app.fillSubInfo()
-        app.sync.importedLocally()
         app.toast(
             tr("Imported from {f}: {s} subscriptions, {h} history, {p} playlists")
                 .replace("{f}", if (takeout != null) "Google Takeout" else formats.joinToString(", ")).replace("{s}", "${t.subs}").replace("{h}", "${t.hist}").replace("{p}", "${t.playlists}") +

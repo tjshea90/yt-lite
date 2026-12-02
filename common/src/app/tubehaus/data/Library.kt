@@ -127,8 +127,6 @@ data class Settings(
     val volume: Float = 1f,
     /** the first-start screen that offers to bring subscriptions over has been seen */
     val welcomed: Boolean = false,
-    /** the invitation to the Discord server was shown (once) */
-    val discordAsked: Boolean = false,
     // focus: take away the parts of YouTube that pull you in, one switch each
     val hideThumbs: Boolean = false,
     val hideComments: Boolean = false,
@@ -164,10 +162,6 @@ data class Settings(
     val btnBoost: Boolean = false,
     /** the picture's look, the Picture button's sliders (kept until set back) */
     val picture: PictureFx = PictureFx(),
-    /** videos watched for a while, counted up to the one-time GitHub star note */
-    val watchedCount: Int = 0,
-    /** the GitHub star note was shown (once, ever) */
-    val starAsked: Boolean = false,
     /** the playback method picked in the player: "" the usual order, else a client (YouTube.methods) */
     val playMethod: String = "",
     /** the desktop window as it was left: size in dp, maximised */
@@ -196,15 +190,7 @@ data class Settings(
     val recentSearches: List<String> = emptyList(),
     val hideShorts: Boolean = false,
     val hideRelated: Boolean = false,
-    /** a TubeHaus server the library syncs with ("" = none, see ServerSync), and its login if it has one */
-    val server: String = "",
-    val serverUser: String = "",
-    val serverPass: String = "",
-    /** a sign-in from the server's page in the browser (single sign-on), used instead of a password */
-    val serverToken: String = "",
-    /** videos come through the server (true), or straight from YouTube with the server only for the library (#206) */
-    val serverPlayback: Boolean = true,
-    /** once a day: a newer app version, and the stream client list (engine/Remote.kt) */
+    /** once a day: the stream client list, YouTube's fixes (engine/Remote.kt) */
     val checkUpdates: Boolean = true,
     /** text size: 1 normal, up to 1.5 */
     val textScale: Float = 1f,
@@ -244,18 +230,8 @@ data class Settings(
     val ambient: Boolean = true,
     /** the "Most replayed" wave over the seek bar */
     val heatmap: Boolean = true,
-    /** DeArrow: titles (and with [dearrowThumbs] thumbnails) people chose instead of clickbait */
-    val dearrow: Boolean = true,
-    val dearrowThumbs: Boolean = true,
-    /** the dislike count under a video (Return YouTube Dislike's estimate) */
-    val showDislikes: Boolean = true,
-    /** SponsorBlock: the parts people marked in videos; the kinds in [sponsorCats] are skipped by themselves */
-    val sponsor: Boolean = true,
-    val sponsorCats: List<String> = listOf("sponsor", "selfpromo", "interaction"),
+    /** when the YouTube fixes were last fetched (epoch ms) */
     val checkedAt: Long = 0,
-    val skipVersion: String = "",
-    /** the version last opened: when the app opens on a newer one, it shows what's new */
-    val seenVersion: String = "",
     /** the speed you chose for a channel (id -> speed): its videos start at it */
     val channelSpeed: Map<String, Float> = emptyMap(),
     /** a speed changed while watching is kept for that channel (else it becomes the speed of every video) */
@@ -293,9 +269,6 @@ data class Settings(
     val nearAllowed: List<String> = emptyList(),
     /** channels whose new videos are saved by themselves (ui/AutoSave.kt): channel id → from when (epoch s) */
     val autoSave: Map<String, Long> = emptyMap(),
-    /** extra CA / server certificates (PEM) trusted when connecting to a TubeHaus server over HTTPS,
-     *  for self-hosted instances with their own certificate authority (internal / local SSL) */
-    val serverCerts: List<String> = emptyList(),
     /** the sound (ui/Sound.kt): loudness matching; the equalizer and effects, for music and (with [soundVideo]) videos */
     val soundNorm: Boolean = true,
     val soundVideo: Boolean = false,

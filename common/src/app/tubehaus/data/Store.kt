@@ -170,7 +170,7 @@ class Store(dir: Path) {
         people.update { p -> p.copy(pins = if (pin == null) p.pins - id else p.pins + (id to pinHash(id, pin))) }
         people.flushNow()
     }
-    private fun pinHash(id: String, pin: String) = app.tubehaus.engine.sha256("tubehaus-person:$id:$pin".encodeToByteArray()).hex()
+    private fun pinHash(id: String, pin: String) = java.security.MessageDigest.getInstance("SHA-256").digest("tubehaus-person:$id:$pin".encodeToByteArray()).hex()
 
     /** someone else on this device leaves: their folder is deleted (never the one using it now) */
     fun removePerson(id: String) {
