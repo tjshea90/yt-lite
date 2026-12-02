@@ -108,7 +108,7 @@ Debug APK (unminified) is 42.7 MB — that is NOT what ships. The dex (6.4 MB) i
 - M2 (`milestone(m2-signin)`): TV device-code sign-in, encrypted vault, Bearer on TV client, account settings + diagnostics, Premium-aware codec order, solver memory release.
 - M2c (`milestone(m2c-quickjs)`): QuickJS link solver + `SolverChain` (the sign-in no longer depends on the tablet's WebView version).
 - M3 (`milestone(m3-ytlite)`, v1.0.0): YT Lite — quality setting, data-line purge, Wellbeing/Import/Export/Region removal, audit trims, rename, README/NOTICE/AUDIT.
-- M4 (`milestone(m4-features-hw)`, v1.1.0, after the user's first on-tablet report): SponsorBlock, DeArrow, Return YouTube Dislike and LRCLIB lyrics restored behind one switch each (Settings → Integrations; lyrics also under
+- M4 (`milestone(m4-features-hw)`, v1.1.0, made 2026-12-02 after the user's first on-tablet report): SponsorBlock, DeArrow, Return YouTube Dislike and LRCLIB lyrics restored behind one switch each (Settings → Integrations; lyrics also under
   Music), all default ON, plain unauthenticated requests (`IntegrationsTest`, 16 tests); hardware pass (decoder fallback, RGB_565 pictures on weak devices, network wake mode while playing, `Cipher.readyWithin` so a cold
   solver never makes an ordinary play wait, QuickJS thread at background priority, opt-in "Lighter video picture", richer diagnostics report); fixed an upstream bug where a lyrics lookup cancelled by skipping to the next
   song was remembered as "no lyrics"; the lyrics screen cache is bounded; docs (README network table, AUDIT §3/§5/§6/§7, NOTICE).
