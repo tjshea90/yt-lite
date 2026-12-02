@@ -130,8 +130,19 @@ Plan / order (each = one checkpoint). ORDER CHANGED: audit/trims first (paths st
        KEPT on purpose: the taste-profile export/import inside Settings → Your data → "What TubeHaus learned about you" (the user listed only 3 rows), "Import a playlist" (Music, a URL import), "Save to one file" (downloads).
 5. [x] Quality: `engine/Quality.kt` (pure picker, `QualityTest` 16 tests) + Settings → Quality → "Default video quality" (720p default, ALL networks; 2160…144 + Best available);
        every video starts pinned at that height or the next best available, highest bitrate, Premium-labelled format leads at its tier unless a codec was picked by hand; player menu "Auto" = adaptive.
-6. [ ] Audit + trims (NEXT): release dex by package (apkanalyzer), dead code (Sabr*, TV UI `Tv*.kt`/`tvMode`, Car/Auto, desktop-only Settings "system"/shortcuts, hover bits, `th_sabrcheck`), unused imports,
-       `TubeApp` startup path, background work, caches, R8, baseline profile → write `AUDIT.md` (evidence + what is NOT verified on a device).
+6. [ ] Audit + trims (IN PROGRESS). Measured on the release APK after step 5 (7,303,011 B; dex 6.26 MB ≈ compose 1.54 MB, app 1.47 MB, media3 1.18 MB; no app baseline profile
+       existed: `assets/dexopt/baseline.prof` is only the libraries' 5.9 KB). Work packages, each = compile + checkpoint; tick when committed:
+       WP1 [ ] SABR purge: `Sabr.host` is permanently null so every SABR branch is dead; keep only the loopback server LiveDvr needs (new tiny server inside `LiveDvr.kt`), delete
+               `Sabr.kt`/`SabrLive.kt`/`SabrHost.kt`/`SabrIndex.kt`/`SabrCheck.kt` + SABR branches in `YouTube.kt` (`stream`, `device`, `liveOr`, `sabr`, `prewarm`, `methods`), `Clients.WEB_SABR` if unused.
+       WP2 [ ] Android Auto/Car removal (impossible without Google Play Services): `CarLibrary`+`ArtProvider`+manifest provider/meta-data/MediaBrowserService action/`automotive_app_desc.xml`;
+               KEEP `CarPlayer` (rename `SessionPlayer`: Next/Previous go through the app's queue for the notification and headset buttons); `PlaybackService` → `MediaSessionService`.
+       WP3 [ ] Nearby devices (LAN UDP peers of other TubeHaus apps; a data line to non-Google/YouTube peers, pointless with one device): `Nearby.kt`, `cast/Lan.kt`, `NearbyHub/Banner/Ask`, settings fields + rows, `Platform.nearby`, TubeApp lock.
+       WP4 [ ] TV UI removal: `TvApp/TvBrowse/TvWatch.kt`, `tvMode`, leanback manifest bits + `tv_banner`; `Platform.tv` stays a constant false and R8 `-assumevalues` folds the leftover `if (tv)` branches.
+       WP5 [ ] Compose hot paths: `tvClickable` per-card middle-click `pointerInput` + `NewWindow` (desktop only), `hoverable`/`HoverPreview` per card, `Settings.ambient` default ON→OFF (its glow redraws a huge `saveLayer`
+               on the GPU ~60 fps during playback: the biggest measured-by-reading cost on a Mali-G52), leftover `uploadAlerts` field, desktop-only Settings "system" category/`Platform.hasTray/canAutostart/canStayOnTop/blankPointer`.
+       WP6 [ ] Baseline profile `android/src/main/baseline-prof.txt` (wildcards over `app/tubehaus/**` + coil/okio/okhttp/serialization/media3 hot paths; unmeasured, cannot hurt).
+       WP7 [ ] R8/packaging: `-assumevalues` for `tv`, exclude `kotlin/**/*.kotlin_builtins`; `AUDIT.md` with the numbers and the NOT-verified list.
+       Not worth it (measured/decided, put in AUDIT.md): custom ExoPlayer extractor list (~100 KB), dropping `media3-ui` (recyclerview 90 KB is pulled by `PlayerView`), license files (30 KB).
 1. [ ] Rename (own commit, mechanical): package `app.tubehaus`→`app.ytlite`, applicationId, label "YT Lite", strings, keystore, CI (`fetch-depth: 0`, artifact/asset names), `sync-clients.yml`, docs.
 7. [ ] Verify: `assembleDebug`, `testDebugUnitTest`, `assembleRelease`, `python3 tools/apicheck.py`, APK size vs 7,548,883 B, `/code-review` of the diff; update README/CLAUDE.md/HANDOFF;
        milestone commit `milestone(m3-ytlite): …`; send the APK; rename repo + make public LAST (scan for secrets first; if the cloud proxy refuses, tell the user the two clicks).
