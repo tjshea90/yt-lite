@@ -40,8 +40,6 @@ interface Platform {
     fun readableImage(b: coil3.request.ImageRequest.Builder): coil3.request.ImageRequest.Builder = b
     /** Google Cast: the TVs on this Wi-Fi to send videos to (Android, the desktop); null where there is none */
     val caster: Caster? get() = null
-    /** the computer: a second, silent player for the video under the pointer (Components.HoverPreview); null elsewhere */
-    val previewPlayer: VideoPlayer? get() = null
     /** iPad and iPhone: the AirPlay button in the player's controls; null elsewhere */
     val airplay: (@Composable (Modifier) -> Unit)? get() = null
     /** the player's button that moves the video into a small window over other apps (Android phones, iPhone and iPad) */
@@ -65,8 +63,6 @@ interface Platform {
     /** a share sheet where there is one; false when the link was copied to the clipboard instead */
     fun share(title: String, url: String): Boolean
     fun openExternal(url: String)
-    /** a computer: [v] in a window of its own (a middle click on it), this one left as it is; false where there is none */
-    fun newWindow(v: app.tubehaus.engine.Video, queue: List<app.tubehaus.engine.Video>): Boolean = false
     /** asks where to save [bytes]; calls [done] with true when written */
     fun saveFile(name: String, mime: String, bytes: ByteArray, done: (Boolean) -> Unit)
     /** lets the user pick a file; calls [done] with its text (null when cancelled) */

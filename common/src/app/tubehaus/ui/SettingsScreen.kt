@@ -262,7 +262,7 @@ private fun NavButton(k: Cat, on: Boolean, pill: Boolean, onClick: () -> Unit) {
     val bg by animateColorAsState(if (on) accentSoft else if (pill) c.surfaceContainer else Color.Transparent, tween(Motion.SHORT))
     Row(
         (if (pill) Modifier.height(36.dp) else Modifier.fillMaxWidth().height(44.dp))
-            .tvClickable(shape, sink = 0.96f, onClick = onClick).clip(shape).background(bg)
+            .pressable(shape, sink = 0.96f, onClick = onClick).clip(shape).background(bg)
             .padding(start = if (pill) 11.dp else 12.dp, end = if (pill) 14.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -277,7 +277,7 @@ private fun CatCard(icon: Symbol, title: String, sub: String, onClick: () -> Uni
     val c = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceContainer)
-            .tvClickable(RoundedCornerShape(16.dp), onClick = onClick).padding(horizontal = 14.dp, vertical = 14.dp),
+            .pressable(RoundedCornerShape(16.dp), onClick = onClick).padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Teal.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
@@ -870,7 +870,7 @@ private fun Seg(title: String, sel: String, options: List<Pair<String, String>>,
                 Box(
                     (if (phone) Modifier.weight(1f) else Modifier).fillMaxHeight().heightIn(min = 34.dp)
                         .then(if (on && !dark) Modifier.shadow(2.dp, seg) else Modifier)
-                        .tvClickable(seg, sink = 0.96f) { pick(k) }.clip(seg).background(bg)
+                        .pressable(seg, sink = 0.96f) { pick(k) }.clip(seg).background(bg)
                         .padding(horizontal = if (phone) 4.dp else 14.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center,
                 ) {

@@ -78,7 +78,7 @@ fun TranscriptPanel(app: AppState, onClose: (() -> Unit)?) {
                 val all = s?.captions ?: emptyList()
                 if (cap != null) Box {
                     Text(cap.name + (to?.let { t -> " → " + (LANGS.firstOrNull { it.first == t }?.second ?: t) } ?: "") + if (all.size > 1) " ▾" else "",
-                        Modifier.then(if (all.size > 1) Modifier.tvClickable(RoundedCornerShape(6.dp)) { langs = true } else Modifier),
+                        Modifier.then(if (all.size > 1) Modifier.pressable(RoundedCornerShape(6.dp)) { langs = true } else Modifier),
                         style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1)
                     DropdownMenu(langs, onDismissRequest = { langs = false }) {
                         for (x in all) DropdownMenuItem(text = { Text(x.name) }, onClick = { langs = false; picked = x })
@@ -135,7 +135,7 @@ fun TranscriptPanel(app: AppState, onClose: (() -> Unit)?) {
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 8.dp)
                                 .background(if (now) c.secondaryContainer else c.background.copy(alpha = 0f), RoundedCornerShape(10.dp))
-                                .tvClickable(RoundedCornerShape(10.dp)) { app.player.seekTo(line.startMs); app.player.play() }
+                                .pressable(RoundedCornerShape(10.dp)) { app.player.seekTo(line.startMs); app.player.play() }
                                 .padding(horizontal = 8.dp, vertical = 8.dp),
                         ) {
                             Box(Modifier.width(64.dp)) {

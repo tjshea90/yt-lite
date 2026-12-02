@@ -183,7 +183,7 @@ private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPag
         // the first line of the description and "...more", which opens everything about the channel
         val first = h?.description?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() } ?: ""
         if (h != null && (first.isNotEmpty() || h.aboutToken != null)) Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp).tvClickable { onAbout() }.padding(horizontal = 8.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp).pressable { onAbout() }.padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (first.isNotEmpty()) Text(first, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -192,7 +192,7 @@ private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPag
         }
         // "jeongmilssaem.com and 4 more links", which opens the same panel
         if (h != null && h.linkText.isNotEmpty()) Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp).tvClickable { onAbout() }.padding(horizontal = 8.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp).pressable { onAbout() }.padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Sym.Link.outline, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -255,10 +255,10 @@ private fun FeaturedVideo(app: AppState, v: Video, text: String) {
                 maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
         }
     }
-    if (LocalCompact.current) Column(Modifier.fillMaxWidth().tvClickable { app.watch(v) }.padding(bottom = 8.dp)) {
+    if (LocalCompact.current) Column(Modifier.fillMaxWidth().pressable { app.watch(v) }.padding(bottom = 8.dp)) {
         if (thumbs) Thumb(v, app, Modifier.fillMaxWidth().padding(horizontal = 12.dp), rounded = 16)
         info(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-    } else Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).tvClickable { app.watch(v) }) {
+    } else Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).pressable { app.watch(v) }) {
         if (thumbs) Thumb(v, app, Modifier.width(420.dp), rounded = 16)
         info(Modifier.weight(1f).padding(horizontal = 16.dp))
     }
@@ -294,19 +294,19 @@ private fun Tile(app: AppState, item: Item, queue: List<Video>) {
     val calm = app.store.settings.value.calm
     val thumbs = !app.store.settings.value.hideThumbs
     when (item) {
-        is Video -> if (item.short) Column(Modifier.width(150.dp).tvClickable(RoundedCornerShape(12.dp)) { app.watch(item) }) {
+        is Video -> if (item.short) Column(Modifier.width(150.dp).pressable(RoundedCornerShape(12.dp)) { app.watch(item) }) {
             Box(Modifier.fillMaxWidth().aspectRatio(9f / 16f).clip(RoundedCornerShape(12.dp))) {
                 if (thumbs) Img(item.thumb, Modifier.fillMaxSize())
                 else Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
             }
             Text(item.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             if (!calm && item.viewsText.isNotEmpty()) Text(item.viewsText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else Column(Modifier.width(220.dp).tvClickable(RoundedCornerShape(12.dp)) { app.watch(item, queue.dropWhile { it.id != item.id }.drop(1)) }) {
+        } else Column(Modifier.width(220.dp).pressable(RoundedCornerShape(12.dp)) { app.watch(item, queue.dropWhile { it.id != item.id }.drop(1)) }) {
             if (thumbs) Thumb(item, app, Modifier.fillMaxWidth(), rounded = 12)
             Text(item.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             Text(item.subline(calm, withAuthor = false), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
-        is Playlist -> Column(Modifier.width(220.dp).tvClickable(RoundedCornerShape(12.dp)) { app.go(Screen.Playlist(item.id, item.title)) }) {
+        is Playlist -> Column(Modifier.width(220.dp).pressable(RoundedCornerShape(12.dp)) { app.go(Screen.Playlist(item.id, item.title)) }) {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))) {
                 if (thumbs) Img(item.thumb, Modifier.fillMaxSize()) else Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
                 if (item.countText.isNotEmpty()) Row(
@@ -319,7 +319,7 @@ private fun Tile(app: AppState, item: Item, queue: List<Video>) {
             }
             Text(item.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         }
-        is Channel -> Column(Modifier.width(110.dp).tvClickable(RoundedCornerShape(12.dp)) { app.go(Screen.Channel(item.id, item.name)) },
+        is Channel -> Column(Modifier.width(110.dp).pressable(RoundedCornerShape(12.dp)) { app.go(Screen.Channel(item.id, item.name)) },
             horizontalAlignment = Alignment.CenterHorizontally) {
             Avatar(item.avatar, 88)
             Text(item.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
@@ -423,7 +423,7 @@ private fun ChannelAboutSheet(app: AppState, h: ChannelPage, onClose: () -> Unit
             val a = info
             if (a != null && a.links.isNotEmpty()) item { Heading(tr("Links")) }
             if (a != null) items(a.links) { l ->
-                Row(Modifier.fillMaxWidth().tvClickable { app.openLink(l.url) }.padding(vertical = 8.dp, horizontal = 4.dp),
+                Row(Modifier.fillMaxWidth().pressable { app.openLink(l.url) }.padding(vertical = 8.dp, horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
                         if (l.icon.isNotEmpty()) Img(l.icon, Modifier.size(20.dp), crop = false) else Icon(Sym.Link.outline, null, Modifier.size(20.dp))
@@ -458,7 +458,7 @@ private fun Heading(text: String) {
 
 @Composable
 private fun InfoRow(icon: ImageVector, text: String, onClick: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.tvClickable(onClick = onClick) else Modifier).padding(vertical = 8.dp, horizontal = 4.dp),
+    Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.pressable(onClick = onClick) else Modifier).padding(vertical = 8.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, Modifier.size(24.dp))
         Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 16.dp))

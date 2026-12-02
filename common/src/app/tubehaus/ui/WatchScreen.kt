@@ -606,7 +606,7 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
           Box(Modifier.clip(RoundedCornerShape(20.dp))) {
             Row(Modifier.height(40.dp).background(MaterialTheme.colorScheme.surfaceVariant),
                 verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.fillMaxHeight().tvClickable(RoundedCornerShape(20.dp), sink = 0.94f) {
+                Row(Modifier.fillMaxHeight().pressable(RoundedCornerShape(20.dp), sink = 0.94f) {
                     app.store.setInList("likes", v, !liked)
                     if (!liked) { Learn.nudgeChannel(app.store, v.channelId, v.author, 1.0); pop(upPop) }
                 }.padding(start = 12.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -616,7 +616,7 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
                     if (n.isNotEmpty()) Text(n, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
                 }
                 Box(Modifier.width(1.dp).height(20.dp).background(MaterialTheme.colorScheme.outline))
-                Box(Modifier.fillMaxHeight().tvClickable(RoundedCornerShape(20.dp), sink = 0.94f) {
+                Box(Modifier.fillMaxHeight().pressable(RoundedCornerShape(20.dp), sink = 0.94f) {
                     app.store.setInList("dislikes", v, !disliked)
                     if (!disliked) { Learn.nudgeChannel(app.store, v.channelId, v.author, -1.5); pop(downPop) }
                 }.padding(start = 10.dp, end = 12.dp), contentAlignment = Alignment.Center) {
@@ -650,7 +650,7 @@ private fun DownloadChip(app: AppState, v: Video) {
 @Composable
 private fun Chip(icon: ImageVector, label: String, onClick: () -> Unit) {
     Row(
-        Modifier.height(40.dp).tvClickable(RoundedCornerShape(20.dp), sink = 0.94f, onClick = onClick).clip(RoundedCornerShape(20.dp))
+        Modifier.height(40.dp).pressable(RoundedCornerShape(20.dp), sink = 0.94f, onClick = onClick).clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -804,7 +804,7 @@ private fun CommentsTeaser(token: String, count: String = "", open: () -> Unit) 
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(18.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .tvClickable(onClick = open).padding(12.dp),
+            .pressable(onClick = open).padding(12.dp),
     ) {
         // "Comments 1.2K", as YouTube's
         Row(verticalAlignment = Alignment.Bottom) {

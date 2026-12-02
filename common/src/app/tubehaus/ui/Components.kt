@@ -1,7 +1,5 @@
 package app.tubehaus.ui
 
-import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -115,57 +113,21 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 
 /**
- * TV: the remote moves a focus from card to card, and the selected one has to show from across
- * the room: it gets a teal frame and grows a little. Elsewhere this does nothing.
+ * clickable as in YouTube's app: the card sinks a little and a soft grey shape comes up behind it (no ripple),
+ * quickly in and slowly out; [onLongClick] is holding it (the card's ⋮ menu).
  */
 @Composable
-fun Modifier.tvFocus(shape: Shape = RoundedCornerShape(12.dp)): Modifier {
-    if (!TV) return this
-    var on by remember { mutableStateOf(false) }
-    val grow by animateFloatAsState(if (on) 1.04f else 1f, tween(Motion.SHORT, easing = Motion.standard))
-    return this.graphicsLayer { scaleX = grow; scaleY = grow }
-        .onFocusChanged { on = it.hasFocus }
-        .let { if (on) it.border(3.dp, Teal, shape) else it }
-}
-
-/** a middle click on a card (a computer): the video it opens goes to a window of its own ([AppState.watch]) */
-object NewWindow { var next = false }
-
-/**
- * clickable, and on a TV with [tvFocus]'s frame instead of a tint over the whole card;
- * [onLongClick] is holding OK on the remote (the card's ⋮ menu). On a touch screen or with a mouse
- * it is pressed as in YouTube's app: the card sinks a little and a soft grey shape comes up behind
- * it (no ripple), quickly in and slowly out.
- */
-@Composable
-fun Modifier.tvClickable(shape: Shape = RoundedCornerShape(12.dp), onLongClick: (() -> Unit)? = null, sink: Float = 0.97f, onClick: () -> Unit): Modifier {
-    if (!TV) {
-        val touch = remember { MutableInteractionSource() }
-        val pressed by touch.collectIsPressedAsState()
-        // let go: a button springs back (the web's buttons), a card settles
-        val sink by animateFloatAsState(if (pressed) sink else 1f,
-            if (pressed) tween(Motion.SHORT, easing = Motion.standard) else if (sink < 0.96f) spring(0.5f, Spring.StiffnessMedium) else tween(Motion.MEDIUM, easing = Motion.standard))
-        val shade by animateFloatAsState(if (pressed) 0.1f else 0f, tween(if (pressed) 90 else Motion.LONG, easing = Motion.standard))
-        val ink = MaterialTheme.colorScheme.onSurface
-        val click = androidx.compose.runtime.rememberUpdatedState(onClick)
-        return graphicsLayer { scaleX = sink; scaleY = sink }
-            // the mouse's middle button: as a click, with a video going to a new window
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                        if (e.type == androidx.compose.ui.input.pointer.PointerEventType.Press && e.buttons.let { b -> b.isTertiaryPressed && !b.isPrimaryPressed }) {
-                            e.changes.forEach { it.consume() }
-                            NewWindow.next = true
-                            try { click.value() } finally { NewWindow.next = false }
-                        }
-                    }
-                }
-            }
-            .drawBehind { if (shade > 0f) drawOutline(shape.createOutline(size, layoutDirection, this), ink.copy(alpha = shade)) }
-            .combinedClickable(touch, indication = null, role = Role.Button, onLongClick = onLongClick, onClick = onClick)
-    }
-    return tvFocus(shape).combinedClickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onLongClick = onLongClick, onClick = onClick)
+fun Modifier.pressable(shape: Shape = RoundedCornerShape(12.dp), onLongClick: (() -> Unit)? = null, sink: Float = 0.97f, onClick: () -> Unit): Modifier {
+    val touch = remember { MutableInteractionSource() }
+    val pressed by touch.collectIsPressedAsState()
+    // let go: a button springs back (the web's buttons), a card settles
+    val sink by animateFloatAsState(if (pressed) sink else 1f,
+        if (pressed) tween(Motion.SHORT, easing = Motion.standard) else if (sink < 0.96f) spring(0.5f, Spring.StiffnessMedium) else tween(Motion.MEDIUM, easing = Motion.standard))
+    val shade by animateFloatAsState(if (pressed) 0.1f else 0f, tween(if (pressed) 90 else Motion.LONG, easing = Motion.standard))
+    val ink = MaterialTheme.colorScheme.onSurface
+    return graphicsLayer { scaleX = sink; scaleY = sink }
+        .drawBehind { if (shade > 0f) drawOutline(shape.createOutline(size, layoutDirection, this), ink.copy(alpha = shade)) }
+        .combinedClickable(touch, indication = null, role = Role.Button, onLongClick = onLongClick, onClick = onClick)
 }
 
 /**
@@ -175,14 +137,13 @@ fun Modifier.tvClickable(shape: Shape = RoundedCornerShape(12.dp), onLongClick: 
 @Composable
 fun Chip(selected: Boolean, onClick: () -> Unit, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null) {
     val c = MaterialTheme.colorScheme
-    // YouTube's chips: rounded rectangles (a TV keeps the pills, easier to see from the sofa)
-    val tvChip = TV
-    val shape = if (tvChip) RoundedCornerShape(50) else RoundedCornerShape(8.dp)
+    // YouTube's chips: rounded rectangles
+    val shape = RoundedCornerShape(8.dp)
     // the colours turn over smoothly when it is chosen
     val bg by animateColorAsState(if (selected) c.onSurface else c.surfaceVariant, tween(Motion.SHORT))
     val fg by animateColorAsState(if (selected) c.surface else c.onSurface, tween(Motion.SHORT))
     Row(
-        Modifier.height(if (tvChip) 36.dp else 32.dp).tvClickable(shape, sink = 0.94f, onClick = onClick).semantics { this.selected = selected }.clip(shape).background(bg)
+        Modifier.height(32.dp).pressable(shape, sink = 0.94f, onClick = onClick).semantics { this.selected = selected }.clip(shape).background(bg)
             .padding(horizontal = if (icon != null && label.isEmpty()) 10.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -191,10 +152,6 @@ fun Chip(selected: Boolean, onClick: () -> Unit, label: String, icon: androidx.c
         if (label.isNotEmpty()) Text(label, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
-
-/** on a TV the remote skips this (a button inside a card, reached by holding OK instead) */
-@Composable
-fun Modifier.notOnTv(): Modifier = if (TV) focusProperties { canFocus = false } else this
 
 @Composable
 fun Img(url: String, modifier: Modifier = Modifier, crop: Boolean = true) {
@@ -270,9 +227,7 @@ private object ChannelAvatars {
 @Composable
 fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int = 16) {
     val pos = app.store.lib.state.value.pos[v.id]
-    val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val hovered by hover.collectIsHoveredAsState()
-    Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(rounded.dp)).hoverable(hover)) {
+    Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(rounded.dp))) {
         if (v.author.endsWith("- Topic") || v.author.endsWith("- 주제")) {
             // a song's picture is its square cover in grey bars: the cover sharp in the middle, a blur of it behind
             // (YouTube's 16:9 picture of it: the cover is its middle square; the 4:3 one has bars all round)
@@ -282,7 +237,6 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
             Box(Modifier.fillMaxSize().background(Color(0x33000000)))
             Img(art, Modifier.fillMaxHeight().aspectRatio(1f).align(Alignment.Center))
         } else Img(v.thumb, Modifier.fillMaxSize())
-        HoverPreview(v, app, hovered)
         val label = v.badge()
         if (label.isNotEmpty()) {
             Text(
@@ -372,7 +326,7 @@ fun VideoMenu(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>> = e
     var pick by remember { mutableStateOf(false) }
     val sheet = LocalCompact.current && TOUCH
     Box {
-        IconButton(onClick = { open = true }, modifier = Modifier.size(32.dp).notOnTv()) {
+        IconButton(onClick = { open = true }, modifier = Modifier.size(32.dp)) {
             Icon(Sym.MoreVert.fill, tr("More"), modifier = Modifier.size(18.dp))
         }
         if (!sheet) DropdownMenu(open, onDismissRequest = { open = false }) {
@@ -426,13 +380,13 @@ fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     val phone = LocalCompact.current
     val bleed = phone && TOUCH
     Column(Modifier.fillMaxWidth().padding(horizontal = if (phone && !bleed) 12.dp else 0.dp)
-        .warmOnPress(app, v).tvClickable(RoundedCornerShape(if (bleed) 0.dp else 18.dp), onLongClick = { menu.value = true }) { app.watch(v, queue) }.padding(bottom = if (bleed) 20.dp else if (phone) 22.dp else 32.dp)
+        .warmOnPress(app, v).pressable(RoundedCornerShape(if (bleed) 0.dp else 18.dp), onLongClick = { menu.value = true }) { app.watch(v, queue) }.padding(bottom = if (bleed) 20.dp else if (phone) 22.dp else 32.dp)
         .let { m -> if (app.store.settings.value.dimWatched && app.current == Screen.Subs && app.store.lib.state.value.hist.any { it.id == v.id }) m.alpha(0.45f) else m }) {
         if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = if (bleed) 0 else 16)
         Row(Modifier.padding(top = if (phone) 10.dp else 12.dp, start = if (bleed) 12.dp else 0.dp, end = if (bleed) 4.dp else 0.dp)) {
             if (v.channelId.isNotEmpty()) {
                 Avatar(channelAvatar(app, v.channelId, v.avatar), 36,
-                    Modifier.notOnTv().clickable { app.go(Screen.Channel(v.channelId, v.author)) })
+                    Modifier.clickable { app.go(Screen.Channel(v.channelId, v.author)) })
                 Spacer(Modifier.width(12.dp))
             }
             Column(Modifier.weight(1f)) {
@@ -455,7 +409,7 @@ fun VideoRow(v: Video, app: AppState, queue: List<Video> = emptyList(), extra: L
     // a narrow column (a small window, a split screen): the picture gives way so the title stays readable
     androidx.compose.foundation.layout.BoxWithConstraints { val tw = minOf(thumbWidth, maxWidth * 0.42f)
     Row(
-        Modifier.fillMaxWidth().let { if (onClick == null) it.warmOnPress(app, v) else it }.tvClickable(RoundedCornerShape(16.dp), onLongClick = { menu.value = true }) { if (onClick != null) onClick() else app.watch(v, queue) }.padding(horizontal = 12.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().let { if (onClick == null) it.warmOnPress(app, v) else it }.pressable(RoundedCornerShape(16.dp), onLongClick = { menu.value = true }) { if (onClick != null) onClick() else app.watch(v, queue) }.padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         // big: YouTube's search results on a computer, a large picture and a larger title beside it
         if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.width(tw), rounded = if (big) 18 else 12)
@@ -474,7 +428,7 @@ fun VideoRow(v: Video, app: AppState, queue: List<Video> = emptyList(), extra: L
 @Composable
 fun ChannelRow(c: Channel, app: AppState) {
     Row(
-        Modifier.fillMaxWidth().tvClickable(RoundedCornerShape(16.dp)) { app.go(Screen.Channel(c.id, c.name)) }.padding(horizontal = 12.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().pressable(RoundedCornerShape(16.dp)) { app.go(Screen.Channel(c.id, c.name)) }.padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // the picture at the start (it sat alone in the middle of a thumbnail's width)
@@ -491,7 +445,7 @@ fun ChannelRow(c: Channel, app: AppState) {
 @Composable
 fun PlaylistRow(p: Playlist, app: AppState) {
     Row(
-        Modifier.fillMaxWidth().tvClickable(RoundedCornerShape(16.dp)) { app.go(Screen.Playlist(p.id, p.title)) }.padding(horizontal = 12.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().pressable(RoundedCornerShape(16.dp)) { app.go(Screen.Playlist(p.id, p.title)) }.padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         // with thumbnails off the box stays (it carries the video count) but is left plain
         Box(Modifier.width(if (app.store.settings.value.hideThumbs) 72.dp else 168.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))) {
@@ -866,7 +820,7 @@ fun PillButton(
     Row(
         modifier.height(height).graphicsLayer { alpha = if (enabled) 1f else 0.4f }.clip(PillShape)
             .background(if (filled) c.onSurface else c.surfaceVariant)
-            .then(if (enabled) Modifier.tvClickable(PillShape, sink = 0.94f, onClick = onClick) else Modifier)
+            .then(if (enabled) Modifier.pressable(PillShape, sink = 0.94f, onClick = onClick) else Modifier)
             .padding(horizontal = if (label.isEmpty()) 12.dp else 18.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -885,7 +839,7 @@ fun RoundIcon(
 ) {
     val c = MaterialTheme.colorScheme
     Box(
-        modifier.size(size).tvClickable(CircleShape, sink = 0.9f, onClick = onClick).clip(CircleShape).background(if (on) accentSoft else c.surfaceVariant),
+        modifier.size(size).pressable(CircleShape, sink = 0.9f, onClick = onClick).clip(CircleShape).background(if (on) accentSoft else c.surfaceVariant),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, label, Modifier.size(size * 0.5f), tint = if (on) accent else if (tint != Color.Unspecified) tint else c.onSurface)
@@ -918,7 +872,7 @@ fun GroupRow(
     val c = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(c.surfaceContainer)
-            .tvClickable(RoundedCornerShape(6.dp), onClick = onClick).padding(horizontal = 18.dp, vertical = if (sub.isEmpty()) 18.dp else 12.dp),
+            .pressable(RoundedCornerShape(6.dp), onClick = onClick).padding(horizontal = 18.dp, vertical = if (sub.isEmpty()) 18.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, Modifier.size(24.dp), tint = accent)
@@ -935,7 +889,7 @@ fun GroupRow(
 @Composable
 fun ShelfTitle(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, onMore: (() -> Unit)? = null, end: (@Composable () -> Unit)? = null) {
     Row(
-        Modifier.fillMaxWidth().then(if (onMore != null) Modifier.tvClickable(RoundedCornerShape(12.dp), onClick = onMore) else Modifier)
+        Modifier.fillMaxWidth().then(if (onMore != null) Modifier.pressable(RoundedCornerShape(12.dp), onClick = onMore) else Modifier)
             .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1123,13 +1077,13 @@ fun BigCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 7.dp)
             .clip(shape).background(c.surfaceContainer)
-            .tvClickable(shape, onLongClick = { menu.value = true }) { app.watch(v, queue) }.padding(8.dp),
+            .pressable(shape, onLongClick = { menu.value = true }) { app.watch(v, queue) }.padding(8.dp),
     ) {
         if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 18)
         Row(Modifier.padding(top = 10.dp, start = 2.dp, bottom = 4.dp)) {
             if (v.channelId.isNotEmpty()) {
                 Avatar(channelAvatar(app, v.channelId, v.avatar), 34,
-                    Modifier.notOnTv().clickable { app.go(Screen.Channel(v.channelId, v.author)) })
+                    Modifier.clickable { app.go(Screen.Channel(v.channelId, v.author)) })
                 Spacer(Modifier.width(10.dp))
             }
             Column(Modifier.weight(1f)) {
@@ -1156,7 +1110,7 @@ fun HeroCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
         // a phone: the picture as it is; a computer: a wide banner cut from it, so it doesn't fill the window
         Modifier.fillMaxWidth().padding(horizontal = if (phone) 12.dp else 5.dp).padding(bottom = 18.dp, top = 4.dp)
             .aspectRatio(if (phone) 16f / 9f else 2.6f)
-            .clip(shape).tvClickable(shape, onLongClick = { menu.value = true }) { app.watch(v, queue) },
+            .clip(shape).pressable(shape, onLongClick = { menu.value = true }) { app.watch(v, queue) },
     ) {
         Img(if (phone || app.platform.weak) v.thumb else v.thumbHigh, Modifier.fillMaxSize())
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color(0xD9000000))))
@@ -1201,7 +1155,7 @@ fun ResumeCard(app: AppState) {
     Row(
         Modifier.padding(horizontal = if (phone) 12.dp else 4.dp, vertical = 8.dp).widthIn(max = 760.dp).fillMaxWidth()
             .clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
-            .tvClickable(RoundedCornerShape(18.dp)) { app.watch(v) }.padding(10.dp),
+            .pressable(RoundedCornerShape(18.dp)) { app.watch(v) }.padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Thumb(v, app, Modifier.width(if (phone) 136.dp else 200.dp), rounded = 12)
@@ -1279,31 +1233,3 @@ fun Modifier.warmOnPress(app: AppState, v: Video): Modifier {
     }
 }
 
-/**
- * The computer: the pointer resting on a video's picture plays the video there, silent and small (360p), as
- * YouTube does. One at a time, in a player of its own (Platform.previewPlayer); the picture stays until the
- * video's first frame is there. The stream it asks for is the one a click then opens at once.
- */
-@Composable
-private fun BoxScope.HoverPreview(v: Video, app: AppState, hovered: Boolean) {
-    val pp = app.platform.previewPlayer ?: return
-    if (!hovered || v.live || TOUCH || TV || app.store.settings.value.hideThumbs) return
-    val scope = rememberCoroutineScope()
-    DisposableEffect(v.id) {
-        val job = scope.launch {
-            delay(HOVER_WAIT_MS)
-            val s = runCatching { Streams.get(scope, v.id) }.getOrNull() ?: return@launch
-            val set = app.store.settings.value
-            pp.load(s, PlayOptions(maxHeight = 360, volume = 0f, loop = true, codec = set.codec))
-        }
-        onDispose {
-            job.cancel()
-            if (pp.state.value.videoId == v.id) pp.stop()
-        }
-    }
-    val st by pp.state.collectAsState()
-    // only once it moves: until then YouTube's picture stays
-    if (st.videoId == v.id && st.positionMs > 0) pp.View(Modifier.matchParentSize().background(Color.Black))
-}
-
-private const val HOVER_WAIT_MS = 500L

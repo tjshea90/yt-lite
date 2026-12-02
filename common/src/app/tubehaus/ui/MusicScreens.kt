@@ -124,7 +124,7 @@ fun SongRow(app: AppState, s: Song, number: Int? = null, playing: Boolean = fals
     val c = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().background(if (playing) c.secondaryContainer else c.background.copy(alpha = 0f))
-            .tvClickable(RoundedCornerShape(8.dp), onLongClick = { menu = true }, onClick = onClick)
+            .pressable(RoundedCornerShape(8.dp), onLongClick = { menu = true }, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -171,7 +171,7 @@ fun SongRow(app: AppState, s: Song, number: Int? = null, playing: Boolean = fals
 @Composable
 private fun CardTile(c: MusicCard, onClick: () -> Unit) {
     val round = c.kind == "artist"
-    Column(Modifier.width(160.dp).tvClickable(RoundedCornerShape(18.dp), onClick = onClick).padding(6.dp)) {
+    Column(Modifier.width(160.dp).pressable(RoundedCornerShape(18.dp), onClick = onClick).padding(6.dp)) {
         Img(c.art, Modifier.fillMaxWidth().aspectRatio(1f).clip(if (round) CircleShape else RoundedCornerShape(16.dp)))
         Text(c.title, Modifier.padding(top = 6.dp).fillMaxWidth(), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
             textAlign = if (round) TextAlign.Center else null)
@@ -304,7 +304,7 @@ fun MusicLibraryScreen(app: AppState) {
             items(lists, key = { "p" + it.key }) { (id, pl) ->
                 val songs = pl.items.map { m -> Song(m.id, m.title, m.author, m.authorId, lengthSec = m.len) }
                 Row(
-                    Modifier.fillMaxWidth().tvClickable { app.playback.playSongs(songs, 0) }.padding(horizontal = 16.dp, vertical = 6.dp),
+                    Modifier.fillMaxWidth().pressable { app.playback.playSongs(songs, 0) }.padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SongCover(songs.first(), Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)))
@@ -443,7 +443,7 @@ private fun MusicHome(app: AppState, recent: List<Song>, opened: List<MusicCard>
             HomeSection(tr("Music videos on YouTube"))
             Row(
                 Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
-                    .tvClickable(RoundedCornerShape(20.dp)) { app.go(Screen.Topic("Music")) }.padding(16.dp),
+                    .pressable(RoundedCornerShape(20.dp)) { app.go(Screen.Topic("Music")) }.padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Sym.MusicVideo.outline, null, tint = accent)
@@ -511,7 +511,7 @@ private fun DialTile(app: AppState, s: Song?, recent: List<Song>) {
     val list = recent.take(100)
     Box(
         Modifier.fillMaxWidth().aspectRatio(1f).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .tvClickable(shape) { if (s == null) app.playback.playSongs(list, 0, shuffled = true) else app.playback.playSongs(list, list.indexOf(s).coerceAtLeast(0)) },
+            .pressable(shape) { if (s == null) app.playback.playSongs(list, 0, shuffled = true) else app.playback.playSongs(list, list.indexOf(s).coerceAtLeast(0)) },
     ) {
         if (s == null) Column(
             Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Teal.copy(alpha = 0.45f), Red.copy(alpha = 0.3f)))).padding(12.dp),
@@ -645,7 +645,7 @@ fun ArtistScreen(app: AppState, id: String, name: String) {
                 if (p.about.isNotEmpty()) item {
                     Column(Modifier.padding(horizontal = 16.dp)) {
                         SectionTitle(tr("About"), Modifier.padding(start = 0.dp))
-                        Text(p.about, Modifier.tvClickable { aboutOpen = !aboutOpen }, style = MaterialTheme.typography.bodyMedium,
+                        Text(p.about, Modifier.pressable { aboutOpen = !aboutOpen }, style = MaterialTheme.typography.bodyMedium,
                             maxLines = if (aboutOpen) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -1096,7 +1096,7 @@ private fun NowTabs(at: Int, pick: (Int) -> Unit) {
         for ((i, n) in listOf(tr("Next songs"), tr("Lyrics")).withIndex()) {
             val on = i == at
             Box(Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(16.dp)).background(if (on) c.background else Color.Transparent)
-                .tvClickable(RoundedCornerShape(16.dp)) { pick(i) }, contentAlignment = Alignment.Center) {
+                .pressable(RoundedCornerShape(16.dp)) { pick(i) }, contentAlignment = Alignment.Center) {
                 Text(n, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = if (on) c.onBackground else c.onSurfaceVariant)
             }
         }
@@ -1138,7 +1138,7 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (pb.withVideo) {
             Box(Modifier.widthIn(max = side * 16f / 9f).fillMaxWidth().aspectRatio(16f / 9f).then(cover).clip(RoundedCornerShape(12.dp)).background(androidx.compose.ui.graphics.Color.Black)
-                .tvClickable(RoundedCornerShape(12.dp)) { app.go(Screen.Watch(s.id)) }) {
+                .pressable(RoundedCornerShape(12.dp)) { app.go(Screen.Watch(s.id)) }) {
                 if (st.videoId == s.id) app.player.View(Modifier.fillMaxSize())
             }
         } else Box(contentAlignment = Alignment.Center) {
@@ -1158,7 +1158,7 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
         Row(Modifier.fillMaxWidth().padding(top = if (phone) 12.dp else 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(s.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(s.artist, Modifier.tvClickable(RoundedCornerShape(6.dp)) { if (s.artistId.startsWith("UC")) app.go(Screen.Artist(s.artistId, s.artist)) },
+                Text(s.artist, Modifier.pressable(RoundedCornerShape(6.dp)) { if (s.artistId.startsWith("UC")) app.go(Screen.Artist(s.artistId, s.artist)) },
                     style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             RoundIcon(if (liked) Sym.Favorite.fill else Sym.Favorite.outline, tr("Like"), 48.dp, tint = if (liked) Red else Color.Unspecified) { like() }
@@ -1380,7 +1380,7 @@ private fun LyricsPanel(app: AppState, s: Song, tone: Color? = null) {
                     val dim = c.onSurfaceVariant.copy(alpha = if (i < cur) 0.45f else 0.7f)
                     Text(
                         l.text.ifEmpty { "♪" },
-                        Modifier.fillMaxWidth().then(if (f.synced) Modifier.tvClickable(RoundedCornerShape(8.dp)) { readAt = 0L; app.player.seekTo(l.ms) } else Modifier)
+                        Modifier.fillMaxWidth().then(if (f.synced) Modifier.pressable(RoundedCornerShape(8.dp)) { readAt = 0L; app.player.seekTo(l.ms) } else Modifier)
                             .padding(vertical = if (f.synced) 7.dp else 2.dp, horizontal = 4.dp)
                             .graphicsLayer {
                                 val k = 1f + 0.06f * lit

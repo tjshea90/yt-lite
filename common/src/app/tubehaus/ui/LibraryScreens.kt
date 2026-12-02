@@ -156,7 +156,7 @@ fun SubsScreen(app: AppState) {
                             val picked = only == cid
                             // a touch picks the channel (a second one opens its page); a TV or a mouse opens the page at once
                             val tap = { if (TOUCH && !picked) only = cid else app.go(Screen.Channel(cid, s.name)) }
-                            Column(Modifier.width(64.dp).tvClickable(onClick = tap)
+                            Column(Modifier.width(64.dp).pressable(onClick = tap)
                                 .then(if (only != null && !picked) Modifier.alpha(0.45f) else Modifier),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
                                 Box {
@@ -353,7 +353,7 @@ fun LibraryScreen(app: AppState) {
             else LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(lib.hist.take(20), key = { it.id }) { m ->
                     val v = m.video()
-                    Column(Modifier.width(196.dp).tvClickable { app.watch(v) }) {
+                    Column(Modifier.width(196.dp).pressable { app.watch(v) }) {
                         if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 16)
                         Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                         if (v.author.isNotEmpty()) Text(v.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
