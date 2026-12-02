@@ -15,6 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }   # the app's versionCode counts commits
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
       - uses: gradle/actions/setup-gradle@v4
@@ -24,7 +25,7 @@ jobs:
         run: ls -l android/build/outputs/apk/release/*.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: tubehaus-go-release-apk
+          name: yt-lite-release-apk
           path: android/build/outputs/apk/release/*.apk
       - name: Publish GitHub Release for milestone commits
         # Commit message "milestone(NAME): ..." => release NAME (the tag is created server-side by gh; the cloud
@@ -35,7 +36,7 @@ jobs:
           MSG: ${{ github.event.head_commit.message }}
         run: |
           NAME=$(printf '%s' "$MSG" | head -1 | sed -E 's/^milestone\(([^)]+)\).*/\1/')
-          cp android/build/outputs/apk/release/*.apk "TubeHausGo-${NAME}.apk"
-          gh release create "$NAME" "TubeHausGo-${NAME}.apk" --target "$GITHUB_SHA" --title "$NAME" \
+          cp android/build/outputs/apk/release/*.apk "YTLite-${NAME}.apk"
+          gh release create "$NAME" "YTLite-${NAME}.apk" --target "$GITHUB_SHA" --title "$NAME" \
             --notes "Sideload-ready release APK (armeabi-v7a, Android 10+). See HANDOFF.md." \
-            || gh release upload "$NAME" "TubeHausGo-${NAME}.apk" --clobber
+            || gh release upload "$NAME" "YTLite-${NAME}.apk" --clobber

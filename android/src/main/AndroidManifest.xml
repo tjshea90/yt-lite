@@ -3,7 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- only when a download folder outside TubeHaus's own is picked (Downloads, Change): asked for then -->
+    <!-- only when a download folder outside YT Lite's own is picked (Downloads, Change): asked for then -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -33,7 +33,7 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:label="${appLabel}"
         android:supportsRtl="true"
-        android:theme="@style/Theme.TubeHaus">
+        android:theme="@style/Theme.YtLite">
 
         <activity
             android:name=".MainActivity"
@@ -60,7 +60,7 @@
                 <data android:host="youtu.be" />
                 <data android:host="music.youtube.com" />
             </intent-filter>
-            <!-- "Share" a link to TubeHaus -->
+            <!-- "Share" a link to YT Lite -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

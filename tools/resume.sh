@@ -4,7 +4,7 @@
 #   bash tools/resume.sh --brief  compact (used by the hook)
 cd "$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
 brief=0; [ "${1:-}" = "--brief" ] && brief=1
-echo "=== TUBEHAUS-GO RESUME REPORT ($(date -u +%FT%TZ)) ==="
+echo "=== YT-LITE RESUME REPORT ($(date -u +%FT%TZ)) ==="
 echo "Branch: $(git branch --show-current)  HEAD: $(git log -1 --format='%h %s' 2>/dev/null)"
 if git remote get-url origin >/dev/null 2>&1; then
   echo "Remote: $(git remote get-url origin | sed 's#//[^@]*@#//#')"
@@ -12,8 +12,8 @@ if git remote get-url origin >/dev/null 2>&1; then
   ahead=$(git rev-list --count '@{u}..' 2>/dev/null || echo "?")
   echo "Unpushed commits: $ahead   (if >0 run: bash tools/checkpoint.sh \"sync\")"
 else
-  echo "!! NO GIT REMOTE: work exists only in this container. add_repo tjshea90/tubehaus-go (push) then:"
-  echo "   git remote add origin https://github.com/tjshea90/tubehaus-go && git push -u origin main"
+  echo "!! NO GIT REMOTE: work exists only in this container. add_repo tjshea90/yt-lite (push) then:"
+  echo "   git remote add origin https://github.com/tjshea90/yt-lite && git push -u origin main"
 fi
 [ -f .checkpoint/push_status ] && echo "Last push: $(cat .checkpoint/push_status)"
 n=$(git status --porcelain | wc -l); echo "Uncommitted files: $n"

@@ -6,21 +6,25 @@ plugins {
 }
 
 val appVersion = providers.gradleProperty("app.version").get()
-val appVersionCode = providers.gradleProperty("app.versionCode").get().toInt()
+// versionCode = the number of commits: every build is newer than the one before it, so each installs over the last
+// (app.versionCode in gradle.properties is only the fallback for a source tarball with no git)
+val appVersionCode = runCatching {
+    providers.exec { commandLine("git", "rev-list", "--count", "HEAD"); isIgnoreExitValue = true }.standardOutput.asText.get().trim().toInt()
+}.getOrNull() ?: providers.gradleProperty("app.versionCode").get().toInt()
 val okHttpVersion = providers.gradleProperty("okhttp.version").get()
 
 android {
-    namespace = "app.tubehaus.android"
+    namespace = "app.ytlite.android"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "io.github.tjshea90.tubehaus.go"
+        applicationId = "io.github.tjshea90.ytlite"
         // Android 10 (Go edition) tablet: MediaTek MT8168, 2 GB, 32-bit ARM
         minSdk = 29
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersion
-        manifestPlaceholders["appLabel"] = "TubeHaus Go"
+        manifestPlaceholders["appLabel"] = "YT Lite"
         // the tablet is 32-bit: nothing else ships. -Pabi=all keeps every ABI (to try the APK on an emulator or a phone)
         if (findProperty("abi") != "all") ndk.abiFilters += "armeabi-v7a"
     }
@@ -35,9 +39,9 @@ android {
     signingConfigs {
         // the committed, non-secret key (see CLAUDE.md): every build installs over the previous one
         create("release") {
-            storeFile = rootProject.file("signing/tubehaus-go.keystore")
+            storeFile = rootProject.file("signing/ytlite.keystore")
             storePassword = "android"
-            keyAlias = "tubehausgo"
+            keyAlias = "ytlite"
             keyPassword = "android"
         }
     }

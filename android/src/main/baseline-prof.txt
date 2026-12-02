@@ -13,8 +13,8 @@
 # H = hot (compile), S = startup (laid out together), P = used after startup. Class lines (L...;) pre-load the class.
 
 # the app: screens, state, engine, solver, player glue
-HSPLapp/tubehaus/**->**(**)**
-Lapp/tubehaus/**;
+HSPLapp/ytlite/**->**(**)**
+Lapp/ytlite/**;
 
 # the player: ExoPlayer core, DASH and HLS, what the sources, renderers, extractors and the session go through
 HSPLandroidx/media3/common/**->**(**)**

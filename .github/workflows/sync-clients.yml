@@ -1,0 +1,31 @@
+name: sync-clients
+# Keeps clients.json (the InnerTube client versions the app presents to YouTube; the app reads it once a day) current with the
+# upstream project that maintains it. Weekly, and by hand from the Actions tab. This runs on GitHub, not in the app.
+on:
+  schedule: [{ cron: '23 5 * * 1' }]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch upstream's list, check its shape, keep our comment
+        run: |
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/biolend83/tubehaus/android-app/clients.json -o upstream.json
+          # only a list whose players all have the fields the app reads is taken (Remote.kt ignores anything else anyway)
+          jq -e '.players | type == "array" and length > 0 and all(.[]; (.name|type=="string") and (.version|type=="string") and (.id|type=="number") and (.userAgent|type=="string"))' upstream.json > /dev/null
+          jq --arg c "$(jq -r ._comment clients.json)" '{_comment: $c, players: .players}' upstream.json > new.json
+          if ! cmp -s new.json clients.json; then mv new.json clients.json; fi
+          rm -f upstream.json new.json
+      - name: Commit when it changed
+        run: |
+          git diff --quiet clients.json && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add clients.json
+          git commit -m "chore: sync clients.json from upstream"
+          git push

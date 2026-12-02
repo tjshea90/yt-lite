@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "tubehaus-go"
+rootProject.name = "yt-lite"
 include(":android")

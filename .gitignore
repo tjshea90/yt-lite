@@ -5,28 +5,15 @@ local.properties
 .idea/
 *.iml
 .kotlin/
-# libmpv is downloaded separately (see README)
-desktop/resources/windows/*.dll
 *.jks
 *.keystore
 
 # JVM crash logs
 hs_err_pid*.log
 
-# made by CI on macOS from icon.png
-desktop/icon.icns
-
-# made by XcodeGen in CI (ios/app/project.yml)
-ios/app/TubeHaus.xcodeproj/
-
-# the app CI puts next to the Flatpak manifest
-packaging/flatpak/app/
-packaging/snap/app/
-desktop/resources/macos/
-
-# --- tubehaus-go additions ---
+# --- yt-lite additions ---
 .checkpoint/
 *.apk
 *.aab
 # the non-secret, committed signing key (so every build -- here and in CI -- is signed identically and updates install over each other)
-!signing/tubehaus-go.keystore
+!signing/ytlite.keystore
