@@ -55,7 +55,6 @@ val Context.tube: TubeApp get() = applicationContext as TubeApp
 
 class AndroidPlatform(private val app: Application) : Platform {
     override val name = "android"
-    override val notifiesUploads: Boolean get() = !tv
     override fun readableImage(b: coil3.request.ImageRequest.Builder) = b.allowHardware(false)
 
     // the TV client's locked links (videos made for kids...): opened by yt-dlp's solver in a hidden WebView.

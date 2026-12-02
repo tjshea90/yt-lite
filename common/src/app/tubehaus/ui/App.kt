@@ -145,7 +145,7 @@ fun App(app: AppState) {
     setSingletonImageLoaderFactory { ctx ->
         ImageLoader.Builder(ctx)
             .components { Sys.imageNetwork(this) }
-            .diskCache { DiskCache.Builder().directory(app.platform.cacheDir / "images").maxSizeBytes(150L shl 20).build() }
+            .diskCache { DiskCache.Builder().directory(app.platform.cacheDir / "images").maxSizeBytes((if (app.platform.weak) 64L else 150L) shl 20).build() }
             // a small TV stick: a smaller picture memory and no fades, so scrolling a row doesn't stall
             .memoryCache { coil3.memory.MemoryCache.Builder().maxSizePercent(ctx, if (app.platform.weak) 0.12 else 0.25).build() }
             .crossfade(!app.platform.weak)
@@ -196,7 +196,6 @@ fun App(app: AppState) {
                             LocalDensity provides Density(d.density, d.fontScale * settings.textScale),
                         ) {
                             when {
-                                settings.lang.isEmpty() -> LanguagePicker(app)
                                 !settings.welcomed && app.store.lib.value.subs.isEmpty() -> Welcome(app)
                                 app.pip -> Box(Modifier.fillMaxSize().background(Color.Black)) {
                                     app.player.View(Modifier.fillMaxSize())

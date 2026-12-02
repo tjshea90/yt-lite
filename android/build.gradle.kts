@@ -14,47 +14,31 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "io.github.biolend83.tubehaus"
-        minSdk = 25
+        applicationId = "io.github.tjshea90.tubehaus.go"
+        // Android 10 (Go edition) tablet: MediaTek MT8168, 2 GB, 32-bit ARM
+        minSdk = 29
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersion
-        // -PsabrOnly=true: a test build that plays every video the SABR way
-        val sabrOnly = (findProperty("sabrOnly") ?: "false").toString()
-        manifestPlaceholders["sabrOnly"] = sabrOnly
-        // the test build installs beside the real app: its own id and name
-        manifestPlaceholders["appLabel"] = if (sabrOnly == "true") "TubeHaus-test" else "TubeHaus"
-        if (sabrOnly == "true") applicationIdSuffix = ".test"
-        // -Parm64=true: an APK for 64-bit ARM phones only (most phones; much smaller)
-        if (findProperty("arm64") == "true") ndk.abiFilters += "arm64-v8a"
+        manifestPlaceholders["appLabel"] = "TubeHaus Go"
+        // the tablet is 32-bit: nothing else ships. -Pabi=all keeps every ABI (to try the APK on an emulator or a phone)
+        if (findProperty("abi") != "all") ndk.abiFilters += "armeabi-v7a"
     }
-    // the same build with its native libraries compressed in the APK (smaller to send; unpacked once at install)
-    if (findProperty("arm64") == "true") packaging.jniLibs.useLegacyPackaging = true
-    defaultConfig {
-    }
-
-    // V8 for the SABR engine (arm64): built only when android/v8 holds the v8-build branch's library
-    if (file("v8/lib/libv8_monolith.a").exists()) {
-        ndkVersion = "28.2.13676358"
-        defaultConfig.externalNativeBuild.cmake { arguments += "-DANDROID_STL=c++_static"; abiFilters += "arm64-v8a" }
-        externalNativeBuild.cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" }
-    }
+    // English only: the libraries bring dozens of translations of their own strings
+    androidResources.localeFilters.add("en")
 
     // The shared code (engine, library, screens) is compiled into this module as plain sources.
     sourceSets["main"].java.srcDirs("src/main/kotlin", "../common/src", "../common/jvm")
-    // Pretendard, the type face of the web app 1.0 (one copy for every platform: common/fonts)
-    sourceSets["main"].assets.srcDirs("../common/fonts", "../common/ejs", "../common/sabr")
-    // not common/sabr/lite: the sources sabr-lite.js is built from (and its node_modules)
-    androidResources.ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:!lite"
+    // the signature / n solver the TV client runs in a hidden WebView (common/ejs)
+    sourceSets["main"].assets.srcDirs("../common/ejs")
 
     signingConfigs {
-        // the release key lives outside the repository; without it the APK is signed with the debug key
-        val ks = providers.environmentVariable("TUBEHAUS_KEYSTORE").orNull
-        if (ks != null) create("release") {
-            storeFile = file(ks)
-            storePassword = providers.environmentVariable("TUBEHAUS_KEYSTORE_PASSWORD").get()
-            keyAlias = providers.environmentVariable("TUBEHAUS_KEY_ALIAS").getOrElse("tubehaus")
-            keyPassword = providers.environmentVariable("TUBEHAUS_KEY_PASSWORD").orNull ?: storePassword
+        // the committed, non-secret key (see CLAUDE.md): every build installs over the previous one
+        create("release") {
+            storeFile = rootProject.file("signing/tubehaus-go.keystore")
+            storePassword = "android"
+            keyAlias = "tubehausgo"
+            keyPassword = "android"
         }
     }
 
@@ -63,13 +47,12 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
-    // one APK per CPU is not needed: the app has no native code of its own
     dependenciesInfo {
-        // IzzyOnDroid/F-Droid can't read Google's encrypted dependency block
+        // F-Droid style: no encrypted dependency block in the APK
         includeInApk = false
         includeInBundle = false
     }
@@ -122,8 +105,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("com.squareup.okhttp3:okhttp:$okHttpVersion")
-    // QuickJS, the JavaScript engine SABR can run in without a WebView (JsSabr)
-    implementation("io.github.dokar3:quickjs-kt:1.0.5")
     implementation("io.coil-kt.coil3:coil-compose:3.2.0")
     implementation("com.squareup.okio:okio:3.10.2")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.2.0")

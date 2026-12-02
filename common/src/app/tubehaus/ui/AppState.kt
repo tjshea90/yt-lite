@@ -130,22 +130,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         scope.launch {
             store.settings.update { it.copy(checkedAt = Sys.nowMs()) }
             Remote.refreshClients()
-            val os = Sys.osName()
-            // Linux: the release page, to pick deb/rpm/tar.gz
-            // macOS: the Apple Silicon or the Intel build, whichever this Mac runs
-            val mac = if (Sys.osArch() == "aarch64") "-mac-arm64.dmg" else "-mac-x64.dmg"
-            val desktopFile = when { os.startsWith("Windows") -> ".msi"; os.startsWith("Mac") -> mac; else -> null }
-            // one release per version (app-v*) carries every platform's file
-            // Android: the APK signed with the same key as this one, or the system refuses it
-            // ("App not installed"): TubeHaus-release-*.apk for the release key, TubeHaus-*.apk otherwise
-            val pick: ((String) -> Boolean)? = when {
-                platform.name != "android" -> desktopFile?.let { f -> { n: String -> n.endsWith(f) } }
-                platform.releaseKey -> { n: String -> n.startsWith("TubeHaus-release-") && n.endsWith(".apk") }
-                else -> { n: String -> n.endsWith(".apk") && !n.startsWith("TubeHaus-release-") }
-            }
-            val r = Remote.newerReleaseWhere("app-v", VERSION, pick)
-            if (r != null && (now || r.version != store.settings.value.skipVersion)) update = r
-            else if (!quiet) toast(tr("TubeHaus is up to date"))
+            // tubehaus-go: no release check (a new build is installed by hand); the engine fixes (clients.json) were fetched above
+            if (!quiet) toast(tr("YouTube fixes are up to date"))
         }
     }
 
@@ -191,21 +177,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
      * check on, which is what lets the app look at GitHub.
      */
     fun whatsNewAfterUpdate() {
-        val s = store.settings.value
-        if (s.seenVersion == VERSION) return
-        val used = s.welcomed || store.lib.value.subs.isNotEmpty()
-        if (!used || !s.checkUpdates || (s.seenVersion.isNotEmpty() && !Remote.newer(VERSION, s.seenVersion))) {
-            store.settings.update { it.copy(seenVersion = VERSION) }
-            return
-        }
-        scope.launch {
-            // no answer from GitHub: try again next time the app opens
-            val all = Remote.releaseNotes() ?: return@launch
-            store.settings.update { it.copy(seenVersion = VERSION) }
-            val since = s.seenVersion
-            val list = all.filter { !Remote.newer(it.version, VERSION) && (if (since.isEmpty()) it.version == VERSION else Remote.newer(it.version, since)) }.take(5)
-            if (list.isNotEmpty()) whatsNew = list
-        }
+        // tubehaus-go: upstream's release notes describe another app's versions: nothing to fetch
+        if (store.settings.value.seenVersion != VERSION) store.settings.update { it.copy(seenVersion = VERSION) }
     }
 
     val feed = Feed(store)

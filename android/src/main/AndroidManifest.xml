@@ -10,15 +10,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- new video notifications (UploadAlerts) carry on after the phone restarts -->
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Google Cast: finding TVs on the Wi-Fi (multicast DNS) and keeping the Wi-Fi awake while one plays from the phone -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <!-- installing an update the app downloaded (Settings → Check for updates) -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- TVs: no touch screen needed, and the app shows on the Android TV / Google TV home screen -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -43,7 +39,6 @@
         android:banner="@drawable/tv_banner"
         android:supportsRtl="true"
         android:theme="@style/Theme.TubeHaus">
-        <meta-data android:name="tubehaus.sabrOnly" android:value="${sabrOnly}" />
 
         <activity
             android:name=".MainActivity"
@@ -79,14 +74,6 @@
             </intent-filter>
         </activity>
 
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.updates"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" />
-        </provider>
-
         <!-- Android Auto: thumbnails for the car's lists (see Car.kt) -->
         <provider
             android:name=".ArtProvider"
@@ -95,12 +82,6 @@
 
         <!-- Android Auto: the app is a media app there -->
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
-
-        <!-- new video notifications: Android's job scheduler runs it about every 15 minutes (UploadAlerts) -->
-        <service
-            android:name=".UploadAlertJob"
-            android:exported="false"
-            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- while a video plays on a TV, which fetches it from the phone -->
         <service

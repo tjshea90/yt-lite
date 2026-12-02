@@ -440,7 +440,6 @@ private fun SettingsRows(
             Toggle(tr("Logo in the top bar"), tr("The TubeHaus name and house at the top"), !s.hideLogo) { b -> set { it.copy(hideLogo = !b) } }
         }
         // ------------------------------------------------------------------ language
-        r.row("language", tr("Language") + " language") { Choice(tr("Language"), LANGS.firstOrNull { it.first == s.lang }?.second ?: "English", LANGS) { c -> set { it.copy(lang = c) } } }
         r.row("language", tr("Region") + " region country") {
             SItem(tr("Region"), s.region.ifEmpty { app.platform.deviceRegion() + " (" + tr("from this device") + ")" }) { dialog = "region" }
         }
@@ -754,9 +753,9 @@ private fun SettingsRows(
             }
         }
         r.row("about", tr("Check for updates") + " update") {
-            Toggle(tr("Check for updates"), tr("Each time the app opens, on GitHub: a newer version, and fixes for when YouTube changes something. Nothing about you is sent."), s.checkUpdates) { b -> set { it.copy(checkUpdates = b) } }
+            Toggle(tr("Check for YouTube fixes"), tr("Each time the app opens, a small file from GitHub with fixes for when YouTube changes something. Nothing about you is sent."), s.checkUpdates) { b -> set { it.copy(checkUpdates = b) } }
         }
-        r.row("about", tr("Check now") + " update") { SItem(tr("Check now"), tr("See if a newer version is out")) { app.checkForUpdates(now = true, quiet = false) } }
+        r.row("about", tr("Check now") + " update") { SItem(tr("Check now"), tr("Fetch the latest YouTube fixes")) { app.checkForUpdates(now = true, quiet = false) } }
         app.platform.engineVersion()?.let { first ->
             r.row("about", tr("Update the YouTube engine") + " engine") {
                 var engine by remember { mutableStateOf(first) }
@@ -780,7 +779,6 @@ private fun SettingsRows(
                 }
             }
         }
-        r.row("about", tr("What's new") + " changelog") { SItem(tr("What's new"), tr("What changed in the last versions")) { app.showWhatsNew() } }
         r.row("about", "TubeHaus version") {
             SItem("TubeHaus $VERSION", tr("Everything happens on this device: it talks to YouTube directly, with no TubeHaus server, no account and no tracking. Your library and recommendations never leave it.")) {
                 app.platform.openExternal("https://github.com/biolend83/tubehaus/tree/android-app")
