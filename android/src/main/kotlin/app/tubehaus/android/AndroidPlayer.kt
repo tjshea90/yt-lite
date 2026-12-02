@@ -176,17 +176,14 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         .setHandleAudioBecomingNoisy(true)
         .setSeekBackIncrementMs(10_000)
         .setSeekForwardIncrementMs(10_000)
-        // read far ahead (up to 5 minutes, within ExoPlayer's memory budget) so a slow patch of network doesn't stop the video;
-        // Settings → Read further ahead: up to 20 minutes, with up to 400 MB for it (150 MB on a TV: many have little memory)
+        // tubehaus-go (2 GB tablet): a short read-ahead in a small fixed budget (upstream: 1 to 5 minutes, up to 400 MB of the app's heap).
+        // 15 s to 45 s, at most 24 MB (Settings → Read further ahead: up to 3 minutes and 48 MB), never more than a sixth of the heap.
         .setLoadControl(
             DefaultLoadControl.Builder()
-                .setBufferDurationsMs(60_000, if (longBuffer) 1_200_000 else 300_000, 1_500, 3_000)
-                .setBackBuffer(if (weak) 5_000 else 30_000, true)
-                .apply {
-                    val third = (heap / 3).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                    if (longBuffer) setTargetBufferBytes(minOf((if (tv) 150 else 400) * 1024 * 1024, third)).setPrioritizeTimeOverSizeThresholds(true)
-                    else if (weak) setTargetBufferBytes(third)
-                }
+                .setBufferDurationsMs(15_000, if (longBuffer) 180_000 else 45_000, 1_500, 3_000)
+                .setBackBuffer(5_000, true)
+                .setTargetBufferBytes(minOf((if (longBuffer) 48 else 24) * 1024 * 1024L, heap / 6).toInt())
+                .setPrioritizeTimeOverSizeThresholds(false)
                 .build(),
         )
         .build()
@@ -370,9 +367,11 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             }
         })
         scope.launch {
+            // the position moves only while playing or loading; every player event also calls sync(), so a paused player needs no 2 Hz wake-up
             while (true) {
-                if (exo.isPlaying || exo.isLoading) sync()
-                delay(500)
+                val busy = exo.isPlaying || exo.isLoading
+                if (busy) sync()
+                delay(if (busy) 500 else 2_000)
             }
         }
     }
@@ -456,8 +455,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             // the codec chosen in Settings first, then the best this phone decodes
             val order = if (opts.codec.isNotEmpty()) listOf(opts.codec) + codecs else codecs
             val s = s.copy(audio = Dash.audioFor(s.audio, opts.audioQuality).ifEmpty { s.audio })
-            val mpd = if (!tv) Dash.manifest(s, order) else {
-                // on a TV the codec that reaches the highest quality there first (say VP9 at 4K over AV1 that stops at 1080p)
+            // tubehaus-go: the hardware-decoder filter (decodes) applies on every device here, not only on a TV
+            val mpd = run {
+                // the codec that reaches the highest quality there first (say VP9 at 1080p over AV1 that stops at 720p)
                 val best = if (opts.codec.isNotEmpty() || weak || smallTv) order else codecs.sortedByDescending { c -> s.video.filter { it.codecFamily == c && it.indexRange != null && decodes(it) }.maxOfOrNull { it.height } ?: 0 }
                 Dash.manifest(s, best, plays = ::decodes)
             }

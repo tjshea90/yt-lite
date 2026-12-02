@@ -1,9 +1,6 @@
 package app.tubehaus.android
 
 import coil3.request.allowHardware
-import app.tubehaus.engine.JsSabr
-import app.tubehaus.engine.Fallback
-import app.tubehaus.engine.YouTube
 import app.tubehaus.cast.Lan as NearLan
 import android.os.Build
 import androidx.compose.material3.ColorScheme
@@ -12,13 +9,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import android.app.UiModeManager
 import android.content.res.Configuration
 import android.content.pm.PackageManager
-import android.os.Handler
-import android.os.Looper
-import androidx.core.content.FileProvider
-import okhttp3.Request
-import app.tubehaus.engine.Net
 import app.tubehaus.engine.Cipher
-import app.tubehaus.engine.Sabr
 import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -50,55 +41,30 @@ class TubeApp : Application() {
     override fun onCreate() {
         super.onCreate()
         platform = AndroidPlatform(this)
-        // new video notifications, also while TubeHaus is closed (not on a TV)
-        if (!platform.tv) runCatching { UploadAlerts.schedule(this) }
+    }
+
+    /** 2 GB tablet: hand memory back as soon as the system asks (decoded images are the biggest thing that can be dropped) */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+            runCatching { coil3.SingletonImageLoader.get(this).memoryCache?.clear() }
     }
 }
 
 val Context.tube: TubeApp get() = applicationContext as TubeApp
-
-/** the release key's certificate (TubeHaus-release-*.apk); TubeHaus-*.apk is signed with a debug key */
-private const val RELEASE_KEY_SHA256 = "2d827d6ab148e56e3b45d6b84ec6e7cf8e36a4c6bb90babbb994f2fb7dfea595"
 
 class AndroidPlatform(private val app: Application) : Platform {
     override val name = "android"
     override val notifiesUploads: Boolean get() = !tv
     override fun readableImage(b: coil3.request.ImageRequest.Builder) = b.allowHardware(false)
 
-    // the TV client's locked links (videos made for kids...): opened by yt-dlp's solver in a hidden WebView
+    // the TV client's locked links (videos made for kids...): opened by yt-dlp's solver in a hidden WebView.
+    // tubehaus-go: no SABR here (upstream's 10 MB JavaScript front door): Sabr.host stays null, so Sabr.available is false and every
+    // SABR branch of YouTube.kt is skipped; the player clients and the TV client (with the account's token) do the work.
     init {
         Cipher.solver = WebSolver(app)
-        // what nothing else plays: SABR (BotGuard and the n solver in a hidden page), its formats kept in the cache while they play
-        Sabr.dir = java.io.File(app.cacheDir, "sabr").apply { deleteRecursively() }
-        // V8 with its JIT where the app carries it (arm64): no WebView, and faster than one; else the hidden WebView
-        // (QuickJS only interprets, many times slower on a phone); QuickJS where neither is there
-        val load = { name: String -> runCatching { app.assets.open(name).use { it.readBytes().decodeToString() } }.getOrNull() }
-        val cache = java.io.File(app.cacheDir, "sabr-js")
-        val web = runCatching { android.webkit.WebView.getCurrentWebViewPackage() != null }.getOrDefault(false)
-        val lite = runCatching { app.assets.open("sabr-lite.js").close() }.isSuccess
-        Sabr.host = when {
-            lite && V8Runtime.available -> Fallback(JsSabr(load, cache) { V8Runtime(it, 512) }) { if (web) WebSabr(app) else JsSabr(load, cache) }
-            web || !lite -> WebSabr(app)
-            else -> JsSabr(load, cache)
-        }
-        YouTube.prewarm(4_000)
-        Sabr.only = runCatching {
-            app.packageManager.getApplicationInfo(app.packageName, PackageManager.GET_META_DATA).metaData?.get("tubehaus.sabrOnly")?.toString() == "true"
-        }.getOrDefault(false)
     }
 
-    /** the certificate this copy is signed with is the release key's (its SHA-256, as apksigner prints it) */
-    override val releaseKey: Boolean by lazy {
-        runCatching {
-            val pm = app.packageManager
-            val certs = if (Build.VERSION.SDK_INT >= 28)
-                pm.getPackageInfo(app.packageName, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo?.apkContentsSigners
-            else @Suppress("DEPRECATION") pm.getPackageInfo(app.packageName, PackageManager.GET_SIGNATURES).signatures
-            certs.orEmpty().any { s ->
-                java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) } == RELEASE_KEY_SHA256
-            }
-        }.getOrDefault(false)
-    }
     override val dataDir: Path = File(app.filesDir, "tubehaus").toOkioPath()
     override val cacheDir: Path = app.cacheDir.toOkioPath()
     /** the Downloads page's Change opens Android's folder picker (an SD card too) */
@@ -262,52 +228,6 @@ class AndroidPlatform(private val app: Application) : Platform {
     override fun setMediaVolume(v: Float) {
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, (v.coerceIn(0f, 1f) * max).roundToInt(), 0)
-    }
-
-    /** downloads the APK into the cache and hands it to the system installer (same signing key, so it updates in place) */
-    override fun installUpdate(url: String, progress: (Float) -> Unit, done: (Boolean) -> Unit): Boolean {
-        val main = Handler(Looper.getMainLooper())
-        Thread {
-            val ok = runCatching {
-                val dir = File(app.cacheDir, "updates").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
-                val apk = File(dir, "TubeHaus.apk")
-                Net.client.newCall(Request.Builder().url(url).build()).execute().use { r ->
-                    require(r.isSuccessful) { "HTTP ${r.code}" }
-                    val body = r.body ?: error("empty")
-                    val total = body.contentLength().takeIf { it > 0 } ?: -1
-                    body.byteStream().use { inp ->
-                        apk.outputStream().use { out ->
-                            val buf = ByteArray(64 * 1024)
-                            var got = 0L
-                            var shown = -1
-                            while (true) {
-                                val n = inp.read(buf)
-                                if (n < 0) break
-                                out.write(buf, 0, n); got += n
-                                val pct = if (total > 0) (got * 100 / total).toInt() else 0
-                                if (pct != shown) { shown = pct; main.post { progress(pct / 100f) } }
-                            }
-                        }
-                    }
-                }
-                val uri = FileProvider.getUriForFile(app, app.packageName + ".updates", apk)
-                main.post { progress(1f) }
-                app.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
-            }.isSuccess
-            main.post { done(ok) }
-        }.start()
-        return true
-    }
-
-    /** Pretendard, one variable font file for every weight (assets: common/fonts) */
-    override val font: androidx.compose.ui.text.font.FontFamily? by lazy {
-        runCatching {
-            androidx.compose.ui.text.font.FontFamily(listOf(400, 500, 600, 700, 800).map { w ->
-                androidx.compose.ui.text.font.Font("PretendardVariable.ttf", app.assets, androidx.compose.ui.text.font.FontWeight(w),
-                    variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(w)))
-            })
-        }.getOrNull()
     }
 
     override fun wallpaperColors(dark: Boolean): ColorScheme? =
