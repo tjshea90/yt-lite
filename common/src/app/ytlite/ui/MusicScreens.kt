@@ -658,6 +658,8 @@ private fun lyricsKey(app: AppState, s: Song) = if (app.store.settings.value.lyr
 /** one lookup; a cancelled one (the song changed meanwhile) is not "none there", so it isn't remembered as that */
 private suspend fun lyricsOf(app: AppState, s: Song): Lyrics.Found? =
     try { Lyrics.find(s, app.store.settings.value.lyricsLrclib) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+@Composable
+private fun lrclibOn(app: AppState): Boolean = app.store.settings.state.collectAsState().value.lyricsLrclib
 /** lyrics were opened this session: from then on the next songs' are looked up too, for the mini player's line */
 private var lyricsWanted by mutableStateOf(false)
 private var lyricsCached by mutableStateOf(0)
@@ -670,7 +672,8 @@ private var lyricsCached by mutableStateOf(0)
 @Composable
 fun MiniLyricLine(app: AppState, s: Song, fallback: String, modifier: Modifier = Modifier,
                   style: androidx.compose.ui.text.TextStyle? = null, color: Color = Color.Unspecified, lines: Int = 1) {
-    LaunchedEffect(s.id, lyricsWanted) {
+    val lrclibOn = lrclibOn(app)
+    LaunchedEffect(s.id, lyricsWanted, lrclibOn) {
         if (!lyricsWanted || lyricsCache.containsKey(lyricsKey(app, s))) return@LaunchedEffect
         lyricsCache[lyricsKey(app, s)] = lyricsOf(app, s); lyricsCached++
     }
@@ -951,7 +954,8 @@ private fun NowCards(app: AppState, s: Song, tone: Color, onLyrics: () -> Unit, 
 /** the lyrics card: a few lines around the one being sung, in the cover's colour; a tap opens them all */
 @Composable
 private fun LyricsCard(app: AppState, s: Song, tone: Color, open: () -> Unit) {
-    LaunchedEffect(s.id) {
+    val lrclibOn = lrclibOn(app)
+    LaunchedEffect(s.id, lrclibOn) {
         lyricsWanted = true
         if (lyricsCache.containsKey(lyricsKey(app, s))) return@LaunchedEffect
         lyricsCache[lyricsKey(app, s)] = lyricsOf(app, s); lyricsCached++
@@ -1336,7 +1340,7 @@ private fun BigPlay(app: AppState, size: androidx.compose.ui.unit.Dp) {
 
 @Composable
 private fun LyricsPanel(app: AppState, s: Song, tone: Color? = null) {
-    val lrclibOn = app.store.settings.collectAsState().value.lyricsLrclib
+    val lrclibOn = lrclibOn(app)
     var found by remember(s.id, lrclibOn) { mutableStateOf(lyricsCache[lyricsKey(app, s)]) }
     var done by remember(s.id, lrclibOn) { mutableStateOf(lyricsCache.containsKey(lyricsKey(app, s))) }
     LaunchedEffect(s.id, lrclibOn) {

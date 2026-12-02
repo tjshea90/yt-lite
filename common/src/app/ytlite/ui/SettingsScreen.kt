@@ -2,6 +2,7 @@ package app.ytlite.ui
 
 import app.ytlite.engine.Account
 import app.ytlite.engine.Quality
+import app.ytlite.engine.SponsorBlock
 import app.ytlite.data.Store
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
@@ -99,6 +100,7 @@ private fun cats(app: AppState) = listOfNotNull(
     Cat("music", Sym.Music, "Music", "Sound only, lyrics"),
     Cat("focus", Sym.Feed, "Feeds & focus", "Home, Shorts, thumbnails, what's under the video"),
     Cat("home", Sym.Home, "Home page", "Continue watching, Shorts, your interests, its rows"),
+    Cat("integrations", Sym.Extension, "Integrations", "SponsorBlock, DeArrow, dislikes, lyrics: each can be switched off"),
     Cat("data", Sym.Database, "Your data", "History, what is learned about you, people on this device"),
     Cat("about", Sym.Info, "About", "Version, updates, source code"),
 )
@@ -108,13 +110,13 @@ fun catTitleOf(key: String) = catTitle(key)
 private fun catIcon(key: String): Symbol = when (key) {
     "account" -> Sym.Person; "display" -> Sym.Palette; "player" -> Sym.PlayCircle; "quality" -> Sym.HighQuality
     "music" -> Sym.Music; "focus" -> Sym.Feed
-    "data" -> Sym.Database; "home" -> Sym.Home; else -> Sym.Info
+    "data" -> Sym.Database; "home" -> Sym.Home; "integrations" -> Sym.Extension; else -> Sym.Info
 }
 
 private fun catTitle(key: String): String = when (key) {
     "account" -> tr("YouTube account"); "display" -> tr("Display & theme"); "player" -> tr("Player & playback")
     "quality" -> tr("Quality"); "music" -> tr("Music"); "focus" -> tr("Feeds & focus"); "home" -> tr("Home page")
-    "data" -> tr("Your data"); "about" -> tr("About"); else -> tr("Settings")
+    "integrations" -> tr("Integrations"); "data" -> tr("Your data"); "about" -> tr("About"); else -> tr("Settings")
 }
 
 /**
@@ -549,8 +551,11 @@ private fun SettingsRows(
             val opts = listOf(25, 35, 45, 55, 65).map { "$it" to (if (it == 45) "$it% (" + tr("Default") + ")" else "$it%") }
             Choice(tr("Lyrics position"), opts.firstOrNull { it.first == "${s.lyricsAt}" }?.second ?: "${s.lyricsAt}%", opts) { c -> set { it.copy(lyricsAt = c.toInt()) } }
         }
-        r.row("music", tr("Lyrics") + " lyrics") {
-            Note(tr("Lyrics come from YouTube Music (only the song's video id is sent), and only when you open the lyrics."))
+        r.row("music", tr("Lyrics") + " lyrics lrclib") {
+            Column {
+                Toggle(tr("Lyrics from LRCLIB"), tr("When YouTube Music has no timed lyrics for a song, LRCLIB (lrclib.net, a free database of lyrics) is asked, and is sent the song's title, artist and length"), s.lyricsLrclib) { b -> set { it.copy(lyricsLrclib = b) } }
+                Note(tr("Lyrics are looked for on YouTube Music first (only the song's video id is sent), and only when you open the lyrics."))
+            }
         }
         r.row("music", tr("Clear music history") + " recent") {
             SItem(tr("Clear music history"), tr("Recently played songs, searches and opened albums")) {
@@ -604,6 +609,39 @@ private fun SettingsRows(
         // Android 12+: the YouTube addresses are turned on by hand under "Open by default"
         if (app.platform.linkSettings) r.row("player", tr("Open YouTube links in YT Lite") + " links youtube open") {
             SItem(tr("Open YouTube links in YT Lite"), tr("Android asks for this once: under \"Open by default\", turn on the YouTube addresses")) { app.platform.openLinkSettings() }
+        }
+        // ------------------------------------------------------------------ integrations
+        // services by other people, each its own switch. None gets a cookie or a sign-in; what each is sent is said on its row.
+        r.group("integrations", "SponsorBlock")
+        r.row("integrations", "SponsorBlock sponsor skip") {
+            Column {
+                Toggle("SponsorBlock", tr("Skips sponsors and other parts people marked inside videos (sponsor.ajay.app). Only 4 characters of a hash are sent, not the video"), s.sponsor) { b -> set { it.copy(sponsor = b) } }
+                Note(tr("Switched on: a part is skipped by itself. Off for a kind of part: a button offers to skip it."))
+            }
+        }
+        for (c in SponsorBlock.CATS) r.row("integrations", tr(c.label) + " SponsorBlock") {
+            Box(Modifier.padding(start = 24.dp).alpha(if (s.sponsor) 1f else 0.4f)) {
+                Toggle(tr(c.label), "", c.key in s.sponsorCats, enabled = s.sponsor) { b ->
+                    set { it.copy(sponsorCats = if (b) (it.sponsorCats + c.key).distinct() else it.sponsorCats - c.key) }
+                }
+            }
+        }
+        r.group("integrations", tr("Titles and votes"))
+        // DeArrow: no clickbait; its thumbnails can be switched off on their own
+        r.row("integrations", "DeArrow clickbait " + tr("Titles people chose instead of clickbait (sponsor.ajay.app). Only 4 characters of a hash are sent, not the video")) {
+            Toggle("DeArrow", tr("Titles people chose instead of clickbait (sponsor.ajay.app). Only 4 characters of a hash are sent, not the video"), s.dearrow) { b -> set { it.copy(dearrow = b) } }
+        }
+        r.row("integrations", tr("DeArrow thumbnails") + " DeArrow") {
+            Box(Modifier.padding(start = 24.dp).alpha(if (s.dearrow) 1f else 0.4f)) {
+                Toggle(tr("DeArrow thumbnails"), tr("A frame people picked instead of the thumbnail, from dearrow-thumb.ajay.app, which is sent the video's ID"), s.dearrowThumbs, enabled = s.dearrow) { b -> set { it.copy(dearrowThumbs = b) } }
+            }
+        }
+        r.row("integrations", tr("Show dislikes") + " Return YouTube Dislike") {
+            Toggle(tr("Show dislikes"), tr("An estimate from Return YouTube Dislike (returnyoutubedislikeapi.com), which is sent the video's ID"), s.showDislikes) { b -> set { it.copy(showDislikes = b) } }
+        }
+        r.group("integrations", tr("Lyrics"))
+        r.row("integrations", tr("Lyrics from LRCLIB") + " lyrics lrclib") {
+            Toggle(tr("Lyrics from LRCLIB"), tr("When YouTube Music has no timed lyrics for a song, LRCLIB (lrclib.net, a free database of lyrics) is asked, and is sent the song's title, artist and length"), s.lyricsLrclib) { b -> set { it.copy(lyricsLrclib = b) } }
         }
         // ------------------------------------------------------------------ data
         r.row("data", tr("Pause watch history") + " history") { Toggle(tr("Pause watch history"), tr("Videos you watch aren't added to history and don't shape recommendations"), s.historyOff) { b -> set { it.copy(historyOff = b) } } }
