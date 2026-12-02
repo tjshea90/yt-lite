@@ -123,7 +123,16 @@ notifications (15-min polling, removed in M1). Restored hosts must get NO Author
 Plan (each = one checkpoint, tick when committed):
 1. [x] (DONE, committed in the wip autosaves up to `fb646ef`; `IntegrationsTest` 16 tests; Settings → Integrations category + a LRCLIB switch under Music; UI wired as in the original incl. seek-bar part marks, player pill, dislike count, DeArrow titles/frames) Restore engine files `SponsorBlock.kt`, `DeArrow.kt`, `Dislikes.kt`, the LRCLIB half of `Lyrics.kt` (+ UA "YT Lite"), Settings fields + toggles; wire the UI exactly where the original had it (reverse-read `git diff bd4b9fe..db9a1af`,
        the removal; originals: `git show bd4b9fe:common/src/app/tubehaus/...`). Tests: sha256/prefix vector, DeArrow.pick/clean, SponsorBlock parse, Lyrics.lrc/queries.
-2. [ ] Hardware pass from the report (see the numbers above): read `AndroidPlayer.decodes/familyOrder/fitsScreen`, Coil config (RGB_565, cache sizes, thumbnail sizes for a 600 px screen), solver warm-up so the 20 s never blocks a play,
+2. [ ] **IN PROGRESS** Hardware pass. Decided list (tick each in the commit that lands it; each one is small and compile/test-verified, none can be measured here):
+       a) `AndroidPlayer`: `DefaultRenderersFactory.setEnableDecoderFallback(true)` (MTK hw decoder fails to init → next decoder, not an error);
+          playback stats (decoder name, size/fps, dropped frames, surface kind) for the diagnostics report; Settings → Player "Lighter video picture" (opt-in, default OFF): SurfaceView instead
+          of the TextureView the app uses below Android 14 (cheaper on a weak GPU; the mini-player fold animation may jump) — takes effect on the next video page.
+       b) Coil `allowRgb565` on `weak` devices (half the picture memory/upload for thumbnails).
+       c) Solver: `Cipher.warmUp()/readyWithin(ms)` so an ordinary account-first play never waits more than ~8 s on a cold solver (it falls through to the token-free clients while the
+          solver keeps warming in the background); QuickSolver thread at background priority; `JsSolver.detail` (kept copy vs first read of a player) in the report.
+       d) Report lines: surface, decoder/dropped frames of the last video, solver detail, account-play mode, process memory.
+       e) AUDIT.md: GPU is probably PowerVR GE8300 (MT8168), not Mali-G52 (unmeasured either way).
+       Original ideas, for reference: (see the numbers above): read `AndroidPlayer.decodes/familyOrder/fitsScreen`, Coil config (RGB_565, cache sizes, thumbnail sizes for a 600 px screen), solver warm-up so the 20 s never blocks a play,
        DeArrow request concurrency/payload, animations on a low-RAM device; add lines to the diagnostics report (account Premium evidence, solver cold/cached, codec the 720p plan picks) for the next round.
 3. [ ] Verify (assembleDebug + apicheck + tests + assembleRelease + lintRelease), docs (README network list, AUDIT §2/§5, NOTICE, this file), `milestone(m4-features-hw)` commit, `SendUserFile` the APK, final report.
 **M3 — "YT Lite" (session of 2026-12-02, second one) — CODE DONE, FINAL VERIFY + PUBLISH IN PROGRESS.** Tick each box only when it is in a commit.
