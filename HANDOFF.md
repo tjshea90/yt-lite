@@ -43,6 +43,7 @@ allows 60 s–300 s and up to 400 MB!), SABR's JS engine memory, background work
 **After M1 (measured):** APK **6,832,160 B** (−44 %), 392 entries; classes.dex 6.43 MB (stored uncompressed: minSdk ≥ 28), resources.arsc 63 KB (was 603 KB),
 yt.solver.lib 46 KB, PublicSuffixDatabase 42 KB, only `lib/armeabi-v7a/libandroidx.graphics.path.so` (7 KB) as native code; no font, no sabr, no quickjs.
 Signed with the committed key (SHA-256 `b8a75a97…4744d`); package `io.github.tjshea90.tubehaus.go`, versionName `2.5.0-go1`, minSdk 29, targetSdk 36.
+**After M2 (measured):** release APK **6,881,312 B** (+49 KB for sign-in; same signature/package), `apicheck.py` 0 unreviewed (239 androidx version-gated refs), 19 unit tests green (`AccountTest` 10, `ServerAddressTest` 9).
 Debug APK (unminified) is 42.7 MB — that is NOT what ships. The dex (6.4 MB) is now the bulk: Compose + Media3 + app code; further cuts need R8 audits (M3).
 
 ## Decisions (M1)
