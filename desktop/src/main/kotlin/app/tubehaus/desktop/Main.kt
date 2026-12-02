@@ -1,0 +1,523 @@
+package app.tubehaus.desktop
+
+import app.tubehaus.ui.tr
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
+import java.awt.GraphicsEnvironment
+import androidx.compose.ui.window.WindowState
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import app.tubehaus.data.Store
+import app.tubehaus.ui.App
+import app.tubehaus.ui.AppState
+import app.tubehaus.ui.Platform
+import app.tubehaus.ui.Screen
+import app.tubehaus.ui.playerKey
+import app.tubehaus.ui.playerSpeedChar
+import androidx.compose.ui.input.key.utf16CodePoint
+import java.awt.Desktop
+import java.awt.FileDialog
+import java.awt.Point
+import java.awt.image.BufferedImage
+import java.awt.Frame
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
+import java.io.File
+import androidx.compose.runtime.collectAsState
+import okio.Path
+import okio.Path.Companion.toOkioPath
+import java.net.URI
+
+private val home = System.getProperty("user.home")
+val isMac = System.getProperty("os.name").startsWith("Mac")
+val isWindows = System.getProperty("os.name").startsWith("Windows")
+
+/** picture in picture: the small window's size (dp) */
+private const val PIP_W = 480
+private const val PIP_H = 300
+
+/** Linux: $XDG_CONFIG_HOME or ~/.config (in the Flatpak, ~/.var/app/<id>/config: the sandbox can't write to ~/.config) */
+private val linuxConfig = System.getenv("XDG_CONFIG_HOME")?.takeIf { it.startsWith("/") } ?: "$home/.config"
+
+/**
+ * The window's size on the first start (1440×900) and the smallest it can be made (1200×750, dp): below that
+ * the pages don't fit. Neither more than 90% of the screen's usable area, so a small laptop screen still holds it.
+ */
+private fun fitted(w: Int, h: Int): java.awt.Dimension {
+    val area = runCatching { GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }.getOrNull()
+    return java.awt.Dimension(minOf(w, ((area?.width ?: w) * 0.9).toInt()), minOf(h, ((area?.height ?: h) * 0.9).toInt()))
+}
+private val firstSize by lazy { fitted(1440, 900) }
+private val minSize by lazy { fitted(1200, 750) }
+/** the screen's usable area (without the taskbar), in the scaled units of dp */
+private val maxArea: java.awt.Rectangle by lazy {
+    runCatching { GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }.getOrNull() ?: java.awt.Rectangle(0, 0, 1440, 900)
+}
+private val MIN_W get() = minSize.width
+private val MIN_H get() = minSize.height
+private val linuxCache = System.getenv("XDG_CACHE_HOME")?.takeIf { it.startsWith("/") } ?: "$home/.cache"
+
+class DesktopPlatform : Platform {
+    override val name = "desktop"
+    // Windows: %APPDATA%; macOS: ~/Library/Application Support (and Caches); Linux: XDG config and cache folders
+    override val dataDir: Path = File(System.getenv("APPDATA") ?: if (isMac) "$home/Library/Application Support" else linuxConfig, "TubeHaus").toOkioPath()
+    override val cacheDir: Path = File(System.getenv("LOCALAPPDATA") ?: if (isMac) "$home/Library/Caches" else linuxCache, "TubeHaus").toOkioPath()
+    override val touch = false
+    /** Pretendard, one variable font file for every weight (resources: common/fonts) */
+    override val font: androidx.compose.ui.text.font.FontFamily? by lazy {
+        val data = DesktopPlatform::class.java.getResourceAsStream("/PretendardVariable.ttf")?.use { it.readBytes() } ?: return@lazy null
+        runCatching {
+            androidx.compose.ui.text.font.FontFamily(listOf(400, 500, 600, 700, 800).map { w ->
+                androidx.compose.ui.text.platform.Font("Pretendard-$w", data, androidx.compose.ui.text.font.FontWeight(w),
+                    variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(w)))
+            })
+        }.getOrNull()
+    }
+    // TUBEHAUS_TV=1: the TV layout on a computer, driven with the arrow keys, Enter and Escape (to try it without a TV)
+    override val tv = System.getenv("TUBEHAUS_TV") == "1"
+    val mpv = MpvPlayer()
+    override val player get() = mpv
+    // made on the first hover, small and silent (no TV: no pointer there)
+    override val previewPlayer: app.tubehaus.ui.VideoPlayer? by lazy { if (tv) null else MpvPlayer() }
+    override val caster: app.tubehaus.ui.Caster by lazy {
+        app.tubehaus.cast.GoogleCast(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main))
+    }
+    override val nearby: app.tubehaus.ui.Nearby by lazy { app.tubehaus.cast.Lan() }
+    override val hasTray: Boolean get() = isWindows
+    override val canAutostart: Boolean get() = isWindows && Autostart.exe != null
+    override fun autostartOn() = isWindows && Autostart.on()
+    override fun setAutostart(on: Boolean) = isWindows && Autostart.set(on)
+    var window: WindowState? = null
+    var frame: Frame? = null
+    /** this window's pages and player, for picture in picture */
+    var appState: AppState? = null
+    /** opens another window of the app with a video (set by [startApp]) */
+    var onNewWindow: ((app.tubehaus.engine.Video, List<app.tubehaus.engine.Video>) -> Boolean)? = null
+    override fun newWindow(v: app.tubehaus.engine.Video, queue: List<app.tubehaus.engine.Video>) = onNewWindow?.invoke(v, queue) ?: false
+
+    override fun share(title: String, url: String): Boolean {
+        Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(url), null)
+        return false
+    }
+
+    override fun installUpdate(url: String, progress: (Float) -> Unit, done: (Boolean) -> Unit) = WinUpdate.install(url, progress, done)
+
+    override fun openExternal(url: String) {
+        runCatching { Desktop.getDesktop().browse(URI(url)) }
+    }
+
+    override fun saveFile(name: String, mime: String, bytes: ByteArray, done: (Boolean) -> Unit) {
+        val d = FileDialog(frame, "Save", FileDialog.SAVE).apply { file = name; isVisible = true }
+        val f = d.file ?: return done(false)
+        done(runCatching { File(d.directory, f).writeBytes(bytes) }.isSuccess)
+    }
+
+    override val canPickFolder get() = true
+
+    override fun pickFolder(start: String, done: (String?) -> Unit) {
+        val c = javax.swing.JFileChooser(File(start).takeIf { it.isDirectory } ?: File(System.getProperty("user.home"))).apply {
+            fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY
+            dialogTitle = tr("Download folder")
+        }
+        done(if (c.showOpenDialog(frame) == javax.swing.JFileChooser.APPROVE_OPTION) c.selectedFile.absolutePath else null)
+    }
+
+    override fun openFolder(path: String) {
+        runCatching { File(path).mkdirs(); Desktop.getDesktop().open(File(path)) }
+    }
+
+    override fun openTextFile(done: (String?) -> Unit) {
+        val d = FileDialog(frame, "Open", FileDialog.LOAD).apply { isVisible = true }
+        val f = d.file ?: return done(null)
+        done(runCatching { File(d.directory, f).readText() }.getOrNull())
+    }
+
+    override fun openTextFiles(done: (List<Pair<String, String>>) -> Unit) {
+        val d = FileDialog(frame, "Open", FileDialog.LOAD).apply { isMultipleMode = true; isVisible = true }
+        done(d.files.mapNotNull { f -> runCatching { f.name to f.readText() }.getOrNull() })
+    }
+
+    // how the window was before full screen (maximized, most of the time): it goes back to that, not to a small window (#133)
+    private var beforeFull: WindowPlacement? = null
+
+    // picture in picture: the window itself becomes a small one at the bottom right, over every other window,
+    // with only the video in it (libmpv draws into this window, so the video can't move to another one).
+    // Leaving full screen (Esc, the button, a double click) brings the window back as it was.
+    override val canPip: Boolean get() = !tv
+    override val canStayOnTop: Boolean get() = !tv
+    /** Settings → System → Always on top; picture in picture is on top anyway and leaves it as this says */
+    @Volatile var keepOnTop = false
+    override fun setOnTop(on: Boolean) {
+        keepOnTop = on
+        if (!pipOn) frame?.isAlwaysOnTop = on
+    }
+    /** Pictures › TubeHaus, and the clipboard */
+    override fun saveScreenshot(png: String, name: String): String? = runCatching {
+        val dir = File(home, "Pictures${File.separator}TubeHaus").apply { mkdirs() }
+        val out = File(dir, "$name.png")
+        File(png).copyTo(out, overwrite = true)
+        File(png).delete()
+        copyImage(out)
+        dir.path
+    }.getOrNull()
+    override fun openScreenshot(at: String) = openFolder(at)
+    private fun copyImage(file: File) {
+        runCatching {
+            val img = javax.imageio.ImageIO.read(file) ?: return
+            Toolkit.getDefaultToolkit().systemClipboard.setContents(object : java.awt.datatransfer.Transferable {
+                override fun getTransferDataFlavors() = arrayOf(java.awt.datatransfer.DataFlavor.imageFlavor)
+                override fun isDataFlavorSupported(f: java.awt.datatransfer.DataFlavor) = f == java.awt.datatransfer.DataFlavor.imageFlavor
+                override fun getTransferData(f: java.awt.datatransfer.DataFlavor): Any = img
+            }, null)
+        }
+    }
+    private var beforePip: Triple<WindowPlacement, DpSize, WindowPosition>? = null
+    private var pipOn by androidx.compose.runtime.mutableStateOf(false)
+    /** where the small window was moved and how big it was made (#194): the next one opens there, while TubeHaus runs */
+    private var lastPip: Pair<DpSize, WindowPosition>? = null
+    override val inPip: Boolean get() = pipOn
+
+    override fun startPip() {
+        val w = window ?: return
+        val a = appState ?: return
+        if (beforePip != null) return
+        if (a.fullscreen) a.setFull(false)
+        beforePip = Triple(w.placement, w.size, w.position)
+        val area = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+        // the small window is the one thing allowed below the window's smallest size
+        frame?.minimumSize = java.awt.Dimension(PIP_W, PIP_H)
+        w.placement = WindowPlacement.Floating
+        val last = lastPip?.takeIf { (_, at) ->
+            // still on a screen (a monitor may have been unplugged since)
+            area.contains(at.x.value.toInt() + 40, at.y.value.toInt() + 40) ||
+                GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices.any { it.defaultConfiguration.bounds.contains(at.x.value.toInt() + 40, at.y.value.toInt() + 40) }
+        }
+        w.size = last?.first ?: DpSize(PIP_W.dp, PIP_H.dp)
+        w.position = last?.second ?: WindowPosition((area.x + area.width - PIP_W - 24).dp, (area.y + area.height - PIP_H - 24).dp)
+        frame?.isAlwaysOnTop = true
+        pipOn = true
+        a.fullscreen = true
+    }
+
+    /** back from picture in picture to the window as it was; false when it wasn't in it */
+    private fun endPip(): Boolean {
+        val (placement, size, position) = beforePip ?: return false
+        beforePip = null
+        pipOn = false
+        window?.let { w -> lastPip = w.size to w.position }
+        frame?.isAlwaysOnTop = keepOnTop
+        frame?.minimumSize = java.awt.Dimension(MIN_W, MIN_H)
+        window?.let { w ->
+            w.placement = WindowPlacement.Floating
+            w.size = size
+            w.position = position
+            w.placement = placement
+        }
+        return true
+    }
+
+    override fun setFullscreen(on: Boolean) {
+        if (endPip() && !on) return
+        // the title bar and borders come off and the window covers the monitor; Java's own full screen keeps the title bar
+        val f = frame
+        if (f != null && WinFrame.fullscreen(f, on)) return
+        val w = window ?: return
+        if (on) {
+            if (w.placement != WindowPlacement.Fullscreen) beforeFull = w.placement
+            w.placement = WindowPlacement.Fullscreen
+        } else {
+            w.placement = beforeFull ?: WindowPlacement.Floating
+            beforeFull = null
+        }
+    }
+
+    override fun titleBar(background: androidx.compose.ui.graphics.Color) {
+        val f = frame ?: return
+        WinFrame.titleBar(f, (background.red * 255).toInt(), (background.green * 255).toInt(), (background.blue * 255).toInt())
+    }
+
+    // the window's drawing surface, which has the keyboard focus, takes keys with or without the input method
+    // (the one turned off is remembered: by the time it is turned back on the focus may be elsewhere)
+    private var plain: java.awt.Component? = null
+    override fun plainKeys(on: Boolean) {
+        if (on) {
+            plain = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner?.apply { enableInputMethods(false) }
+        } else {
+            plain?.enableInputMethods(true)
+            plain = null
+        }
+    }
+
+    private val translator = Translator(File(cacheDir.toString(), "translate"))
+    override val canTranslate get() = translator.available
+    override suspend fun translate(text: String, target: String) = translator.translate(text, target)
+
+    // an invisible pointer while the video plays with its controls hidden
+    override val blankPointer = PointerIcon(
+        Toolkit.getDefaultToolkit().createCustomCursor(BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB), Point(0, 0), "none"),
+    )
+}
+
+// a crash (also one before the window opens) is written to crash.log in the data folder and shown,
+// so that "it closes right after start" comes with a reason that can be sent in
+private var shown = false
+
+fun crashed(where: String, e: Throwable) {
+    val dir = File(System.getenv("APPDATA") ?: if (isMac) "$home/Library/Application Support" else linuxConfig, "TubeHaus")
+    val log = File(dir, "crash.log")
+    val text = buildString {
+        append("TubeHaus ").append(System.getProperty("jpackage.app-version") ?: "dev").append(" — ").append(java.time.LocalDateTime.now()).append('\n')
+        append(System.getProperty("os.name")).append(' ').append(System.getProperty("os.version")).append(' ').append(System.getProperty("os.arch"))
+        append(", Java ").append(System.getProperty("java.version")).append(", ").append(where).append("\n\n")
+        append(e.stackTraceToString()).append("\n")
+    }
+    runCatching { dir.mkdirs(); log.appendText(text) }
+    System.err.print(text)
+    // a message only when nothing of the app is on screen any more (a hiccup in a running window is just logged)
+    if (shown || java.awt.Frame.getFrames().any { it.isVisible }) return
+    shown = true
+    runCatching {
+        javax.swing.JOptionPane.showMessageDialog(
+            null,
+            "TubeHaus stopped because of an error:\n${e.javaClass.simpleName}: ${e.message ?: ""}\n\nThe details are in\n${log.absolutePath}\nPlease attach that file to a report at github.com/biolend83/tubehaus/issues",
+            "TubeHaus",
+            javax.swing.JOptionPane.ERROR_MESSAGE,
+        )
+    }
+}
+
+/** started by Windows at sign-in (Autostart): the window waits in the tray until it is opened */
+private var startInTray = false
+
+fun main(args: Array<String>) {
+    startInTray = isWindows && Autostart.FLAG in args
+    Thread.setDefaultUncaughtExceptionHandler { t, e -> crashed("thread " + t.name, e) }
+    try {
+        startApp()
+    } catch (e: Throwable) {
+        crashed("start", e)
+        Runtime.getRuntime().halt(1)
+    }
+}
+
+private fun startApp() {
+    // Windows: a window that grows is not painted white first (the flash while it opened maximized)
+    System.setProperty("sun.awt.noerasebackground", "true")
+    // Windows: drawn with OpenGL; with DirectX the window flashed white each time it grew (maximized again,
+    // resized) until the app had drawn it. Unless asked otherwise (-Dskiko.renderApi=...)
+    if (System.getProperty("os.name").startsWith("Windows") && System.getProperty("skiko.renderApi") == null) System.setProperty("skiko.renderApi", "OPENGL")
+    // macOS: the title bar's light or dark look is fixed when the window system starts, so it is
+    // chosen here from the saved theme (dark and black: dark; light: light; otherwise the system's)
+    if (isMac) {
+        val dir = File("$home/Library/Application Support", "TubeHaus")
+        val theme = runCatching { Regex(""""dark"\s*:\s*(\d)""").find(File(dir, "settings.json").readText())?.groupValues?.get(1) }.getOrNull()
+        System.setProperty("apple.awt.application.appearance", when (theme) { "2", "3" -> "NSAppearanceNameDarkAqua"; "1" -> "NSAppearanceNameAqua"; else -> "system" })
+    }
+    // libmpv-2.dll: next to the installed app, or in desktop/resources/windows when run from Gradle;
+    // on macOS the libmpv inside the app first, else Homebrew's mpv (Apple Silicon /opt/homebrew, Intel /usr/local)
+    // or MacPorts' (/opt/local), which aren't on the default search path
+    val bundled = System.getProperty("compose.application.resources.dir") ?: File("resources/windows").absolutePath
+    System.setProperty("jna.library.path", if (isMac) "$bundled:/opt/homebrew/lib:/usr/local/lib:/opt/local/lib" else bundled)
+    val platform = DesktopPlatform()
+    // TubeHaus already open (in the tray too): its window comes forward, and this start ends here
+    if (!SingleInstance.claim(File(platform.dataDir.toString()))) kotlin.system.exitProcess(0)
+    // what nothing else plays: SABR in a small JavaScript engine of the app's own (QuickJS, no browser), its formats
+    // kept in the cache while they play. TUBEHAUS_SABR=browser: the way before, a hidden Edge or Chrome page.
+    app.tubehaus.engine.Sabr.dir = File(platform.cacheDir.toString(), "sabr").apply { deleteRecursively() }
+    app.tubehaus.engine.Sabr.host = if (System.getenv("TUBEHAUS_SABR") == "browser" && BrowserSabr.browser() != null)
+        BrowserSabr(File(platform.cacheDir.toString(), "sabr-browser"))
+    // QuickJS, and the browser page where QuickJS can't run on this machine
+    else app.tubehaus.engine.Fallback(app.tubehaus.engine.JsSabr({ name -> DesktopPlatform::class.java.getResourceAsStream("/$name")?.use { it.readBytes().decodeToString() } },
+        File(platform.cacheDir.toString(), "sabr-js"))) { if (BrowserSabr.browser() != null) BrowserSabr(File(platform.cacheDir.toString(), "sabr-browser")) else null }
+    app.tubehaus.engine.YouTube.prewarm(4_000)
+    app.tubehaus.engine.Sabr.only = System.getenv("TUBEHAUS_SABR_ONLY") != null
+    val state = AppState(platform, Store(platform.dataDir))
+    platform.appState = state
+    // macOS Control Center and the media keys: what plays and its buttons
+    MacMediaControls(state, File(platform.cacheDir.toString(), "nowplaying")).start()
+    // Windows: the keyboard's media keys (play/pause, next, previous)
+    WindowsMediaKeys(state).start()
+    // Windows: the media panel (volume flyout, lock screen): what plays and its buttons
+    WindowsMediaSession(state) { platform.frame }.start()
+    // more windows: a video opened with a middle click, each with its own player, the library shared
+    val extras = androidx.compose.runtime.mutableStateListOf<Extra>()
+    var open: ((app.tubehaus.engine.Video, List<app.tubehaus.engine.Video>) -> Boolean)? = null
+    open = { v, q ->
+        val p = DesktopPlatform().also { it.onNewWindow = open }
+        extras.add(Extra(p, AppState(p, state.store, state).also { p.appState = it }, v, q))
+        true
+    }
+    platform.onNewWindow = open
+    application {
+        val s0 = state.store.settings.value
+        val ws = rememberWindowState(
+            // the first start: firstSize; afterwards the size it was left at, never below the smallest
+            // left maximized: it opens over the whole screen at once, not small first and then growing
+            size = if (s0.winMax) maxArea.let { DpSize(it.width.dp, it.height.dp) }
+                else if (s0.winW >= 400 && s0.winH >= 300) DpSize(maxOf(s0.winW, MIN_W).dp, maxOf(s0.winH, MIN_H).dp) else DpSize(firstSize.width.dp, firstSize.height.dp),
+            position = if (s0.winMax) maxArea.let { WindowPosition(it.x.dp, it.y.dp) } else WindowPosition.PlatformDefault,
+            placement = if (s0.winMax) WindowPlacement.Maximized else WindowPlacement.Floating,
+        )
+        platform.window = ws
+        // closing the window while something plays keeps TubeHaus in the tray, still playing (Windows)
+        var shown by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(!startInTray) }
+        val quit = {
+            val max = ws.placement == WindowPlacement.Maximized
+            val sz = ws.size
+            state.store.settings.update { it.copy(winMax = max, winW = if (max || ws.placement == WindowPlacement.Fullscreen) it.winW else sz.width.value.toInt(), winH = if (max || ws.placement == WindowPlacement.Fullscreen) it.winH else sz.height.value.toInt()) }
+            for (x in extras) { x.state.playback.close(); x.platform.mpv.shutdown() }
+            state.playback.close()
+            state.store.flush()
+            platform.mpv.shutdown()
+            exitApplication()
+        }
+        // Settings → System → Always on top
+        val onTop = state.store.settings.state.collectAsState().value.onTop
+        androidx.compose.runtime.LaunchedEffect(onTop) { platform.setOnTop(onTop) }
+        // TubeHaus opened again: this window shows, out of the tray or the taskbar, in front of the others
+        val wake = SingleInstance.wakes.collectAsState().value
+        androidx.compose.runtime.LaunchedEffect(wake) {
+            if (wake == 0) return@LaunchedEffect
+            shown = true
+            ws.isMinimized = false
+            kotlinx.coroutines.delay(50)
+            platform.frame?.let { f ->
+                // Windows lets only the app in front bring a window forward; on top for a moment, it comes anyway
+                val top = f.isAlwaysOnTop
+                f.isAlwaysOnTop = true
+                f.toFront()
+                f.requestFocus()
+                f.isAlwaysOnTop = top
+            }
+        }
+        AppWindow(state, platform, ws, "TubeHaus", visible = shown) {
+            // to the tray while something plays, or always when Settings says so
+            if (isWindows && (state.store.settings.value.closeToTray || state.player.state.value.playing)) shown = false else quit()
+        }
+        if (isWindows) AppTray(state, platform, title = "TubeHaus", onOpen = { shown = true }, onQuit = quit)
+        for (x in extras) androidx.compose.runtime.key(x) {
+            val xs = rememberWindowState(size = DpSize(1100.dp, 720.dp))
+            x.platform.window = xs
+            AppWindow(x.state, x.platform, xs, x.video.title.ifEmpty { "TubeHaus" }) {
+                x.state.playback.close()
+                x.platform.mpv.shutdown()
+                extras.remove(x)
+            }
+            androidx.compose.runtime.LaunchedEffect(x) { x.state.watch(x.video, x.queue) }
+        }
+    }
+}
+
+/** another window: its own player and page, the first window's library */
+private class Extra(val platform: DesktopPlatform, val state: AppState, val video: app.tubehaus.engine.Video, val queue: List<app.tubehaus.engine.Video>)
+
+/** one window of the app: [state]'s pages, the keys and the mouse's side buttons */
+@androidx.compose.runtime.Composable
+private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowState, title: String, visible: Boolean = true, onClose: () -> Unit) {
+        Window(
+            // the close button of picture in picture only closes it: the window comes back as it was
+            onCloseRequest = { if (platform.inPip) state.setFull(false) else onClose() },
+            state = ws,
+            visible = visible,
+            title = title,
+            icon = androidx.compose.ui.res.painterResource("icon.png"),
+            onPreviewKeyEvent = { e ->
+                if (e.type != KeyEventType.KeyDown) false
+                else when (e.key) {
+                    // Esc leaves the window's own full screen too (macOS's green button) before it goes back
+                    // the TV layout (TUBEHAUS_TV) takes Esc as the remote's Back, and the arrows itself
+                    Key.Escape -> if (platform.tv) false else if (!state.fullscreen && ws.placement == WindowPlacement.Fullscreen) {
+                        ws.placement = WindowPlacement.Floating; true
+                    } else state.back()
+                    Key.F11 -> { state.setFull(!state.fullscreen); true }
+                    Key.F5 -> { state.reload.value++; true }
+                    // back and forward as in a browser: Alt+Left/Right, on a Mac also Cmd+[ and Cmd+]
+                    Key.DirectionLeft, Key.DirectionRight, Key.LeftBracket, Key.RightBracket -> {
+                        val arrow = e.key == Key.DirectionLeft || e.key == Key.DirectionRight
+                        val back = e.key == Key.DirectionLeft || e.key == Key.LeftBracket
+                        when {
+                            !platform.tv && (if (arrow) e.isAltPressed else e.isMetaPressed) -> { if (back) state.back() else state.forward(); true }
+                            platform.tv -> false
+                            state.current is Screen.Shorts -> state.shortsKeys?.invoke(e.key) ?: false
+                            state.fullscreen || state.current is Screen.Watch -> playerKey(state, e.key)
+                            else -> false
+                        }
+                    }
+                    // the player's keys (space, arrows, J/K/L, F, M) where a video is on screen
+                    else -> when {
+                        platform.tv -> false
+                        state.current is Screen.Shorts -> state.shortsKeys?.invoke(e.key) ?: false
+                        state.fullscreen || state.current is Screen.Watch ->
+                            // < and > by the character (an AZERTY or AltGr layout puts them elsewhere), then the keys by place
+                            playerSpeedChar(state, e.utf16CodePoint) ||
+                                !e.isCtrlPressed && !e.isMetaPressed && !e.isAltPressed && playerKey(state, e.key, e.isShiftPressed)
+                        else -> false
+                    }
+                }
+            },
+            // Home takes the page's list back to the top (#128); here, after the page had its turn,
+            // so in a text box it still moves the cursor, and on the watch page it still seeks to the start
+            onKeyEvent = { e ->
+                if (e.type == KeyEventType.KeyDown && (e.key == Key.MoveHome || e.key == Key.Home) && !platform.tv &&
+                    !state.fullscreen && state.current !is Screen.Watch && state.current !is Screen.Shorts) { state.homeKey++; true } else false
+            },
+        ) {
+            if (platform.frame !== window) {
+                platform.frame = window
+                if (platform.keepOnTop) window.isAlwaysOnTop = true
+                // AWT's sizes are the scaled ones, as Compose's dp
+                window.minimumSize = java.awt.Dimension(MIN_W, MIN_H)
+                // until the first frame is drawn the window shows its own colour: the app's, not white
+                val bg = if (state.store.settings.value.dark == 1) java.awt.Color.WHITE else java.awt.Color(0x0F, 0x0F, 0x0F)
+                window.background = bg
+                // every layer inside too (Compose's drawing surface among them): what shows of a growing window
+                // before the app has drawn it is this colour, not white
+                fun paint(c: java.awt.Component) { c.background = bg; (c as? java.awt.Container)?.components?.forEach(::paint) }
+                paint(window.rootPane)
+                // opened over the whole screen: un-maximized, it goes back to the size it was left at
+                val s0 = state.store.settings.value
+                if (s0.winMax && !platform.tv) WinFrame.normalBounds(window, maxOf(s0.winW, MIN_W).takeIf { s0.winW >= 400 } ?: firstSize.width,
+                    maxOf(s0.winH, MIN_H).takeIf { s0.winH >= 300 } ?: firstSize.height)
+                WinFrame.darkTitleBar(window)
+            }
+            // the mouse's side buttons go back and forward
+            @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+            androidx.compose.foundation.layout.Box(
+                androidx.compose.ui.Modifier.nestedScroll(NoWheelGlide).onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) { ev ->
+                    when (ev.button) {
+                        PointerButton.Back -> { state.back(); ev.changes.forEach { it.consume() } }
+                        PointerButton.Forward -> { state.forward(); ev.changes.forEach { it.consume() } }
+                        else -> {}
+                    }
+                },
+            ) { App(state) }
+        }
+}
+
+/**
+ * The mouse wheel scrolls smoothly, as in a browser, but stops when the wheel stops: Compose throws the page
+ * on after the last notch, with the wheel's speed, as a phone does after a swipe. Taken at the window's root,
+ * before any list gets it, so every list scrolls the same.
+ */
+private object NoWheelGlide : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+    override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity) = available
+}
