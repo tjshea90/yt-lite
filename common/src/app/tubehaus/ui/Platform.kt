@@ -37,8 +37,6 @@ interface Platform {
     fun readableImage(b: coil3.request.ImageRequest.Builder): coil3.request.ImageRequest.Builder = b
     /** Google Cast: the TVs on this Wi-Fi to send videos to (Android, the desktop); null where there is none */
     val caster: Caster? get() = null
-    /** the other TubeHaus apps on this Wi-Fi (ui/Nearby.kt); null where there is none */
-    val nearby: Nearby? get() = null
     /** the computer: a second, silent player for the video under the pointer (Components.HoverPreview); null elsewhere */
     val previewPlayer: VideoPlayer? get() = null
     /** iPad and iPhone: the AirPlay button in the player's controls; null elsewhere */

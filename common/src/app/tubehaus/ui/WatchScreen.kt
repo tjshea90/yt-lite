@@ -628,12 +628,6 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
         if (has("later")) item { Chip(if (saved) Sym.WatchLater.fill else Sym.WatchLater.outline, tr("Watch later")) { app.store.setInList("wl", v, !saved) } }
         if (has("save")) item { Chip(Sym.LibraryAdd.outline, tr("Save")) { pick = true } }
         if (has("share")) item { Chip(Sym.Share.outline, tr("Share")) { app.share(v.title, "https://youtu.be/${v.id}") } }
-        // nearby devices: carry on with this video on the TV or the computer
-        if (app.store.settings.value.nearby && app.near.available) item {
-            var open by remember { mutableStateOf(false) }
-            Chip(Sym.Cast.outline, tr("Other device")) { open = true }
-            if (open) SendToDialog(app, v) { open = false }
-        }
         if (has("download") && !v.live && app.platform.canDownload) item { DownloadChip(app, v) }
         if (!pb.stream?.captions.isNullOrEmpty() && !app.platform.tv) item { Chip(Sym.Transcript.outline, tr("Transcript")) { pb.transcriptAsked = true } }
     }

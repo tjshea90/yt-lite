@@ -198,11 +198,10 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     /** the subtitle track inside the media item (shown or not): toggling it never reloads the video */
     private var loadedCaption: Caption? = null
     private var loadedTranslate: String? = null
-    /** a car is connected (Android Auto): no picture is loaded while the app isn't on the phone's screen */
-    private var car = false
-    /** the app is on the phone's screen (or in picture-in-picture): the picture is wanted, car or not (#129) */
+    /** the app is on the screen (or in picture-in-picture): the picture is wanted */
     private var onScreen = true
-    private val noPicture get() = car && !onScreen
+    /** background play (the app off the screen, a locked screen): only the sound is loaded, which saves the video's download and decoding */
+    private val noPicture get() = !onScreen
     /** the view on screen, for [frame] */
     private var view: PlayerView? = null
     private var zoomed = false
@@ -526,20 +525,11 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         sync()
     }
 
-    /**
-     * Android Auto: only the sound is loaded while a car is connected, as nothing shows the picture there; but while
-     * the app is open on the phone (a passenger, or parked) the video plays as usual (#129)
-     */
-    fun audioOnly(on: Boolean) {
-        car = on
-        pictureTracks()
-    }
-
-    /** the app came onto the phone's screen or left it */
+    /** the app came onto the screen or left it */
     fun onScreen(shown: Boolean) {
         if (onScreen == shown) return
         onScreen = shown
-        if (car) pictureTracks()
+        pictureTracks()
     }
 
     private fun pictureTracks() {

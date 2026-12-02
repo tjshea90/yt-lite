@@ -243,11 +243,6 @@ data class Settings(
     val look: Int = 3,
     /** "This video at a glance" under the video (ui/Smart.kt) */
     val smart: Boolean = true,
-    /** nearby devices (ui/Nearby.kt): on, this device's id and name, the devices allowed to steer it */
-    val nearby: Boolean = false,
-    val nearId: String = "",
-    val nearName: String = "",
-    val nearAllowed: List<String> = emptyList(),
     /** channels whose new videos are saved by themselves (ui/AutoSave.kt): channel id → from when (epoch s) */
     val autoSave: Map<String, Long> = emptyMap(),
     /** the sound (ui/Sound.kt): loudness matching; the equalizer and effects, for music and (with [soundVideo]) videos */

@@ -241,7 +241,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // with Android Auto connected the picture plays again while the app is on screen (#129)
+        // the picture is loaded again while the app is on the screen
         tube.platform.appOnScreen = true
         // opening the app again (it often stays alive in the background): the YouTube fixes, at most once a day
         state.checkForUpdates()

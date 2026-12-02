@@ -410,7 +410,6 @@ private fun Shell(app: AppState) {
                   IconButton(onClick = unfold, modifier = Modifier.padding(start = 4.dp).size(36.dp)) { Icon(Sym.Menu.fill, tr("Menu")) }
               }
               Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { floatArea = it }) {
-                NearbyAsk(app)
                 AutoSaveRunner(app)
                 // iPhone and iPad: a swipe in from the left edge goes back, the page following the finger (iOS's own gesture)
                 val edge = remember { Animatable(0f) }
