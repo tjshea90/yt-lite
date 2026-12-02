@@ -352,7 +352,7 @@ fun LibraryScreen(app: AppState) {
         if (newPl) NameDialog(tr("New playlist"), "", { newPl = false }) { app.store.newPlaylist(it, null) }
         return
     }
-    // as music apps lay it out: the recap first, then what you watched, then rounded boxes of lists
+    // as music apps lay it out: what you watched, then rounded boxes of lists
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             ShelfTitle(tr("History"), Sym.History.outline, onMore = { app.go(Screen.History) })
