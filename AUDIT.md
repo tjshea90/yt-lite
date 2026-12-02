@@ -96,6 +96,7 @@ No analytics, crash reporting, ads, push or Firebase libraries are in the app (d
 * Everything on-device: cold start time, PSS, scrolling smoothness, whether ART actually uses the profile, battery.
 * Playback at the new default 720p on each network type, the "next best" fallback on real videos, Premium formats and VP9 decode on the MT8168.
 * Google sign-in end to end (token poll after approval), the QuickJS solver against a real player script, `libquickjs.so` loading on armv7.
+  1.1.0's sign-in dialog stayed on the code after the approval at google.com/device (the user's report); 1.1.1 moves the Keystore/diagnostics work off the main thread, time-boxes the Keystore save, and shows a status line + an "I approved it: check now" button + a secret-free "Sign-in log" in the report. The cause was not observed: whether 1.1.1 cures it is unverified until the tablet runs it.
 * The side effects of turning ambient mode off and background play to sound-only (both intended; neither could be watched running).
 * M4: whether the TextureView drops frames at 720p60 on this GPU (and whether "Lighter video picture" cures it without breaking the mini-player fold), RGB_565 banding, that `readyWithin(8 s)` is the right patience for the kept-copy read on the A53 cores, SponsorBlock's auto-skip timing (the player ticks twice a second), the DeArrow frames' cost on a long feed.
 
