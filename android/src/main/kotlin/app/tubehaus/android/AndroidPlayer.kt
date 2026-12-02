@@ -95,12 +95,6 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     override val state: StateFlow<PlayerState> = st
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    /** a TV (the same test as TubeApp's): only there is the video fitted to the set, see [decodes] and the read-ahead below */
-    private val tv: Boolean by lazy {
-        (ctx.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
-            ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
-    }
-
     private val dataSource = DefaultDataSource.Factory(ctx, OkHttpDataSource.Factory(Net.client))
 
     /**
@@ -112,13 +106,6 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private val weak: Boolean by lazy {
         heap <= 300L * 1024 * 1024 ||
             (ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
-    }
-
-    /** a TV stick with up to 2.5 GB (Fire TV Stick 4K Max, Chromecast HD): VP9 and AV1 above 1080p crawl there
-     *  while H.264 plays smoothly (#142), so Automatic picks H.264; a higher quality is still one tap away */
-    private val smallTv: Boolean by lazy {
-        val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-        tv && runCatching { android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem }.getOrDefault(0L) in 1L..(2560L * 1024 * 1024)
     }
 
     /** loudness matching, the equalizer and effects (SoundProcessor), between the decoder and the speaker */
@@ -134,8 +121,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private fun boosted(fx: app.tubehaus.ui.SoundFx) = if (boostDb == 0f) fx else fx.copy(gainDb = fx.gainDb + boostDb)
 
     // the extra buttons on the video (PlayerExtras.kt): Screenshot (Android 10+, saved with MediaStore) and Volume boost
-    override val canScreenshot get() = !tv && Build.VERSION.SDK_INT >= 29
-    override val canBoost get() = !tv
+    override val canScreenshot get() = Build.VERSION.SDK_INT >= 29
+    override val canBoost get() = true
     override fun setBoost(x: Float) {
         boostDb = if (x <= 1f) 0f else (20 * kotlin.math.log10(x.toDouble())).toFloat()
         setSound(heard)
@@ -221,7 +208,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             .flatMap { it.supportedTypes.toList() }.map { it.lowercase() }.toSet()
         buildList {
             // a weak device decodes AV1 and VP9 in hardware on paper, yet stutters on them (#99): H.264 first there
-            if (weak || smallTv) add("h264")
+            if (weak) add("h264")
             if ("video/av01" in hw) add("av1")
             if ("video/x-vnd.on2.vp9" in hw) add("vp9")
             add("h264")
@@ -494,7 +481,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
      */
     private fun familyOrder(o: PlayOptions): List<String> {
         val s = stream ?: return codecs
-        val device = if (weak || smallTv) codecs else codecs.sortedByDescending { c -> s.video.filter { it.codecFamily == c && it.indexRange != null && decodes(it) }.maxOfOrNull { it.height } ?: 0 }
+        val device = if (weak) codecs else codecs.sortedByDescending { c -> s.video.filter { it.codecFamily == c && it.indexRange != null && decodes(it) }.maxOfOrNull { it.height } ?: 0 }
         return (listOfNotNull(o.codec.takeIf { it.isNotEmpty() }) + device).distinct()
     }
 

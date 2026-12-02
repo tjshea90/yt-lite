@@ -56,12 +56,12 @@ private val LOOKS = listOf(
  */
 @Composable
 fun PlayerExtras(app: AppState, st: PlayerState, iconSize: Int = 26) {
-    if (app.platform.tv || app.casting.link != null) return
+    if (TV || app.casting.link != null) return
     val set by app.store.settings.state.collectAsState()
     val accent = MaterialTheme.colorScheme.primary
     val p = app.player
     // speed: phones have it in the settings sheet and under a held finger already
-    if (set.btnSpeed && !app.platform.touch) SpeedButton(app, st)
+    if (set.btnSpeed && !TOUCH) SpeedButton(app, st)
     if (set.btnShot && p.canScreenshot) ShotButton(app, iconSize)
     if (set.btnPicture && p.canPicture) PictureButton(app, set.picture, iconSize, accent)
     if (set.btnBoost && p.canBoost) BoostButton(app, iconSize, accent)

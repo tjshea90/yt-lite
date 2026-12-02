@@ -188,7 +188,7 @@ fun CastButton(app: AppState, tint: Color = Color.White, iconSize: Int = 24, pok
     if (app.store.settings.value.hideCastButton && app.casting.link == null) return
     val air = app.platform.airplay
     if (air != null) { air(Modifier.size(48.dp)); return }
-    if (app.platform.caster == null || app.platform.tv) return
+    if (app.platform.caster == null || TV) return
     val c = app.casting
     IconButton(onClick = { c.open(); poke() }) {
         if (c.connecting != null) CircularProgressIndicator(Modifier.size(20.dp), color = tint, strokeWidth = 2.dp)

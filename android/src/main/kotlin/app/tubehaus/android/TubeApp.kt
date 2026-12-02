@@ -78,30 +78,13 @@ class AndroidPlatform(private val app: Application) : Platform {
     override val dataDir: Path = File(app.filesDir, "tubehaus").toOkioPath()
     override val cacheDir: Path = app.cacheDir.toOkioPath()
     /** the Downloads page's Change opens Android's folder picker (an SD card too) */
-    override val canChooseDownloads: Boolean get() = !isTv
+    override val canChooseDownloads: Boolean get() = true
     override fun pickFolder(start: String, done: (String?) -> Unit) { activity?.pickFolder(done) ?: done(null) }
-    /** a TV says so by its UI mode (Android TV, Google TV) or the leanback feature */
-    private val isTv: Boolean by lazy {
-        (app.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
-            app.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
-    }
+    /** a small-memory device (the 2 GB Go tablet): lighter pictures, fewer animations, H.264 first */
     override val weak: Boolean by lazy {
         val am = app.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-        // TV sticks with 1.5 to 2 GB (Chromecast HD, Fire TV Stick 4K Max) may give an app a large heap and still
-        // have a slow GPU: count them as small too (#142)
-        val total = runCatching { android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem }.getOrDefault(0L)
-        Runtime.getRuntime().maxMemory() <= 300L * 1024 * 1024 || am.isLowRamDevice ||
-            (isTv && total in 1L..(2560L * 1024 * 1024))
+        Runtime.getRuntime().maxMemory() <= 300L * 1024 * 1024 || am.isLowRamDevice
     }
-    // Settings → TV mode can force it either way (a TV box that doesn't say it is one)
-    override val tv: Boolean
-        get() = when (runCatching { (app as TubeApp).state.store.settings.value.tvMode }.getOrDefault(0)) {
-            1 -> true
-            2 -> false
-            else -> isTv
-        }
-    // a TV has a remote, not a touch screen: it gets the wide layout and the keyboard player
-    override val touch: Boolean get() = !tv
     private val playerLazy = lazy {
         AndroidPlayer.longBuffer = runCatching { (app as TubeApp).state.store.settings.value.longBuffer }.getOrDefault(false)
         AndroidPlayer(app).also { it.onScreen(appOnScreen) }
@@ -154,7 +137,7 @@ class AndroidPlatform(private val app: Application) : Platform {
     }
 
     override val canPip: Boolean
-        get() = !tv && android.os.Build.VERSION.SDK_INT >= 26 &&
+        get() = android.os.Build.VERSION.SDK_INT >= 26 &&
             app.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
     override fun startPip() { activity?.startPip() }
 
@@ -183,7 +166,7 @@ class AndroidPlatform(private val app: Application) : Platform {
         }
     }
     override val screenshotOpen: String get() = "Open"
-    override val linkSettings: Boolean get() = !tv && android.os.Build.VERSION.SDK_INT >= 31
+    override val linkSettings: Boolean get() = android.os.Build.VERSION.SDK_INT >= 31
     override fun openLinkSettings() {
         runCatching {
             app.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS,

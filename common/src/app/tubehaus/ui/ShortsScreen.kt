@@ -214,7 +214,7 @@ fun ShortsScreen(app: AppState) {
             }
         }
         // the desktop's way through them, beside the Short
-        if (!app.platform.touch && list.isNotEmpty()) {
+        if (!TOUCH && list.isNotEmpty()) {
             Column(Modifier.align(Alignment.CenterEnd).padding(end = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 RoundAction(Sym.KeyboardArrowUp.fill, tr("Previous")) { go(-1) }
                 RoundAction(Sym.KeyboardArrowDown.fill, tr("Next")) { go(1) }

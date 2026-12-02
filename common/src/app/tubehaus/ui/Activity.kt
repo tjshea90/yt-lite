@@ -146,7 +146,7 @@ fun HistoryScreen(app: AppState) {
     var q by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf("All") }
     var confirm by remember { mutableStateOf(false) }
-    val phone = LocalCompact.current && app.platform.touch
+    val phone = LocalCompact.current && TOUCH
     val words = q.lowercase().split(' ').filter { it.isNotBlank() }
     val list = lib.hist.filter { m ->
         (kind == "All" || m.kind() == kind) &&
@@ -163,13 +163,13 @@ fun HistoryScreen(app: AppState) {
     Narrow {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             // a TV's page has its name above already
-            if (!app.platform.tv) item(key = "title") {
+            if (!TV) item(key = "title") {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(tr("History"), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     if (lib.hist.isNotEmpty()) TextButton(onClick = { confirm = true }) { Text(tr("Clear all")) }
                 }
             }
-            if (app.platform.tv && lib.hist.isNotEmpty()) item(key = "clear") {
+            if (TV && lib.hist.isNotEmpty()) item(key = "clear") {
                 TextButton(onClick = { confirm = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(tr("Clear all")) }
             }
             item(key = "search") {
@@ -241,7 +241,7 @@ private fun AppState.notifItems(all: List<Video>): List<Video> {
 /** the bell shows at all: there are channels, their feed is on, it isn't switched off, and it isn't a TV */
 fun AppState.bellShown(): Boolean {
     val s = store.settings.value
-    return !platform.tv && !s.bellOff && !s.subsFeedOff && store.lib.value.subs.isNotEmpty()
+    return !TV && !s.bellOff && !s.subsFeedOff && store.lib.value.subs.isNotEmpty()
 }
 
 /**

@@ -148,82 +148,81 @@ fun App(app: AppState) {
             .crossfade(!app.platform.weak)
             .build()
     }
-    key(settings.tvMode) {
-        TubeTheme(settings.dark, app.platform::wallpaperColors, app.platform.font, look = if (app.platform.tv) 0 else when (settings.look) { 0 -> 0; 4 -> 4; else -> 3 }, night = settings.nightTheme) {
-            val bg = MaterialTheme.colorScheme.background
-            LaunchedEffect(bg) { app.platform.titleBar(bg) }
-            val tv = app.platform.tv
-            // every haptic in the app goes through here: off by the setting, else the platform's own motor
-            val host = androidx.compose.ui.platform.LocalHapticFeedback.current
-            val hapticsOn by androidx.compose.runtime.rememberUpdatedState(settings.haptics && !tv)
-            val haptic = remember(host) {
-                object : androidx.compose.ui.hapticfeedback.HapticFeedback {
-                    override fun performHapticFeedback(hapticFeedbackType: androidx.compose.ui.hapticfeedback.HapticFeedbackType) {
-                        if (!hapticsOn) return
-                        if (!app.platform.vibrate(hapticFeedbackType)) host.performHapticFeedback(hapticFeedbackType)
-                    }
-                }
-            }
-            CompositionLocalProvider(
-                LocalPlatform provides app.platform,
-                androidx.compose.ui.platform.LocalHapticFeedback provides haptic,
-                // TV: buttons, tabs and menu rows the remote has selected glow teal, clearly enough for the sofa
-                LocalRippleConfiguration provides if (tv) RippleConfiguration(Teal, RippleAlpha(0.16f, 0.34f, 0.08f, 0.2f)) else LocalRippleConfiguration.current,
-            ) {
-                Surface(
-                    Modifier.fillMaxSize().let { if (tv) it.onPreviewKeyEvent { e -> tvKey(app, e) } else it },
-                    color = MaterialTheme.colorScheme.background,
-                ) {
-                    // phones get the phone layout; tablets and the desktop the wide one
-                    BoxWithConstraints(Modifier.fillMaxSize()) {
-                        val d = LocalDensity.current
-                        // iPhone: full screen when turned sideways while a video plays, out of it upright (#58);
-                        // Android phones do the same in MainActivity
-                        if (app.platform.name == "ios") {
-                            val landscape = maxWidth > maxHeight
-                            val phone = minOf(maxWidth, maxHeight) < 600.dp
-                            LaunchedEffect(landscape) {
-                                if (!phone || !app.store.settings.value.rotateFull) return@LaunchedEffect
-                                if (landscape && !app.fullscreen && app.current is Screen.Watch && app.playback.video != null) app.setFull(true)
-                                else if (!landscape && app.fullscreen) app.setFull(false)
-                            }
-                        }
-                        CompositionLocalProvider(
-                            LocalCompact provides (app.platform.touch && maxWidth < 600.dp),
-                            LocalDensity provides Density(d.density, d.fontScale * settings.textScale),
-                        ) {
-                            when {
-                                app.pip -> Box(Modifier.fillMaxSize().background(Color.Black)) {
-                                    app.player.View(Modifier.fillMaxSize())
-                                }
-                                // a phone or computer the household shares: "Who's watching?" when it opens
-                                !app.whoAsked && app.store.people.value.askOnOpen && app.store.people.value.names.size > 1 -> WhoIsWatching(app, app.store.people.value)
-                                app.fullscreen && app.current is Screen.Watch -> FullscreenWatch(app)
-                                else -> Shell(app)
-                            }
-                            OpeningIntro(app)
-                        }
-                    }
-                    if (!app.extra) LaunchedEffect(Unit) {
-                        // the YouTube fixes: once a day at most, when the app opens (MainActivity.onStart asks again each time it returns)
-                        app.checkForUpdates()
-                    }
-                    LaunchedEffect(settings.hideBars) { app.platform.setImmersive(settings.hideBars) }
-                    LaunchedEffect(settings.longBuffer, settings.bufferMb) { app.player.setReadAhead(settings.longBuffer); app.player.setBufferMb(settings.bufferMb) }
-                    LaunchedEffect(settings.captionSize, settings.captionBg, settings.captionPos) {
-                        app.player.setCaptionStyle(settings.captionSize, settings.captionBg, settings.captionPos)
-                    }
-                    LaunchedEffect(settings.audioDevice) { app.player.setAudioDevice(settings.audioDevice) }
-                    if (app.chaptersOpen) ChaptersSheet(app) { app.chaptersOpen = false }
-                    if (app.casting.picking) CastDialog(app)
-                    if (!app.extra) SmartDownloads(app)
-                    if (!app.extra) SleepWatch(app)
-                    app.offline.asking?.let { OfflineDialog(app, it) }
-                    if (app.playback.soundOpen) SoundDialog(app) { app.playback.soundOpen = false }
+    TubeTheme(settings.dark, app.platform::wallpaperColors, app.platform.font, look = if (TV) 0 else when (settings.look) { 0 -> 0; 4 -> 4; else -> 3 }, night = settings.nightTheme) {
+        val bg = MaterialTheme.colorScheme.background
+        LaunchedEffect(bg) { app.platform.titleBar(bg) }
+        val tv = TV
+        // every haptic in the app goes through here: off by the setting, else the platform's own motor
+        val host = androidx.compose.ui.platform.LocalHapticFeedback.current
+        val hapticsOn by androidx.compose.runtime.rememberUpdatedState(settings.haptics && !tv)
+        val haptic = remember(host) {
+            object : androidx.compose.ui.hapticfeedback.HapticFeedback {
+                override fun performHapticFeedback(hapticFeedbackType: androidx.compose.ui.hapticfeedback.HapticFeedbackType) {
+                    if (!hapticsOn) return
+                    if (!app.platform.vibrate(hapticFeedbackType)) host.performHapticFeedback(hapticFeedbackType)
                 }
             }
         }
+        CompositionLocalProvider(
+            LocalPlatform provides app.platform,
+            androidx.compose.ui.platform.LocalHapticFeedback provides haptic,
+            // TV: buttons, tabs and menu rows the remote has selected glow teal, clearly enough for the sofa
+            LocalRippleConfiguration provides if (tv) RippleConfiguration(Teal, RippleAlpha(0.16f, 0.34f, 0.08f, 0.2f)) else LocalRippleConfiguration.current,
+        ) {
+            Surface(
+                Modifier.fillMaxSize().let { if (tv) it.onPreviewKeyEvent { e -> tvKey(app, e) } else it },
+                color = MaterialTheme.colorScheme.background,
+            ) {
+                // phones get the phone layout; tablets and the desktop the wide one
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val d = LocalDensity.current
+                    // iPhone: full screen when turned sideways while a video plays, out of it upright (#58);
+                    // Android phones do the same in MainActivity
+                    if (app.platform.name == "ios") {
+                        val landscape = maxWidth > maxHeight
+                        val phone = minOf(maxWidth, maxHeight) < 600.dp
+                        LaunchedEffect(landscape) {
+                            if (!phone || !app.store.settings.value.rotateFull) return@LaunchedEffect
+                            if (landscape && !app.fullscreen && app.current is Screen.Watch && app.playback.video != null) app.setFull(true)
+                            else if (!landscape && app.fullscreen) app.setFull(false)
+                        }
+                    }
+                    CompositionLocalProvider(
+                        LocalCompact provides (TOUCH && maxWidth < 600.dp),
+                        LocalDensity provides Density(d.density, d.fontScale * settings.textScale),
+                    ) {
+                        when {
+                            app.pip -> Box(Modifier.fillMaxSize().background(Color.Black)) {
+                                app.player.View(Modifier.fillMaxSize())
+                            }
+                            // a phone or computer the household shares: "Who's watching?" when it opens
+                            !app.whoAsked && app.store.people.value.askOnOpen && app.store.people.value.names.size > 1 -> WhoIsWatching(app, app.store.people.value)
+                            app.fullscreen && app.current is Screen.Watch -> FullscreenWatch(app)
+                            else -> Shell(app)
+                        }
+                        OpeningIntro(app)
+                    }
+                }
+                if (!app.extra) LaunchedEffect(Unit) {
+                    // the YouTube fixes: once a day at most, when the app opens (MainActivity.onStart asks again each time it returns)
+                    app.checkForUpdates()
+                }
+                LaunchedEffect(settings.hideBars) { app.platform.setImmersive(settings.hideBars) }
+                LaunchedEffect(settings.longBuffer, settings.bufferMb) { app.player.setReadAhead(settings.longBuffer); app.player.setBufferMb(settings.bufferMb) }
+                LaunchedEffect(settings.captionSize, settings.captionBg, settings.captionPos) {
+                    app.player.setCaptionStyle(settings.captionSize, settings.captionBg, settings.captionPos)
+                }
+                LaunchedEffect(settings.audioDevice) { app.player.setAudioDevice(settings.audioDevice) }
+                if (app.chaptersOpen) ChaptersSheet(app) { app.chaptersOpen = false }
+                if (app.casting.picking) CastDialog(app)
+                if (!app.extra) SmartDownloads(app)
+                if (!app.extra) SleepWatch(app)
+                app.offline.asking?.let { OfflineDialog(app, it) }
+                if (app.playback.soundOpen) SoundDialog(app) { app.playback.soundOpen = false }
+            }
+        }
     }
+
 }
 
 /** TV remote keys for every screen: the search key, and Shorts (up and down change the Short, OK pauses) */
@@ -277,7 +276,7 @@ private fun Shell(app: AppState) {
     val wasWatch = remember { mutableStateOf(false) }
     LaunchedEffect(now) {
         val w = now is Screen.Watch
-        if (wasWatch.value && !w && now !is Screen.NowPlaying && !app.platform.touch) when (app.store.settings.value.leaveVideo) {
+        if (wasWatch.value && !w && now !is Screen.NowPlaying && !TOUCH) when (app.store.settings.value.leaveVideo) {
             1 -> app.player.pause()
             2 -> app.playback.close()
         }
@@ -285,13 +284,13 @@ private fun Shell(app: AppState) {
     }
     // phones: the video page is a sheet over the page it was opened from, which stays put under it
     // and is what the rest of the shell lays out (WatchSheet)
-    val sheet = compact && app.platform.touch && !app.platform.tv && app.playback.video != null && app.playback.song == null
+    val sheet = compact && TOUCH && !TV && app.playback.video != null && app.playback.song == null
     val cur = if (sheet && now is Screen.Watch) app.stack.lastOrNull { it !is Screen.Watch } ?: Screen.Home else now
     var barPx by remember { mutableStateOf(0) }
     // the video page keeps the top bar too (not on a TV, where the picture takes the whole screen)
-    val showTop = (cur !is Screen.Watch || !app.platform.tv) && cur !is Screen.Shorts && cur !is Screen.Search && cur !is Screen.NowPlaying
+    val showTop = (cur !is Screen.Watch || !TV) && cur !is Screen.Shorts && cur !is Screen.Search && cur !is Screen.NowPlaying
     // the desktop: while you browse, the video keeps playing in a small window at the bottom right
-    val floating = !app.platform.touch && !app.platform.tv
+    val floating = !TOUCH && !TV
     // dragged with the mouse: how far from that corner it was moved, kept inside the window
     var floatAt by remember { mutableStateOf(Offset.Zero) }
     var floatArea by remember { mutableStateOf(IntSize.Zero) }
@@ -303,15 +302,15 @@ private fun Shell(app: AppState) {
     }
     // touch screens: the tabs (bottom on phones, the side rail on tablets) and the top bar slide away
     // while scrolling down and come back scrolling up
-    val autoHide = app.platform.touch && app.store.settings.state.collectAsState().value.autoHideNav
+    val autoHide = TOUCH && app.store.settings.state.collectAsState().value.autoHideNav
     var navShown by remember { mutableStateOf(true) }
     // the side menu folded away: a small menu button brings it back (in the top bar, or above the video)
     val railCollapsed = !compact && app.store.settings.state.collectAsState().value.railCollapsed
     val unfold = { app.store.settings.update { it.copy(railCollapsed = false) } }
     // a computer: the menu button sits left of the logo in the top bar, as on YouTube's website
-    val deskBar = !compact && !app.platform.touch && !app.platform.tv
+    val deskBar = !compact && !TOUCH && !TV
     // the side menu down the left; the tabs under the top bar start where it ends, not over it
-    val railShown = !compact && !(cur is Screen.Watch && app.platform.touch) && !railCollapsed
+    val railShown = !compact && !(cur is Screen.Watch && TOUCH) && !railCollapsed
     val fold = { app.store.settings.update { it.copy(railCollapsed = true) } }
     val navScroll = remember {
         object : NestedScrollConnection {
@@ -404,7 +403,7 @@ private fun Shell(app: AppState) {
               // (where the menu's column had an empty strip beside them)
               if (railShown && showTop && cur.underHome() && (if (sheet) app.stack.count { it !is Screen.Watch } else app.stack.size) == 1) TopTabs(app)
               // with no top bar on the watch page (a TV): the folded menu's button sits in a slim row above the video
-              if (railCollapsed && cur is Screen.Watch && !app.platform.touch && !showTop) {
+              if (railCollapsed && cur is Screen.Watch && !TOUCH && !showTop) {
                   IconButton(onClick = unfold, modifier = Modifier.padding(start = 4.dp).size(36.dp)) { Icon(Sym.Menu.fill, tr("Menu")) }
               }
               Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { floatArea = it }) {
@@ -771,7 +770,7 @@ fun Logo(modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         // the computer: the house on its dark rounded square, as the app's icon in the taskbar and on the .exe
         val p = LocalPlatform.current
-        if (!p.touch && !p.tv) Box(Modifier.size(28.dp).clip(RoundedCornerShape(6.5.dp)).background(Color(0xFF14283F)), contentAlignment = Alignment.Center) {
+        if (!TOUCH && !TV) Box(Modifier.size(28.dp).clip(RoundedCornerShape(6.5.dp)).background(Color(0xFF14283F)), contentAlignment = Alignment.Center) {
             HouseMark(Modifier.fillMaxSize().padding(4.dp))
         }
         else HouseMark(Modifier.size(width = 26.dp, height = 22.dp))
@@ -795,7 +794,7 @@ private fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = a
             }
             if (!set.hideLogo) Logo(Modifier.clickable { app.go(Screen.Home) })
             // a computer: a search box in the middle of the bar, as on YouTube's website (a click opens search)
-            if (!LocalCompact.current && !app.platform.touch && !app.platform.tv) {
+            if (!LocalCompact.current && !TOUCH && !TV) {
                 val c = MaterialTheme.colorScheme
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Row(
@@ -816,7 +815,7 @@ private fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = a
                 IconButton(onClick = { app.go(Screen.Search()) }) { Icon(Sym.Search.outline, tr("Search")) }
             }
             // a computer: the bell beside the search box, as on YouTube's website
-            if (!LocalCompact.current && !app.platform.touch && !app.platform.tv && app.bellShown()) NotifBell(app)
+            if (!LocalCompact.current && !TOUCH && !TV && app.bellShown()) NotifBell(app)
             if (LocalCompact.current || (onMenu != null && app.store.settings.value.railCollapsed)) IconButton(onClick = { app.go(Screen.Settings) }) { Icon(Sym.Settings.outline, tr("Settings")) }
         }
         // every device: Home, Subscriptions, Music, Live and More under the logo, on those pages themselves

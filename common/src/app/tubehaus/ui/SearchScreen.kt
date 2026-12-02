@@ -124,7 +124,7 @@ fun SearchScreen(app: AppState, initial: String) {
         }
     }
 
-    val bottom = prefs.searchAtBottom && app.platform.touch
+    val bottom = prefs.searchAtBottom && TOUCH
     Column(Modifier.fillMaxSize()) {
         if (!bottom) SearchBox()
         // the suggestions or the results; with the box at the bottom it sits under them
@@ -174,7 +174,7 @@ fun SearchScreen(app: AppState, initial: String) {
                 }
             }
             // phones always show one card per row; wider screens can pick a list or a grid
-            if (!compact && !app.platform.tv) IconButton(onClick = { app.store.settings.update { it.copy(searchGrid = !grid) } }) {
+            if (!compact && !TV) IconButton(onClick = { app.store.settings.update { it.copy(searchGrid = !grid) } }) {
                 if (grid) Icon(Sym.ViewList.outline, tr("Show as a list"))
                 else Icon(Sym.GridView.outline, tr("Show as a grid"))
             }
@@ -208,7 +208,7 @@ fun SearchScreen(app: AppState, initial: String) {
         val shelfShorts = if (filter.type == 0 && !refine.active) refined.filter { it is Video && it.short }.map { it as Video } else emptyList()
         val shown = if (shelfShorts.isEmpty()) refined else refined.filter { !(it is Video && it.short) }
         when {
-            pager.items.isEmpty() && pager.loading -> Skeleton(rows = !compact && !grid && !app.platform.tv, wide = true)
+            pager.items.isEmpty() && pager.loading -> Skeleton(rows = !compact && !grid && !TV, wide = true)
             pager.items.isEmpty() && pager.error != null -> Problem(pager.error!!) { scope.launch { pager.load() } }
             pager.items.isEmpty() && pager.started -> Empty(tr("No results"))
             else -> ItemGrid(
@@ -216,7 +216,7 @@ fun SearchScreen(app: AppState, initial: String) {
                 state = gridState,
                 shelf = if (shelfShorts.isEmpty()) null else ({ SearchShorts(app, shelfShorts) }),
                 loading = pager.loading, onEnd = if (refine.active) null else ({ pager.loadMore() }),
-                rows = !compact && !grid && !app.platform.tv, wideRows = true,
+                rows = !compact && !grid && !TV, wideRows = true,
                 header = if (!refine.active) null else ({
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                         val videos = loaded.count { it is Video }

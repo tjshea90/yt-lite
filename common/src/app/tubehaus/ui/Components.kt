@@ -120,7 +120,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun Modifier.tvFocus(shape: Shape = RoundedCornerShape(12.dp)): Modifier {
-    if (!LocalPlatform.current.tv) return this
+    if (!TV) return this
     var on by remember { mutableStateOf(false) }
     val grow by animateFloatAsState(if (on) 1.04f else 1f, tween(Motion.SHORT, easing = Motion.standard))
     return this.graphicsLayer { scaleX = grow; scaleY = grow }
@@ -139,7 +139,7 @@ object NewWindow { var next = false }
  */
 @Composable
 fun Modifier.tvClickable(shape: Shape = RoundedCornerShape(12.dp), onLongClick: (() -> Unit)? = null, sink: Float = 0.97f, onClick: () -> Unit): Modifier {
-    if (!LocalPlatform.current.tv) {
+    if (!TV) {
         val touch = remember { MutableInteractionSource() }
         val pressed by touch.collectIsPressedAsState()
         // let go: a button springs back (the web's buttons), a card settles
@@ -176,7 +176,7 @@ fun Modifier.tvClickable(shape: Shape = RoundedCornerShape(12.dp), onLongClick: 
 fun Chip(selected: Boolean, onClick: () -> Unit, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null) {
     val c = MaterialTheme.colorScheme
     // YouTube's chips: rounded rectangles (a TV keeps the pills, easier to see from the sofa)
-    val tvChip = LocalPlatform.current.tv
+    val tvChip = TV
     val shape = if (tvChip) RoundedCornerShape(50) else RoundedCornerShape(8.dp)
     // the colours turn over smoothly when it is chosen
     val bg by animateColorAsState(if (selected) c.onSurface else c.surfaceVariant, tween(Motion.SHORT))
@@ -194,7 +194,7 @@ fun Chip(selected: Boolean, onClick: () -> Unit, label: String, icon: androidx.c
 
 /** on a TV the remote skips this (a button inside a card, reached by holding OK instead) */
 @Composable
-fun Modifier.notOnTv(): Modifier = if (LocalPlatform.current.tv) focusProperties { canFocus = false } else this
+fun Modifier.notOnTv(): Modifier = if (TV) focusProperties { canFocus = false } else this
 
 @Composable
 fun Img(url: String, modifier: Modifier = Modifier, crop: Boolean = true) {
@@ -370,7 +370,7 @@ fun VideoMenu(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>> = e
     val opener = openState ?: remember { mutableStateOf(false) }
     var open by opener
     var pick by remember { mutableStateOf(false) }
-    val sheet = LocalCompact.current && app.platform.touch
+    val sheet = LocalCompact.current && TOUCH
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.size(32.dp).notOnTv()) {
             Icon(Sym.MoreVert.fill, tr("More"), modifier = Modifier.size(18.dp))
@@ -424,7 +424,7 @@ fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     // as the web app 1.0 draws them: a rounded picture (on a phone inside the page's 12dp margin,
     // one video per row), the avatar lined up with its edge, a bold title, the rows well apart
     val phone = LocalCompact.current
-    val bleed = phone && LocalPlatform.current.touch
+    val bleed = phone && TOUCH
     Column(Modifier.fillMaxWidth().padding(horizontal = if (phone && !bleed) 12.dp else 0.dp)
         .warmOnPress(app, v).tvClickable(RoundedCornerShape(if (bleed) 0.dp else 18.dp), onLongClick = { menu.value = true }) { app.watch(v, queue) }.padding(bottom = if (bleed) 20.dp else if (phone) 22.dp else 32.dp)
         .let { m -> if (app.store.settings.value.dimWatched && app.current == Screen.Subs && app.store.lib.state.value.hist.any { it.id == v.id }) m.alpha(0.45f) else m }) {
@@ -740,7 +740,7 @@ fun Refreshable(app: AppState, refresh: (suspend () -> Unit)?, atTop: () -> Bool
     val home = app.homeKey
     val homeStart = remember { home }
     LaunchedEffect(home) { if (home != homeStart && !atTop()) toTop() }
-    if (refresh != null && app.platform.touch && !app.platform.tv) {
+    if (refresh != null && TOUCH && !TV) {
         androidx.compose.material3.pulltorefresh.PullToRefreshBox(busy, again, Modifier.fillMaxSize()) { content() }
     } else content()
 }
@@ -1054,7 +1054,7 @@ fun ListHeader(
 fun SplitList(side: @Composable () -> Unit, list: @Composable (headerInList: Boolean) -> Unit) {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = maxWidth
-        if (w > 1000.dp && !LocalPlatform.current.tv) Row(Modifier.fillMaxSize()) {
+        if (w > 1000.dp && !TV) Row(Modifier.fillMaxSize()) {
             Box(Modifier.width(minOf(400.dp, w * 0.34f)).fillMaxHeight().padding(start = 16.dp, top = 8.dp, bottom = 16.dp)) { side() }
             Box(Modifier.weight(1f).fillMaxHeight()) { list(false) }
         } else list(true)
@@ -1068,7 +1068,7 @@ fun SplitList(side: @Composable () -> Unit, list: @Composable (headerInList: Boo
 @Composable
 fun Modifier.arrive(key: Any, order: Int, seen: MutableSet<Any>): Modifier {
     val platform = LocalPlatform.current
-    if (platform.tv) return this
+    if (TV) return this
     val fresh = remember(key) {
         // the time the list first showed, kept in the same set
         if (seen.none { it is ArriveStart }) seen.add(ArriveStart(Sys.nowMs()))
@@ -1077,7 +1077,7 @@ fun Modifier.arrive(key: Any, order: Int, seen: MutableSet<Any>): Modifier {
     if (!fresh) return this
     // with a mouse, only the cards the page opens with come in this way; the ones the wheel brings are simply
     // there, as on a web page (cards rising under a turning wheel looked like a phone)
-    if (!platform.touch) {
+    if (!TOUCH) {
         val start = seen.firstNotNullOfOrNull { it as? ArriveStart }?.at ?: 0L
         if (remember(key) { Sys.nowMs() - start } > ARRIVE_FIRST_MS) return this
     }
@@ -1287,7 +1287,7 @@ fun Modifier.warmOnPress(app: AppState, v: Video): Modifier {
 @Composable
 private fun BoxScope.HoverPreview(v: Video, app: AppState, hovered: Boolean) {
     val pp = app.platform.previewPlayer ?: return
-    if (!hovered || v.live || app.platform.touch || app.platform.tv || app.store.settings.value.hideThumbs) return
+    if (!hovered || v.live || TOUCH || TV || app.store.settings.value.hideThumbs) return
     val scope = rememberCoroutineScope()
     DisposableEffect(v.id) {
         val job = scope.launch {

@@ -62,7 +62,7 @@ fun TopicScreen(app: AppState, key: String) {
     val noShorts = app.noShorts
     val items: List<Item> = pager.items.filter { !(noShorts && it is Video && it.short) && !(it is Video && it.members) }
     // a topic opened from "More" has a title above it; the top tabs already say which one is open
-    val titled = key !in TOP_TOPICS || app.platform.tv
+    val titled = key !in TOP_TOPICS || TV
     when {
         items.isEmpty() && pager.error != null -> Problem(pager.error!!) { scope.launch { pager.load() } }
         // grey shapes while the first page comes, as on YouTube
@@ -120,12 +120,12 @@ fun TopTabs(app: AppState) {
             }
         }
         // the desktop keeps the row to the pages, as YouTube's site: profiles are in Settings, and All again is a fresh feed
-        if (onHome && (app.platform.touch || app.platform.tv)) {
+        if (onHome && (TOUCH || TV)) {
             // a thin line between the pages and the feed's own settings
             Box(Modifier.width(1.dp).height(22.dp).background(MaterialTheme.colorScheme.outline))
             ProfilePicker(app) { HomeCtl.changed() }
             // a touch screen pulls the list down (or taps Home again) for a fresh one
-            if (!app.platform.touch || app.platform.tv) Chip(false, onClick = { HomeCtl.fresh() }, label = tr("Refresh"), icon = Sym.Replay.outline)
+            if (!TOUCH || TV) Chip(false, onClick = { HomeCtl.fresh() }, label = tr("Refresh"), icon = Sym.Replay.outline)
         }
     }
 }

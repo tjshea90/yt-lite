@@ -186,7 +186,7 @@ fun playerKey(app: AppState, key: Key, shift: Boolean = false): Boolean {
         Key.L -> seekBy(10)
         Key.F -> app.setFull(!app.fullscreen)
         // theater mode, as on YouTube: the desktop only (a tablet's and a phone's page has no side panel to move)
-        Key.T -> if (!app.platform.touch && !app.platform.tv) app.store.settings.update { it.copy(theater = !it.theater) } else return false
+        Key.T -> if (!TOUCH && !TV) app.store.settings.update { it.copy(theater = !it.theater) } else return false
         Key.M -> if (player.hasVolume) player.setMuted(!st.muted) else return false
         Key.DirectionUp -> if (player.hasVolume) volumeBy(0.05f) else return false
         Key.DirectionDown -> if (player.hasVolume) volumeBy(-0.05f) else return false
@@ -212,7 +212,7 @@ private fun actual(p: Float) = p.coerceIn(0f, 1f).toDouble().pow(2.2).toFloat().
 
 @Composable
 private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) {
-    val touch = app.platform.touch
+    val touch = TOUCH
     val player = app.player
     val st by player.state.collectAsState()
     var shown by remember { mutableStateOf(true) }
@@ -236,7 +236,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
     var bezelPlay by remember { mutableStateOf(false) }
     var gesture by remember { mutableStateOf<Pair<String, Float>?>(null) }   // "brightness"/"volume", level
     // TV: the video itself holds the remote's focus (OK, left/right); up or down moves it onto the buttons
-    val tv = app.platform.tv
+    val tv = TV
     val videoFocus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
     var toBar by remember { mutableStateOf(false) }
@@ -920,7 +920,7 @@ private fun MouseOverlay(
                     }
                 }
                 // theater mode (T): the video across the window, the rest under it; only on the video's own page
-                if (!fullscreen && !app.platform.inPip && !app.platform.tv && app.current is Screen.Watch) {
+                if (!fullscreen && !app.platform.inPip && !TV && app.current is Screen.Watch) {
                     val theater = app.store.settings.state.collectAsState().value.theater
                     Bar(if (theater) Sym.WidthNormal.fill else Sym.WidthWide.fill, tr(if (theater) "Default view" else "Theater mode")) {
                         app.store.settings.update { it.copy(theater = !it.theater) }
@@ -1250,14 +1250,14 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             }
             if (!app.playback.stream?.captions.isNullOrEmpty()) {
                 SheetRow(Sym.ClosedCaption.fill, tr("Captions"), st.captions?.let { c -> st.captionsTranslated?.let { l -> tr("Auto-translate") + " (" + langName(l) + ")" } ?: c.name } ?: tr("Off")) { page = "c" }
-                if (!pb.music && !app.platform.tv) SheetRow(Sym.Transcript.outline, tr("Transcript"), "") { pb.transcriptAsked = true; dismiss() }
+                if (!pb.music && !TV) SheetRow(Sym.Transcript.outline, tr("Transcript"), "") { pb.transcriptAsked = true; dismiss() }
             }
             }
             SheetHeader(tr("Playback"))
             SheetGroup(app) {
             SheetRow(Sym.Speed.outline, tr("Speed"), if (st.speed == 1f) tr("Normal") else "${st.speed}x") { page = "s" }
             if (app.fullscreen && !pb.music) SheetRow(Sym.Fullscreen.outline, tr("Fill screen"), tr(if (pb.fillScreen) "On" else "Off")) { pb.fillScreen = !pb.fillScreen; dismiss() }
-            if (app.fullscreen && app.platform.touch) SheetRow(Sym.Lock.outline, tr("Lock screen"), "") { pb.locked = true; dismiss(); app.toast(tr("Screen locked")) }
+            if (app.fullscreen && TOUCH) SheetRow(Sym.Lock.outline, tr("Lock screen"), "") { pb.locked = true; dismiss(); app.toast(tr("Screen locked")) }
             SheetRow(Sym.Replay.outline, tr("Loop video"), tr(if (pb.loop) "On" else "Off")) { pb.loopVideo(!pb.loop); dismiss() }
             SheetRow(Sym.SwapVert.outline, tr("A-B repeat"), when {
                 pb.abB > 0 -> durationMs(pb.abA) + "–" + durationMs(pb.abB)
@@ -1347,7 +1347,7 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             Pick(name, st.audioTrack == lang) { player.setAudioTrack(lang); dismiss() }
         }
         // a TV keeps the plain list (a slider is hard with a remote); elsewhere YouTube's speed sheet
-        "s" -> if (app.platform.tv) for (x in SPEEDS) {
+        "s" -> if (TV) for (x in SPEEDS) {
             Pick(if (x == 1f) tr("Normal") else "${x}x", st.speed == x) {
                 app.playback.setSpeed(x); dismiss()
             }
@@ -1411,7 +1411,7 @@ private val LocalSegmented = androidx.compose.runtime.compositionLocalOf { false
 
 @Composable
 private fun SheetGroup(app: AppState, content: @Composable () -> Unit) {
-    if (!app.platform.touch || app.platform.tv) { content(); return }
+    if (!TOUCH || TV) { content(); return }
     Column(Modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         androidx.compose.runtime.CompositionLocalProvider(LocalSegmented provides true) { content() }
     }

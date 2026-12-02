@@ -11,15 +11,18 @@ import kotlinx.coroutines.flow.StateFlow
 import app.tubehaus.engine.Sys
 import okio.Path
 
-/** What each platform (Android, the desktop, iOS) supplies; everything else is shared. */
+/**
+ * This app runs on a touch-screen Android tablet: no TV remote, no mouse. Compile-time constants, so the dex tools drop
+ * the branches that only a TV or a mouse would take (the shared screens still carry them).
+ */
+const val TV = false
+const val TOUCH = true
+
+/** What the platform (Android) supplies; everything else is shared. */
 interface Platform {
     val name: String               // "android" / "desktop" / "ios"
     val dataDir: Path
     val cacheDir: Path
-    /** phones get the bottom bar and portrait layouts; desktops a wider grid */
-    val touch: Boolean
-    /** a TV (Android TV, Google TV): the remote moves a visible focus, and videos fill the screen */
-    val tv: Boolean get() = false
     /** a device with little memory (small TV sticks): lighter pictures, fewer animations */
     val weak: Boolean get() = false
     /** videos can be saved to watch without internet (every app does; a platform without it can say so) */

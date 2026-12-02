@@ -143,8 +143,8 @@ class MainActivity : ComponentActivity() {
         })
         // the media session service keeps playing in the background and shows the controls
         controller = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
-        // the media notification; a TV has none worth asking for (and the question would take the remote's focus)
-        if (Build.VERSION.SDK_INT >= 33 && !state.platform.tv) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        // the media notification
+        if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         handle(intent)
     }
 
@@ -198,8 +198,6 @@ class MainActivity : ComponentActivity() {
     fun setFullscreen(on: Boolean) {
         full = on
         bars(!on && !immersive)
-        // a TV never turns
-        if (state.platform.tv) return
         // tablets keep whichever way they're held when leaving full screen; phones go back upright
         val tablet = resources.configuration.smallestScreenWidthDp >= 600
         requestedOrientation = when {
@@ -249,7 +247,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (!state.platform.tv && tilt.canDetectOrientation()) tilt.enable()
+        if (tilt.canDetectOrientation()) tilt.enable()
         // back from the all files access setting: moving there is tried either way, and says if it can't write
         // (the activity also resumes once before the setting covers it: only after it was left)
         if (Build.VERSION.SDK_INT >= 30 && accessLeft) pendingAccess?.let { (path, done) -> pendingAccess = null; accessLeft = false; done(path) }
@@ -263,7 +261,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (state.pip || state.platform.tv) return
+        if (state.pip) return
         val landscape = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
         if (newConfig.smallestScreenWidthDp >= 600) return
         // Settings → Full screen when turned sideways (#58)
@@ -289,9 +287,7 @@ class MainActivity : ComponentActivity() {
     private fun watchingVideo() = state.playback.video != null && state.casting.link == null && state.player.state.value.playing &&
         (!state.playback.music || state.playback.withVideo) && pipOnLeave()
 
-    /** a TV goes small on leaving only with Background play on: off, a TV's own menus (Philips' picture settings,
-     *  which count as leaving) put the video in a corner and its settings couldn't be changed for TubeHaus (#207) */
-    private fun pipOnLeave() = !state.platform.tv || state.store.settings.value.backgroundPlay
+    private fun pipOnLeave() = true
 
     @androidx.annotation.RequiresApi(26)
     private fun pipParams(): PictureInPictureParams {

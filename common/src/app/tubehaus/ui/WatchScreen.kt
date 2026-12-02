@@ -117,14 +117,14 @@ fun WatchScreen(app: AppState) {
     // and Back comes back here (it used to fill the screen by itself, which got in the way)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // the 2.0 design: the video's colours, soft, behind the top of the page
-        if (LocalLook.current == 3 && !app.platform.tv) Backdrop(v.thumb, Modifier.fillMaxWidth().height(560.dp))
-        val tablet = app.platform.touch
+        if (LocalLook.current == 3 && !TV) Backdrop(v.thumb, Modifier.fillMaxWidth().height(560.dp))
+        val tablet = TOUCH
         // a tablet held upright stacks like a phone (the video across the top, everything under it);
         // side by side would leave the video small in the middle of a tall screen
         val wide = maxWidth > 840.dp && !(tablet && maxHeight > maxWidth)
         val narrow = maxWidth < 600.dp
         // tablets and TVs: a narrower panel, so the video gets most of the width
-        val sideWidth = if (tablet || app.platform.tv) minOf(380.dp, maxWidth * 0.32f) else minOf(420.dp, maxWidth * 0.4f)
+        val sideWidth = if (tablet || TV) minOf(380.dp, maxWidth * 0.32f) else minOf(420.dp, maxWidth * 0.4f)
         LaunchedEffect(pb.transcriptAsked) {
             if (!pb.transcriptAsked) return@LaunchedEffect
             pb.transcriptAsked = false
@@ -267,7 +267,7 @@ private fun PlayerBox(
 ) {
     val pb = app.playback
     val st by app.player.state.collectAsState()
-    val touch = app.platform.touch
+    val touch = TOUCH
     // Ambient mode: in the dark theme the video's colours glow around it, a fresh frame each second
     val showing = pb.error == null && !pb.loading && st.videoId == pb.video?.id
     val ambient = app.store.settings.state.collectAsState().value.ambient && MaterialTheme.colorScheme.background.luminance() < 0.3f
@@ -418,7 +418,7 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
     // a computer (not a phone or a tablet) lays it out as YouTube's website does: a larger title, a
     // larger channel line, and the views, date and the start of the description in a grey box below
     // flush: beside the up-next panel, where the page's margin already lines it up with the video
-    val desk = !LocalCompact.current && !app.platform.touch
+    val desk = !LocalCompact.current && !TOUCH
     Column(Modifier.padding(horizontal = if (flush) 0.dp else 12.dp, vertical = 10.dp)) {
         if (desk) {
             if (has("title")) SelectionContainer {
@@ -629,7 +629,7 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
         if (has("save")) item { Chip(Sym.LibraryAdd.outline, tr("Save")) { pick = true } }
         if (has("share")) item { Chip(Sym.Share.outline, tr("Share")) { app.share(v.title, "https://youtu.be/${v.id}") } }
         if (has("download") && !v.live && app.platform.canDownload) item { DownloadChip(app, v) }
-        if (!pb.stream?.captions.isNullOrEmpty() && !app.platform.tv) item { Chip(Sym.Transcript.outline, tr("Transcript")) { pb.transcriptAsked = true } }
+        if (!pb.stream?.captions.isNullOrEmpty() && !TV) item { Chip(Sym.Transcript.outline, tr("Transcript")) { pb.transcriptAsked = true } }
     }
     if (pick) PlaylistPicker(v, app) { pick = false }
 }

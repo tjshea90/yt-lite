@@ -87,7 +87,7 @@ fun HomeFeed(
     items: List<Item>, app: AppState, loading: Boolean, onEnd: suspend () -> Unit,
     hero: Boolean, header: @Composable () -> Unit, refresh: (suspend () -> Unit)? = null,
 ) {
-    if (LocalLook.current == 3 && !app.discover && !app.platform.tv) Home2(app, items, loading, onEnd, header, refresh)
+    if (LocalLook.current == 3 && !app.discover && !TV) Home2(app, items, loading, onEnd, header, refresh)
     else ItemGrid(items, app, loading = loading, onEnd = onEnd, hero = hero, header = header, refresh = refresh)
 }
 
@@ -156,7 +156,7 @@ private fun shelfTitle(src: String, tag: String?): String = when (src) {
 
 @Composable
 private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: suspend () -> Unit, header: @Composable () -> Unit, refresh: (suspend () -> Unit)? = null) {
-    if (LocalCompact.current && app.platform.touch) { YtFeed(app, items, loading, onEnd, header, refresh); return }
+    if (LocalCompact.current && TOUCH) { YtFeed(app, items, loading, onEnd, header, refresh); return }
     val videos = items.filterIsInstance<Video>().distinctBy { it.id }
     val off = app.store.settings.state.collectAsState().value.homeHidden.toSet()
     val heroes = videos.take(5)
@@ -198,7 +198,7 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
         val cols = if (phone) 1 else ((maxWidth - edge * 2) / 320.dp).toInt().coerceAtLeast(1)
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 32.dp)) {
             item(key = "head") { Column(Modifier.padding(horizontal = if (phone) 0.dp else edge - 12.dp)) { header() } }
-            if ((app.platform.touch || app.platform.tv) && "greeting" !in off) item(key = "hello") { Greeting(app, edge) }
+            if ((TOUCH || TV) && "greeting" !in off) item(key = "hello") { Greeting(app, edge) }
             if ("interests" !in off) item(key = "words") { Words(app, edge) }
             for ((n, s) in shelves.withIndex()) {
                 item(key = "shelf:" + s.key) {

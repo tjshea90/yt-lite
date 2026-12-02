@@ -350,7 +350,7 @@ private fun kotlinx.coroutines.CoroutineScope.launchSmart(app: AppState) {
 fun PerksScreen(app: AppState) {
     val s by app.store.settings.state.collectAsState()
     fun set(f: (app.tubehaus.data.Settings) -> app.tubehaus.data.Settings) = app.store.settings.update(f)
-    val touch = app.platform.touch
+    val touch = TOUCH
     val android = app.platform.name == "android"
     Narrow {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

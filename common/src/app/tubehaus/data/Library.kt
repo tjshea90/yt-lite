@@ -219,10 +219,9 @@ data class Settings(
     val offlineDir: String = "",
     /** desktop: the sound output mpv plays to (a name from its list); "" = the system's default */
     val audioDevice: String = "",
-    /** Android: the TV layout and remote keys; 0 when the device is a TV, 1 always, 2 never */
-    val tvMode: Int = 0,
-    /** dark theme: the video's colours glow softly around it, as on YouTube */
-    val ambient: Boolean = true,
+    /** dark theme: the video's colours glow softly around it, as on YouTube. Off unless asked: the glow is redrawn
+     *  almost every frame during playback, which a small tablet's GPU feels */
+    val ambient: Boolean = false,
     /** the "Most replayed" wave over the seek bar */
     val heatmap: Boolean = true,
     /** when the YouTube fixes were last fetched (epoch ms) */

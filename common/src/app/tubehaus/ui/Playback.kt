@@ -386,7 +386,7 @@ class Playback(private val app: AppState) {
         if (!app.store.settings.value.autoplay && queue.isEmpty() && !(loopList && round.size > 1)) return
         val n = next ?: return
         // a playlist goes straight on; a suggestion is counted down first, so it can be stopped
-        val wait = if (queue.isNotEmpty() || app.platform.tv) 800L else UP_NEXT_MS
+        val wait = if (queue.isNotEmpty() || TV) 800L else UP_NEXT_MS
         upNextJob?.cancel()
         upNextJob = app.scope.launch {
             if (wait > 800L) upNext = n

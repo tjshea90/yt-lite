@@ -137,7 +137,7 @@ private fun catTitle(key: String): String = when (key) {
  */
 @Composable
 fun SettingsScreen(app: AppState) {
-    if (!app.platform.tv) SettingsHome(app, null) else TvSettingsScreen(app)
+    if (!TV) SettingsHome(app, null) else TvSettingsScreen(app)
 }
 
 @Composable
@@ -167,10 +167,10 @@ private fun TvSettingsScreen(app: AppState) {
 /** One category of Settings: on a TV a page of its own, elsewhere the settings scrolled to it */
 @Composable
 fun SettingsPageScreen(app: AppState, key: String) {
-    if (!app.platform.tv) { SettingsHome(app, key); return }
+    if (!TV) { SettingsHome(app, key); return }
     Narrow {
         Column(Modifier.fillMaxSize()) {
-            if (!app.platform.tv) SectionTitle(catTitle(key))
+            if (!TV) SectionTitle(catTitle(key))
             SettingsRows(app, key, "")
         }
     }
@@ -369,14 +369,14 @@ private fun SettingsRows(
     val accountOn by Account.signedIn.collectAsState()
     fun hLabel(h: Int) = tr(Quality.label(h))
     val android = app.platform.name == "android"
-    val touch = app.platform.touch
+    val touch = TOUCH
     // a phone: no side menu (its pages can't be added to one)
     val compact = LocalCompact.current
     // read once per page, for the sound output row
     val devices = remember { if (app.platform.player.hasVolume) app.platform.player.audioDevices() else emptyList() }
     LazyColumn(modifier, state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
         head()
-        val r = Rows(this, cat, q, app.platform.tv, top, starts)
+        val r = Rows(this, cat, q, TV, top, starts)
         // ------------------------------------------------------------------ account (tubehaus-go)
         run {
             r.row("account", tr("YouTube account") + " sign in login google premium") {
@@ -396,17 +396,13 @@ private fun SettingsRows(
             if (s.dark == 0) r.row("display", tr("When it's dark") + " night dark black amoled") {
                 Seg(tr("When it's dark"), "${s.nightTheme}", listOf("2" to tr("Dark"), "3" to tr("Black (AMOLED)"))) { c -> set { it.copy(nightTheme = c.toInt()) } }
             }
-            if (!app.platform.tv) r.row("display", tr("Design") + " look style layout cards") {
+            if (!TV) r.row("display", tr("Design") + " look style layout cards") {
                 Seg(tr("Design"), "${when (s.look) { 0 -> 0; 4 -> 4; else -> 3 }}", listOf("3" to tr("TubeHaus 1.5"), "0" to tr("Classic"), "4" to "YouTube")) { c -> set { it.copy(look = c.toInt()) } }
             }
             val sizes = listOf(1f to tr("Normal"), 1.15f to tr("Large"), 1.3f to tr("Larger"), 1.5f to tr("Largest"))
             r.row("display", tr("Text size") + " font") {
                 Seg(tr("Text size"), "${sizes.firstOrNull { it.first == s.textScale }?.first ?: 1f}", sizes.map { "${it.first}" to it.second }) { c -> set { it.copy(textScale = c.toFloat()) } }
             }
-        }
-        if (android) r.row("display", tr("TV mode")) {
-            val modes = listOf("0" to tr("Automatic"), "1" to tr("On"), "2" to tr("Off"))
-            Seg(tr("TV mode"), "${s.tvMode}", modes) { c -> set { it.copy(tvMode = c.toInt()) } }
         }
         if (touch) r.row("display", tr("Hide the tabs while scrolling") + tr("The tabs and the top bar slide away as you scroll down")) {
             Toggle(tr("Hide the tabs while scrolling"), tr("The tabs and the top bar slide away as you scroll down"), s.autoHideNav) { b -> set { it.copy(autoHideNav = b) } }
@@ -426,7 +422,7 @@ private fun SettingsRows(
             Toggle(tr("Music tab"), tr("Music in the tabs"), !s.hideMusicTab) { b -> set { it.copy(hideMusicTab = !b) } }
         }
         // wherever there is a side menu (a computer, a tablet; not a phone or a TV): pages of the library added to it, below its tabs
-        if (!compact && !app.platform.tv) for (key in RAIL_EXTRAS) {
+        if (!compact && !TV) for (key in RAIL_EXTRAS) {
             val t = railExtra(key) ?: continue
             r.row("display", t.label + tr("Show in the side menu, below the tabs") + " side menu rail") {
                 Toggle(t.label, tr("Show in the side menu, below the tabs"), key in s.railExtra) { b ->
@@ -439,7 +435,7 @@ private fun SettingsRows(
         }
         // ------------------------------------------------------------------ player
         val speeds = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
-        if (!app.platform.touch && !app.platform.tv) r.row("player", tr("Leaving the video page") + " mini player pip pause stop") {
+        if (!TOUCH && !TV) r.row("player", tr("Leaving the video page") + " mini player pip pause stop") {
             androidx.compose.foundation.layout.Column {
             Toggle(tr("Pause when leaving the video page"), tr("No mini player: the video pauses"), s.leaveVideo == 1) { b -> set { it.copy(leaveVideo = if (b) 1 else 0) } }
             Toggle(tr("Stop when leaving the video page"), tr("No mini player: the video closes"), s.leaveVideo == 2) { b -> set { it.copy(leaveVideo = if (b) 2 else 0) } }
@@ -485,10 +481,10 @@ private fun SettingsRows(
         if (touch) r.row("player", tr("Swipe for brightness and volume") + " gestures") {
             Toggle(tr("Swipe for brightness and volume"), tr("In full screen, swipe up or down on the left for brightness, on the right for volume"), s.swipeGestures) { b -> set { it.copy(swipeGestures = b) } }
         }
-        if (touch && !app.platform.tv) r.row("player", tr("Vibration") + " haptics vibrate") {
+        if (touch && !TV) r.row("player", tr("Vibration") + " haptics vibrate") {
             Toggle(tr("Vibration"), tr("A light buzz on gestures, skips and likes"), s.haptics) { b -> set { it.copy(haptics = b) } }
         }
-        if (touch && !app.platform.tv) r.row("player", tr("Full screen when turned sideways") + " rotate landscape") {
+        if (touch && !TV) r.row("player", tr("Full screen when turned sideways") + " rotate landscape") {
             Toggle(tr("Full screen when turned sideways"), tr("Turning the phone sideways while a video plays goes full screen"), s.rotateFull) { b -> set { it.copy(rotateFull = b) } }
         }
         if (app.platform.airplay != null || app.platform.caster != null) r.row("player", tr("Cast button") + " airplay cast tv") {
@@ -498,15 +494,15 @@ private fun SettingsRows(
             Toggle(tr("Video at a glance"), tr("A summary, key moments and chapters made on this device from the captions"), s.smart) { b -> set { it.copy(smart = b) } }
         }
         r.row("player", tr("Most replayed") + " heatmap") { Toggle(tr("Most replayed"), tr("A wave over the seek bar shows the parts people watch again"), s.heatmap) { b -> set { it.copy(heatmap = b) } } }
-        if (android && !app.platform.tv) r.row("player", tr("Ambient mode")) {
+        if (android && !TV) r.row("player", tr("Ambient mode")) {
             Toggle(tr("Ambient mode"), tr("In the dark theme, the video's colours glow softly around it"), s.ambient) { b -> set { it.copy(ambient = b) } }
-            if (!app.platform.touch && !app.platform.tv)
+            if (!TOUCH && !TV)
                 Toggle(tr("Theater mode"), tr("The video across the window, everything else under it (T)"), s.theater) { b -> set { it.copy(theater = b) } }
         }
         if (android) r.row("player", tr("Background play")) {
             Toggle(tr("Background play"), tr("Keep playing with the screen off or in another app"), s.backgroundPlay) { b -> set { it.copy(backgroundPlay = b) } }
         }
-        if (android && !app.platform.tv) r.row("player", tr("Keep playing after swiping the app away") + " background recent close") {
+        if (android && !TV) r.row("player", tr("Keep playing after swiping the app away") + " background recent close") {
             Toggle(tr("Keep playing after swiping the app away"), tr("Off: swiping TubeHaus away from recent apps stops the video and closes it"), s.playAfterSwipe) { b -> set { it.copy(playAfterSwipe = b) } }
         }
         r.row("player", tr("Read further ahead") + " buffer") {
@@ -533,7 +529,7 @@ private fun SettingsRows(
         }
         // the computer: more buttons on the video's bar, left of Cast, each one switched on here
         val pl = app.platform.player
-        if ((pl.canScreenshot || pl.canBoost || pl.canPicture) && !app.platform.tv) {
+        if ((pl.canScreenshot || pl.canBoost || pl.canPicture) && !TV) {
             r.group("player", tr("Buttons on the video"))
             if (!touch) r.row("player", tr("Speed button") + " speed playback rate button") {
                 Toggle(tr("Speed button"), tr("The speed, and a list to change it"), s.btnSpeed) { b -> set { it.copy(btnSpeed = b) } }
@@ -634,8 +630,8 @@ private fun SettingsRows(
         }
         for ((k, label) in HOME_PARTS) {
             // the greeting is only on phones and tablets; a TV's Home has only the subscriptions' and the topics' rows (TvBrowse.kt)
-            if (k == "greeting" && !app.platform.touch) continue
-            if (app.platform.tv && k != "subs" && k != "picked") continue
+            if (k == "greeting" && !TOUCH) continue
+            if (TV && k != "subs" && k != "picked") continue
             r.row("home", tr(label) + " home shelf row") {
                 Toggle(tr(label), tr("Shown on Home"), k !in s.homeHidden) { b ->
                     set { it.copy(homeHidden = if (b) it.homeHidden - k else (it.homeHidden + k).distinct()) }
@@ -672,7 +668,7 @@ private fun SettingsRows(
             Toggle(tr("Always on top"), tr("The TubeHaus window stays over the other windows"), s.onTop) { b -> set { it.copy(onTop = b) } }
         }
         // ------------------------------------------------------------------ about
-        if (!app.platform.touch && !app.platform.tv) {
+        if (!TOUCH && !TV) {
             r.group("about", tr("Keyboard shortcuts"))
             r.row("about", tr("Keyboard shortcuts") + " keys hotkeys") {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
@@ -716,7 +712,7 @@ private fun SettingsRows(
 /** a grey explanation under a setting */
 @Composable
 private fun Note(text: String) {
-    if (LocalPlatform.current.tv) {
+    if (TV) {
         Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         return
     }
@@ -750,7 +746,7 @@ private fun PeopleItems(app: AppState) {
             }
         }
         SItem(tr("Add a person"), tr("Starts with an empty library; switch any time here")) { adding = true }
-        if (p.names.size > 1 && !app.platform.tv) Toggle(tr("Ask who's watching when the app opens"), "", p.askOnOpen) { b ->
+        if (p.names.size > 1 && !TV) Toggle(tr("Ask who's watching when the app opens"), "", p.askOnOpen) { b ->
             app.store.people.update { it.copy(askOnOpen = b) }; app.store.people.flushNow()
         }
         if (p.names.isNotEmpty()) SItem(tr("PIN for {n}").replace("{n}", personLabel(app, p.names.firstOrNull { Store.personId(it) == p.current } ?: "")),
@@ -776,7 +772,7 @@ private fun PeopleItems(app: AppState) {
 
 @Composable
 private fun Group(t: String) {
-    if (LocalPlatform.current.tv) Text(t, style = MaterialTheme.typography.titleSmall, color = Blue, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp))
+    if (TV) Text(t, style = MaterialTheme.typography.titleSmall, color = Blue, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp))
     else SectionLabel(t)
 }
 
@@ -798,7 +794,7 @@ private fun SItem(title: String, sub: String, onClick: () -> Unit) {
 
 @Composable
 private fun Toggle(title: String, sub: String, on: Boolean, enabled: Boolean = true, set: (Boolean) -> Unit) {
-    val tv = LocalPlatform.current.tv
+    val tv = TV
     Row(Modifier.fillMaxWidth().heightIn(min = if (tv) 0.dp else 60.dp).toggleable(on, enabled = enabled, role = Role.Switch) { set(it) }
         .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -825,7 +821,7 @@ internal fun Choice(title: String, value: String, options: List<Pair<String, Str
             for ((k, label) in options) DropdownMenuItem(text = { Text(label) }, onClick = { open = false; pick(k) })
         }
     }
-    if (LocalPlatform.current.tv) {
+    if (TV) {
         Box { SItem(title, value) { open = true }; menu() }
         return
     }
@@ -858,7 +854,7 @@ internal fun Choice(title: String, value: String, options: List<Pair<String, Str
  */
 @Composable
 private fun Seg(title: String, sel: String, options: List<Pair<String, String>>, pick: (String) -> Unit) {
-    if (LocalPlatform.current.tv) { Choice(title, options.firstOrNull { it.first == sel }?.second ?: options[0].second, options, pick); return }
+    if (TV) { Choice(title, options.firstOrNull { it.first == sel }?.second ?: options[0].second, options, pick); return }
     val c = MaterialTheme.colorScheme
     val dark = c.background.luminance() < 0.5f
     BoxWithConstraints(Modifier.fillMaxWidth()) {

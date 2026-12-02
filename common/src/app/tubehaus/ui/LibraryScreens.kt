@@ -155,7 +155,7 @@ fun SubsScreen(app: AppState) {
                         items(strip, key = { it.key }) { (cid, s) ->
                             val picked = only == cid
                             // a touch picks the channel (a second one opens its page); a TV or a mouse opens the page at once
-                            val tap = { if (app.platform.touch && !picked) only = cid else app.go(Screen.Channel(cid, s.name)) }
+                            val tap = { if (TOUCH && !picked) only = cid else app.go(Screen.Channel(cid, s.name)) }
                             Column(Modifier.width(64.dp).tvClickable(onClick = tap)
                                 .then(if (only != null && !picked) Modifier.alpha(0.45f) else Modifier),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
@@ -171,7 +171,7 @@ fun SubsScreen(app: AppState) {
                         }
                     }
                     // YouTube's "All" at the end of the row: every channel, to manage
-                    if (app.platform.touch) Text(tr("All"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge,
+                    if (TOUCH) Text(tr("All"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { app.go(Screen.ManageSubs) }
                             .padding(horizontal = 14.dp, vertical = 10.dp))
                 }
@@ -340,7 +340,7 @@ fun LibraryScreen(app: AppState) {
     val busy = app.offline.progress.keys.count { it !in songs }
     fun videos(n: Int) = tr("{n} videos").replace("{n}", "$n")
     // a phone: YouTube's "You" page (history and playlists as rows of pictures, then a plain list)
-    if (LocalCompact.current && app.platform.touch) {
+    if (LocalCompact.current && TOUCH) {
         YouPage(app, lib, videos(saved.items.keys.count { it !in songs }) + if (busy > 0) " (+$busy)" else "") { newPl = true }
         if (newPl) NameDialog(tr("New playlist"), "", { newPl = false }) { app.store.newPlaylist(it, null) }
         return
