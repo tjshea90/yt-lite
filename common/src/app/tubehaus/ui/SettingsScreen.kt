@@ -88,8 +88,6 @@ val UNDER_PARTS = listOf(
     "description" to "Description",
 )
 
-const val VERSION = "2.5.0"
-
 /** Settings' categories, as cards on its first page: key, icon, title, what is inside */
 private class Cat(val key: String, val icon: Symbol, val title: String, val sub: String)
 
@@ -384,7 +382,7 @@ private fun SettingsRows(
                 Seg(tr("When it's dark"), "${s.nightTheme}", listOf("2" to tr("Dark"), "3" to tr("Black (AMOLED)"))) { c -> set { it.copy(nightTheme = c.toInt()) } }
             }
             if (!TV) r.row("display", tr("Design") + " look style layout cards") {
-                Seg(tr("Design"), "${when (s.look) { 0 -> 0; 4 -> 4; else -> 3 }}", listOf("3" to tr("TubeHaus 1.5"), "0" to tr("Classic"), "4" to "YouTube")) { c -> set { it.copy(look = c.toInt()) } }
+                Seg(tr("Design"), "${when (s.look) { 0 -> 0; 4 -> 4; else -> 3 }}", listOf("3" to tr("Default"), "0" to tr("Classic"), "4" to "YouTube")) { c -> set { it.copy(look = c.toInt()) } }
             }
             val sizes = listOf(1f to tr("Normal"), 1.15f to tr("Large"), 1.3f to tr("Larger"), 1.5f to tr("Largest"))
             r.row("display", tr("Text size") + " font") {
@@ -418,7 +416,7 @@ private fun SettingsRows(
             }
         }
         r.row("display", tr("Logo in the top bar") + " logo") {
-            Toggle(tr("Logo in the top bar"), tr("The TubeHaus name and house at the top"), !s.hideLogo) { b -> set { it.copy(hideLogo = !b) } }
+            Toggle(tr("Logo in the top bar"), tr("The YT Lite name and mark at the top"), !s.hideLogo) { b -> set { it.copy(hideLogo = !b) } }
         }
         // ------------------------------------------------------------------ player
         val speeds = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
@@ -620,12 +618,12 @@ private fun SettingsRows(
             Toggle(tr("Check for YouTube fixes"), tr("Once a day at most, when the app opens: a small file from this app's GitHub page with fixes for when YouTube changes something. Nothing about you is sent."), s.checkUpdates) { b -> set { it.copy(checkUpdates = b) } }
         }
         r.row("about", tr("Check now") + " update") { SItem(tr("Check now"), tr("Fetch the latest YouTube fixes")) { app.checkForUpdates(now = true, quiet = false) } }
-        r.row("about", "TubeHaus version source code github") {
-            SItem("TubeHaus $VERSION", tr("Everything happens on this device: it talks to YouTube directly, with no tracking. An optional YouTube sign-in stays encrypted on this device. Your library and recommendations never leave it.")) {
+        r.row("about", "YT Lite version source code github") {
+            SItem("YT Lite ${app.platform.version}".trim(), tr("Everything happens on this device: it talks to YouTube directly, with no tracking. An optional YouTube sign-in stays encrypted on this device. Your library and recommendations never leave it.")) {
                 app.platform.openExternal("https://github.com/tjshea90/yt-lite")
             }
         }
-        r.row("about", tr("Disclaimer")) { SItem(tr("Disclaimer"), tr("TubeHaus is independent, free, open-source software (AGPL-3.0, based on TubeHaus by biolend83), not affiliated with YouTube or Google. It doesn't host any videos and comes with no warranty. Downloaded videos are for your own viewing: sharing or re-uploading them is your own responsibility. Use it in line with your local laws and the terms of the services it connects to.")) {} }
+        r.row("about", tr("Disclaimer")) { SItem(tr("Disclaimer"), tr("YT Lite is independent, free, open-source software (AGPL-3.0, a modified copy of TubeHaus by biolend83), not affiliated with YouTube or Google. It doesn't host any videos and comes with no warranty. Downloaded videos are for your own viewing: sharing or re-uploading them is your own responsibility. Use it in line with your local laws and the terms of the services it connects to.")) {} }
         if (q.isNotEmpty() && r.count == 0) item { Empty(tr("No setting matches \"{q}\"").replace("{q}", q)) }
     }
     when (dialog) {
@@ -654,8 +652,8 @@ private fun Note(text: String) {
 }
 
 /**
- * Everyone who uses the app on this device, each with their own library, recommendations, settings
- * and TubeHaus server login. A tap switches; "Add a person" starts someone with an empty library.
+ * Everyone who uses the app on this device, each with their own library, recommendations and settings.
+ * A tap switches; "Add a person" starts someone with an empty library.
  */
 @Composable
 private fun PeopleItems(app: AppState) {
@@ -665,7 +663,7 @@ private fun PeopleItems(app: AppState) {
     var switching by remember { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf<String?>(null) }
     Column {
-        if (p.names.isEmpty()) Note(tr("Everyone in the house can have their own subscriptions, history and recommendations here, and their own TubeHaus server login."))
+        if (p.names.isEmpty()) Note(tr("Everyone in the house can have their own subscriptions, history and recommendations here,."))
         for (e in p.names) {
             val id = Store.personId(e)
             val me = id == p.current
@@ -694,7 +692,7 @@ private fun PeopleItems(app: AppState) {
         } else AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text(tr("Remove {n}?").replace("{n}", who)) },
-            text = { Text(tr("Their library, history and settings on this device are deleted. What's on a TubeHaus server stays there.")) },
+            text = { Text(tr("Their library, history and settings on this device are deleted.")) },
             confirmButton = { TextButton(onClick = { app.store.removePerson(id); removing = null }) { Text(tr("Remove")) } },
             dismissButton = { TextButton(onClick = { removing = null }) { Text(tr("Cancel")) } },
         )

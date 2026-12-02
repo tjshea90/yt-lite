@@ -3,9 +3,7 @@ package app.tubehaus.data
 import app.tubehaus.engine.Video
 import kotlinx.serialization.Serializable
 
-// The whole library lives in one JSON file on this device. Its shape matches the TubeHaus
-// server's ytlib.json, so a "tubehaus-backup" file moves between the app and any TubeHaus
-// server (or its public instances) unchanged.
+// The whole library lives in one JSON file on this device.
 
 @Serializable
 data class Meta(
@@ -224,7 +222,7 @@ data class Settings(
     val musicAudioOnly: Boolean = true,
     /** where the sung line sits, percent from the top of the lyrics */
     val lyricsAt: Int = 45,
-    /** Settings → Display → Design: 0 classic, 3 TubeHaus 1.5, 4 YouTube (Classic's layout, YouTube's red); 1 and 2 were the big cards and glass looks, shown as 3 (ui/Theme.kt, Components.kt) */
+    /** Settings → Display → Design: 0 classic, 3 default, 4 YouTube (Classic's layout, YouTube's red); 1 and 2 were the big cards and glass looks, shown as 3 (ui/Theme.kt, Components.kt) */
     val look: Int = 3,
     /** "This video at a glance" under the video (ui/Smart.kt) */
     val smart: Boolean = true,

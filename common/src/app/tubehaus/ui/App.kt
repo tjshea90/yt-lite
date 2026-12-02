@@ -39,7 +39,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,8 +53,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.zIndex
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.roundToInt
@@ -188,7 +185,6 @@ fun App(app: AppState) {
                             app.fullscreen && app.current is Screen.Watch -> FullscreenWatch(app)
                             else -> Shell(app)
                         }
-                        OpeningIntro(app)
                     }
                 }
                 if (!app.extra) LaunchedEffect(Unit) {
@@ -655,99 +651,21 @@ private fun FullscreenWatch(app: AppState) {
 /** true when full screen can show the comments beside the video (a wide screen, a video with comments) */
 val LocalSideComments = compositionLocalOf { false }
 
-/** The TubeHaus mark (web/y/icon.svg): a teal house with an arched door and a play triangle in it */
+/** The YT Lite mark: a teal screen with a play triangle in it (the shapes of the launcher icon, res/drawable/ic_launcher_fg.xml) */
 @Composable
-fun HouseMark(modifier: Modifier = Modifier) {
-    val house = remember { PathParser().parsePathString("M72 244 256 82l184 162h-42v184H114V244z").toPath() }
-    val door = remember { PathParser().parsePathString("M204 428V312a52 52 0 0 1 104 0v116z").toPath() }
-    val play = remember { PathParser().parsePathString("m226 286 58 26-58 26z").toPath() }
+fun Mark(modifier: Modifier = Modifier) {
+    val screen = remember { PathParser().parsePathString("M136 128H376a72 72 0 0 1 72 72V312a72 72 0 0 1-72 72H136a72 72 0 0 1-72-72V200a72 72 0 0 1 72-72z").toPath() }
+    val play = remember { PathParser().parsePathString("M216 192V320l114-64z").toPath() }
     Canvas(modifier) {
-        // the house spans x 72..440, y 82..428 of the 512 grid
-        val s = minOf(size.width / 368f, size.height / 346f)
+        // the screen spans x 64..448, y 128..384 of the 512 grid
+        val s = minOf(size.width / 384f, size.height / 256f)
         withTransform({
-            translate((size.width - 368f * s) / 2f, (size.height - 346f * s) / 2f)
+            translate((size.width - 384f * s) / 2f, (size.height - 256f * s) / 2f)
             scale(s, s, pivot = Offset.Zero)
-            translate(-72f, -82f)
+            translate(-64f, -128f)
         }) {
-            drawPath(house, Color(0xFF2DD4BF))
-            drawPath(door, Color(0xFF14283F))
-            drawPath(play, Color.White)
-        }
-    }
-}
-
-/** shown once per start of the app (not again when the language or the TV look rebuilds the page) */
-private var introDone = false
-
-/**
- * The opening, like a film studio's: the house drops in big in the middle with a glow behind it, then
- * moves aside as the name slides out from behind it letter by letter, holds a beat, and the whole mark
- * rushes toward you and fades into the page (already loading underneath). About a second and a half.
- */
-@Composable
-private fun OpeningIntro(app: AppState) {
-    if (introDone) return
-    val word = "TubeHaus"
-    val mark = remember { Animatable(0f) }
-    val slide = remember { Animatable(0f) }
-    val letters = remember { List(word.length) { Animatable(0f) } }
-    val glow = remember { Animatable(0f) }
-    val zoom = remember { Animatable(0f) }
-    var gone by remember { mutableStateOf(false) }
-    var wordW by remember { mutableStateOf(0f) }
-    LaunchedEffect(Unit) {
-        if (app.platform.weak) {
-            // a small TV stick: everything at once and a short fade
-            mark.snapTo(1f); slide.snapTo(1f); letters.forEach { it.snapTo(1f) }
-            delay(400); zoom.animateTo(1f, tween(250))
-        } else {
-            launch { glow.animateTo(1f, tween(700, easing = Motion.out)) }
-            mark.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 260f))
-            // the house steps aside while the letters come out from behind it, one after another
-            launch { slide.animateTo(1f, tween(520, easing = Motion.emphasizedIn)) }
-            letters.forEachIndexed { i, a ->
-                launch { delay(i * 45L); a.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 420f)) }
-            }
-            delay(word.length * 45L + 520)
-            zoom.animateTo(1f, tween(480, easing = androidx.compose.animation.core.CubicBezierEasing(0.55f, 0f, 0.9f, 0.4f)))
-        }
-        introDone = true
-        gone = true
-    }
-    if (gone) return
-    val c = MaterialTheme.colorScheme
-    val accent = Color(0xFF2FD3B8)
-    Box(
-        Modifier.fillMaxSize().graphicsLayer { alpha = (1f - zoom.value * 1.25f).coerceIn(0f, 1f) }.background(c.background)
-            // nothing under it takes a tap while it shows
-            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } },
-        contentAlignment = Alignment.Center,
-    ) {
-        // the soft light behind the mark, swelling as it lands
-        Box(Modifier.size(320.dp).graphicsLayer { val k = 0.5f + 0.7f * glow.value + 2.5f * zoom.value; scaleX = k; scaleY = k; alpha = glow.value * 0.55f }
-            .background(Brush.radialGradient(listOf(accent.copy(alpha = 0.35f), Color.Transparent))))
-        Row(
-            Modifier.graphicsLayer {
-                // centred on the house alone at first, on the whole name once it is out; then the rush forward
-                translationX = (1f - slide.value) * wordW / 2
-                val k = 1f + 5f * zoom.value * zoom.value
-                scaleX = k; scaleY = k
-            },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            HouseMark(Modifier.zIndex(1f).size(width = 64.dp, height = 54.dp).graphicsLayer {
-                val k = 2.2f - 1.2f * mark.value; scaleX = k; scaleY = k; alpha = mark.value.coerceIn(0f, 1f)
-            })
-            Row(Modifier.padding(start = 12.dp).onSizeChanged { wordW = it.width.toFloat() }) {
-                word.forEachIndexed { i, ch ->
-                    val a = letters[i]
-                    Text(ch.toString(), Modifier.graphicsLayer {
-                        alpha = a.value.coerceIn(0f, 1f)
-                        // each letter slides out from the house's side
-                        translationX = -(i + 1) * 18.dp.toPx() * (1f - a.value)
-                    }, fontWeight = FontWeight.ExtraBold, fontSize = 40.sp, letterSpacing = (-1.4).sp, color = c.onBackground)
-                }
-            }
+            drawPath(screen, Color(0xFF2DD4BF))
+            drawPath(play, Color(0xFF14283F))
         }
     }
 }
@@ -755,14 +673,9 @@ private fun OpeningIntro(app: AppState) {
 @Composable
 fun Logo(modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        // the computer: the house on its dark rounded square, as the app's icon in the taskbar and on the .exe
-        val p = LocalPlatform.current
-        if (!TOUCH && !TV) Box(Modifier.size(28.dp).clip(RoundedCornerShape(6.5.dp)).background(Color(0xFF14283F)), contentAlignment = Alignment.Center) {
-            HouseMark(Modifier.fillMaxSize().padding(4.dp))
-        }
-        else HouseMark(Modifier.size(width = 26.dp, height = 22.dp))
+        Mark(Modifier.size(width = 30.dp, height = 20.dp))
         Spacer(Modifier.width(6.dp))
-        Text("TubeHaus", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, letterSpacing = (-0.6).sp)
+        Text("YT Lite", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, letterSpacing = (-0.6).sp)
     }
 }
 

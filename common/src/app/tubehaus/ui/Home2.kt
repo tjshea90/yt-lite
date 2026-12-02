@@ -71,7 +71,7 @@ import coil3.request.ImageRequest
 import kotlinx.coroutines.launch
 
 /*
- * The TubeHaus 1.5 home (Settings → Design → TubeHaus 1.5): a few picks large across the top, turning
+ * The default home (Settings → Design → Default): a few picks large across the top, turning
  * by themselves, with the colours of the one on show spread softly behind the page; then what you were
  * watching, rows by where the videos come from (your subscriptions, what you watched, the topics you
  * like), and the rest as boxed cards that keep coming as you scroll.

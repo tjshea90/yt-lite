@@ -54,7 +54,7 @@ class MainActivity : ComponentActivity() {
         if (writable(path)) return@registerForActivityResult done(path)
         if (Build.VERSION.SDK_INT >= 30 && !android.os.Environment.isExternalStorageManager()) {
             // the downloads are written as plain files (and indexed in place, MuxIndex), which a folder outside
-            // TubeHaus's own needs all files access for; Android asks for it on its settings page
+            // this app's own needs all files access for; Android asks for it on its settings page
             pendingAccess = path to done
             val pkg = android.net.Uri.parse("package:$packageName")
             runCatching { startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, pkg)) }

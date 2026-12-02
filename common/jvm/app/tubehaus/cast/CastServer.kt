@@ -21,8 +21,7 @@ import kotlin.math.min
 
 /**
  * A small web server on the local network that the TV plays from. The TV can't fetch the
- * streams itself: YouTube gave them to this device's address, a connected TubeHaus server
- * wants its login, saved videos are files here, and the TV's player (a web page) needs CORS
+ * streams itself: YouTube gave them to this device's address, saved videos are files here, and the TV's player (a web page) needs CORS
  * headers YouTube doesn't send. So the TV gets addresses on this device, and this fetches
  * each piece for it (in 10 MB ranges, which YouTube serves at full speed).
  *
@@ -43,7 +42,7 @@ internal object CastServer {
         return "http://$ip:${port()}".also { currentBase = it }
     }
 
-    /** an address on [base] that serves [url] (YouTube, the TubeHaus server, or a file: of a saved video) */
+    /** an address on [base] that serves [url] (YouTube, or a file: of a saved video) */
     fun proxy(base: String, url: String): String {
         val k = key(url)
         items[k] = Item(url = url)
@@ -204,7 +203,7 @@ internal object CastServer {
         throw last ?: IOException("fetch failed")
     }
 
-    /** YouTube (or the TubeHaus server), in 10 MB pieces handed on as one response */
+    /** YouTube, in 10 MB pieces handed on as one response */
     private fun remote(url: String, rangeHeader: String?, headOnly: Boolean, out: OutputStream) {
         val r = range(rangeHeader)
         val from = r?.first ?: 0L

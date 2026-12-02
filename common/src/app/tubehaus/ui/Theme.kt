@@ -19,12 +19,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// The look of the TubeHaus web app 1.0 (web/y/app.css, "Flow look"): one calm background, soft grey
+// The look of the upstream TubeHaus web app 1.0 (web/y/app.css, "Flow look"): one calm background, soft grey
 // boxes instead of lines, big round corners, pill buttons and tabs, a soft teal for "you are here",
 // bolder titles, and the Pretendard font.
 val Red = Color(0xFFFF0033)
 val Blue = Color(0xFF065FD4)
-/** the TubeHaus teal (the house in the logo); on a TV it marks what the remote has selected */
+/** the teal of the logo; on a TV it marks what the remote has selected */
 val Teal = Color(0xFF2DD4BF)
 
 /** the teal of "you are here" and of switches that are on: deeper on a light page, as on the web (--acc) */
@@ -45,10 +45,10 @@ val accentSoft: Color
         else -> Color(0xFF14B8A6).copy(alpha = 0.16f)
     }
 
-/** Settings → Design: 0 classic, 3 TubeHaus 1.5, 4 YouTube (1 and 2 were the big cards and glass looks, now shown as 3) */
+/** Settings → Design: 0 classic, 3 default, 4 YouTube (1 and 2 were the big cards and glass looks, now shown as 3) */
 val LocalLook = androidx.compose.runtime.compositionLocalOf { 0 }
 
-// TubeHaus 1.5: YouTube's own greys, a near-black night (dark) or plain white (light), with YouTube's
+// the default look: YouTube's own greys, a near-black night (dark) or plain white (light), with YouTube's
 // blue for "you are here" (it was a blue-tinted night with periwinkle, which looked unlike YouTube)
 private val auroraDark by lazy { dark.copy(
     background = Color(0xFF0F0F0F), surface = Color(0xFF0F0F0F), surfaceContainerLowest = Color(0xFF0F0F0F),
@@ -68,7 +68,7 @@ private val auroraLight by lazy { light.copy(
 /** the YouTube look's red: the colour of YouTube's logo, its progress bar and Subscribe */
 private val YouTubeRed = Color(0xFFFF0033)
 
-// the YouTube look: YouTube's own greys (as TubeHaus 1.5), with its red where that one has blue
+// the YouTube look: YouTube's own greys (as the default), with its red where that one has blue
 private val youtubeDark by lazy { auroraDark.copy(secondary = YouTubeRed, secondaryContainer = YouTubeRed.copy(alpha = 0.2f)) }
 private val youtubeLight by lazy { auroraLight.copy(secondary = YouTubeRed, secondaryContainer = YouTubeRed.copy(alpha = 0.12f)) }
 

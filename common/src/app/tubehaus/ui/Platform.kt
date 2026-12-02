@@ -20,6 +20,8 @@ const val TOUCH = true
 /** What the platform (Android) supplies; everything else is shared. */
 interface Platform {
     val name: String               // "android" / "desktop" / "ios"
+    /** the app's version name, for About */
+    val version: String get() = ""
     val dataDir: Path
     val cacheDir: Path
     /** a device with little memory (small TV sticks): lighter pictures, fewer animations */

@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- themed (monochrome) icon: the house with the door cut out, and the triangle in the door -->
+<!-- themed (monochrome) icon: the screen with the play triangle cut out -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <group android:scaleX="0.1576" android:scaleY="0.1576" android:translateX="13.65" android:translateY="13.81">
+    <group android:scaleX="0.1576" android:scaleY="0.1576" android:translateX="13.65" android:translateY="13.65">
         <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
-            android:pathData="M72,244 L256,82 L440,244 L398,244 L398,428 L114,428 L114,244 Z M204,428 L204,312 A52,52 0 0 1 308,312 L308,428 Z" />
-        <path android:fillColor="#FFFFFF" android:pathData="M226,286 L284,312 L226,338 Z" />
+            android:pathData="M136,128 L376,128 A72,72 0 0 1 448,200 L448,312 A72,72 0 0 1 376,384 L136,384 A72,72 0 0 1 64,312 L64,200 A72,72 0 0 1 136,128 Z M216,192 L216,320 L330,256 Z" />
     </group>
 </vector>
