@@ -1,0 +1,85 @@
+# AUDIT — speed / size / efficiency for the MT8168 tablet (Android 10 Go, armeabi-v7a, 2 GB)
+
+Written during M3. Every number below was measured in the build container with the tools named next to it; nothing was run on a device
+(there is no emulator here), so **what the tablet itself does is listed under "Not verified"**. Method: release build (R8 + resource shrink),
+`apkanalyzer` (size, dex by package, with R8's `mapping.txt`), R8's `usage.txt` (what it removed), AGP's `intermediates/*art_profile`.
+
+## 1. Numbers (release APK, armeabi-v7a)
+
+| build | APK (bytes) | classes.dex (bytes) | note |
+|---|---|---|---|
+| upstream, all ABIs, fonts, SABR bundle | 12,214,353 | ~7.6 MB raw | baseline |
+| M1 slim | 6,832,160 | ~6.43 MB | fonts, translations, SABR JS, V8, updater, upload job gone |
+| M2c (sign-in + QuickJS solver) | 7,548,883 | | `libquickjs.so` 625 KB + sign-in |
+| M3 start (after quality / data lines / Wellbeing / Import-Export) | 7,303,011 | 6,255,992 | |
+| **M3 now (this audit)** | **6,983,586** | **5,990,220** | −319 KB (−4.4 %) vs M3 start, −565 KB vs M2c |
+
+Kotlin source: 87 files / 24.1 K lines / 1.38 MB, against upstream's 103 files / 42.2 K lines / 2.65 MB (the 13 translation tables alone were 0.92 MB).
+App code in the dex (estimate, `apkanalyzer`): 1.28 MB, was 1.47 MB at M3 start.
+
+Where the dex is now (apkanalyzer estimates, so they add up to about 5.1 MB): androidx.compose 1.52 MB · app 1.28 MB · media3 1.17 MB (exoplayer 454 KB, extractor 253 KB,
+session 222 KB, common 153 KB, ui 50 KB) · kotlinx 171 KB · kotlin 138 KB · okhttp3 135 KB · coil3 92 KB · recyclerview 95 KB (pulled in by `PlayerView`) · okio 52 KB.
+Outside the dex: `libquickjs.so` 625 KB (stored uncompressed, the link solver for a WebView that is too old), `yt.solver.lib.min.js` 46 KB, `PublicSuffixDatabase.list` 42 KB (OkHttp),
+`resources.arsc` 56 KB, all `res/` 158 KB. The dex and `.so` are stored uncompressed on purpose (minSdk 29): no extract step, mapped straight from the APK.
+
+## 2. What was removed, and why it matters on this tablet
+
+| removed | why |
+|---|---|
+| SABR (host, live, index, check; `Sabr.host` was permanently null, so every branch was dead) | a 10 MB JS bundle + QuickJS heap up to 1 GB was the 4th fallback; gone since M1, the dead Kotlin around it now too (`LiveDvr` keeps its own 127.0.0.1 playlist server) |
+| Android Auto / voice browse (`CarLibrary`, `ArtProvider`, MediaBrowser/Library service) | needs Google Play Services / a car; `PlaybackService` is a plain `MediaSessionService`, `SessionPlayer` keeps Next/Previous on the notification and headset buttons |
+| Nearby devices (LAN UDP peers of other TubeHaus apps) | a network data line to non-Google peers, useless with one device |
+| TV UI (`TvApp`, `TvBrowse`, `TvWatch`, `tvMode`, leanback manifest bits, banner) | the tablet has a touch screen; `TV`/`TOUCH` are top-level `const val`s so kotlinc inlines them and R8 folds the leftover branches (proof below) |
+| desktop-only `Platform` flags and Settings rows: tray, autostart, always-on-top, keyboard shortcuts, sound output, "memory for the video", hidden pointer, "Open"/"Save as one file" in Downloads | unreachable on Android (their `Platform` flags were false); 8 dead `Settings` fields went with them. Old settings files still load (`ignoreUnknownKeys`) |
+| `coreLibraryDesugaring` | the dex had no `j$` (desugared library) classes: nothing used it, and minSdk 29 has `java.time` natively. One build step less |
+| `androidx.webkit` dependency | no import anywhere; R8 had already dropped it from the dex |
+| `kotlin/**.kotlin_builtins` in the APK | metadata only `kotlin-reflect` reads; there is no reflection in the app (−12 KB) |
+| 104 unused imports | hygiene (no size effect) |
+
+Proof that the TV branches fold: `android/build/outputs/mapping/release/usage.txt` (R8's list of what it removed) contains `SettingsScreenKt$TvSettingsScreen…` and 13 more
+generated classes of that function; across the app R8 removed 228 whole classes and members of 1,086 more (largest groups: `PlayerControlsKt` 48 classes, `SettingsScreenKt` 21,
+`PlayerExtrasKt` 17). The source still has the `if (TV)` / `if (!TOUCH)` branches (about 100 lines of them in `SettingsScreen`, `App`, `PlayerControls`); they cost nothing in the APK.
+Deleting them from the source is cosmetic and was left alone to keep the diff reviewable.
+
+## 3. Changes that affect speed or memory while the app runs (by reading the code and the platform, not by measurement)
+
+* **Ambient mode default OFF.** Its glow draws a large blurred layer around the video almost every frame; on a Mali-G52 class GPU that is the most expensive thing the player UI does. Still a toggle.
+* **Background play loads sound only.** When the app is not on screen the player drops the video track (no download, no decode) and brings it back on return (`AndroidPlayer.onScreen`, driven by `MainActivity.onStart/onStop`).
+* **Per-card Compose overhead.** Every video card used to install a middle-click `pointerInput`, hover tracking and a hover-preview player hook (mouse features): replaced by one touch-only `pressable` modifier. Fewer pointer-input nodes per list item = less composition and less input dispatch while scrolling.
+* **Baseline profile** (`android/src/main/baseline-prof.txt`): hand-written wildcard rules for the app, ExoPlayer/media3, OkHttp, Okio, Coil, serialization, QuickJS, Kotlin and coroutines. After AGP/R8 the profile has 29,356 rules (was 10,401: the libraries' own). ART compiles them in the idle, charging background compile, so the first screens and the first video stop running in the interpreter/JIT on four Cortex-A53 cores. A recorded profile (Macrobenchmark on the tablet) would be better; this cannot be recorded in a container.
+* **Kotlin null-check calls off** (`-Xno-param-assertions -Xno-call-assertions -Xno-receiver-assertions`): fewer instructions per call in the app's own code.
+* **Data lines cut to Google/YouTube hosts** (plus one GitHub raw file, see 5): nothing is requested from SponsorBlock, DeArrow, Return YouTube Dislike, lrclib, the TubeHaus server or GitHub's API any more, which also removes those round trips from the watch page.
+* **Cleartext HTTP only to 127.0.0.1** (the live DVR playlist server); everything else must be HTTPS (`network_security.xml`).
+
+## 4. Looked at and left alone (with the reason)
+
+* Custom ExoPlayer extractor/subtitle lists (~100 KB of dex): the default factories are referenced by name; a custom build trades risk for 1.4 % of the dex.
+* Dropping `media3-ui` (`PlayerView`, `SubtitleView`, `AspectRatioFrameLayout`: 50 KB + recyclerview 95 KB): would mean writing a video surface and subtitle renderer; not without a device to test on.
+* `PublicSuffixDatabase.list` (42 KB, OkHttp) and license files (30 KB): small, and the first is read by OkHttp's cookie rules.
+* `MANAGE_EXTERNAL_STORAGE` permission: only used when the user picks a download folder outside the app's own; has no effect on Android 10 (it was introduced in API 30).
+* `Platform` members that only Cast (a TV on the Wi-Fi) still implements (volume, mute): not dead.
+* Taste-profile export/import (Settings → Your data → What the app learned about you): you listed three rows, this is another feature; say the word and it goes.
+
+## 5. Network surface after this audit
+
+youtube.com / youtubei / googlevideo.com / ytimg.com / google.com / googleusercontent hosts (the app's job), LAN Google Cast discovery (mDNS, local), 127.0.0.1 (live DVR),
+and **one** other host: `raw.githubusercontent.com/tjshea90/yt-lite/main/clients.json`, fetched at most once a day when "Check for YouTube fixes" is on (Settings → About; off = never).
+It carries only the list of InnerTube client versions the app should present to YouTube (it is what keeps playback working when YouTube changes something), nothing is sent about you.
+No analytics, crash reporting, ads, push or Firebase libraries are in the app (dex scan: no `com.google.firebase`, `com.google.android.gms`, `io.sentry`, `com.facebook`, `com.adjust`, …).
+
+## 6. Not verified (needs the tablet)
+
+* Everything on-device: cold start time, PSS, scrolling smoothness, whether ART actually uses the profile, battery.
+* Playback at the new default 720p on each network type, the "next best" fallback on real videos, Premium formats and VP9 decode on the MT8168.
+* Google sign-in end to end (token poll after approval), the QuickJS solver against a real player script, `libquickjs.so` loading on armv7.
+* The side effects of turning ambient mode off and background play to sound-only (both intended; neither could be watched running).
+
+## 7. How to measure on the tablet (for the next session)
+
+```
+adb shell am start -W io.github.tjshea90.ytlite/.MainActivity          # TotalTime = cold start
+adb shell dumpsys meminfo io.github.tjshea90.ytlite                    # PSS after the home page settles (budget ≤ 90 MB idle)
+adb shell cmd package compile -m speed-profile -f io.github.tjshea90.ytlite   # force the profile compile now instead of waiting for idle
+adb shell dumpsys package io.github.tjshea90.ytlite | grep -i "status="       # confirm "speed-profile"
+adb shell dumpsys gfxinfo io.github.tjshea90.ytlite                    # jank while scrolling Home
+```
