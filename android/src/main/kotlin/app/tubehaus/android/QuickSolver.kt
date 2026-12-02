@@ -1,0 +1,212 @@
+package app.tubehaus.android
+
+import android.content.Context
+import app.tubehaus.engine.JsSolver
+import com.dokar.quickjs.QuickJs
+import com.dokar.quickjs.binding.function
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.Executors
+
+/**
+ * yt-dlp's EJS solver (assets yt.solver.*.min.js) in QuickJS, a small JavaScript engine that is part of the app: for a tablet whose
+ * system WebView is too old for the solver's script (the Android 10 image keeps the WebView it shipped with when there is no Play
+ * Store to update it) or has none. Same answers as [WebSolver], slower to start: an interpreter on a small core reads YouTube's
+ * 2-3 MB player script (`fastpre.js` shortens that from most of a minute to seconds). Therefore
+ *  - the preprocessed player is kept in the cache folder, per player version: only the first video after YouTube changes its
+ *    player pays for it, the later app starts only compile it;
+ *  - it is compiled once and every answer is a call (milliseconds), not the whole player compiled again;
+ *  - everything runs on one thread of its own with a deep stack (the parser goes deep; a pool thread has about 1 MB),
+ *    and the engine is given back after a while without use or when the system is short of memory.
+ * Made and used only when a video needs the TV client (see [app.tubehaus.engine.Cipher]).
+ */
+class QuickSolver(private val context: Context) : JsSolver {
+    private val lock = Mutex()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val thread by lazy {
+        Executors.newSingleThreadExecutor { r -> Thread(null, r, "quick-solver", STACK_THREAD).apply { isDaemon = true } }.asCoroutineDispatcher()
+    }
+    private var engine: QuickJs? = null
+    private var idle: Job? = null
+    @Volatile private var playerLoaded = false
+    @Volatile private var cacheKey: String? = null
+
+    override val name: String get() = "QuickJS"
+
+    // ------------------------------------------------------------------ the kept preprocessed player
+
+    private val cacheDir get() = File(context.cacheDir, "ejs")
+    private fun cacheFile(key: String) = File(cacheDir, "player-$key.js")
+    private fun readCache(key: String): String? = runCatching { cacheFile(key).takeIf { it.isFile }?.readText() }.getOrNull()
+
+    /** one file only: the script of the player version in use (a few MB) */
+    private fun writeCache(key: String, pre: String) {
+        runCatching {
+            val f = cacheFile(key)
+            cacheDir.mkdirs()
+            cacheDir.listFiles()?.forEach { if (it.name != f.name) it.delete() }
+            val tmp = File(cacheDir, f.name + ".tmp")
+            tmp.writeText(pre)
+            if (!tmp.renameTo(f)) tmp.delete()
+        }
+    }
+
+    private fun key(playerJs: String): String =
+        MessageDigest.getInstance("SHA-256").digest(playerJs.toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
+
+    private fun asset(name: String) = context.assets.open(name).use { it.readBytes().decodeToString() }
+
+    // ------------------------------------------------------------------ the engine
+
+    /** the engine with the solver's scripts in it; made at first use, and again after it was given back; null when QuickJS can't run here */
+    private suspend fun engine(): QuickJs? {
+        engine?.let { return it }
+        val q = try { QuickJs.create(thread) } catch (e: Throwable) { return null }    // no library for this processor, or it would not start
+        return try {
+            q.memoryLimit = MEMORY
+            q.maxStackSize = STACK_JS
+            q.function("__cacheSet") { a ->
+                val pre = a.getOrNull(0) as? String
+                val k = cacheKey
+                if (pre != null && k != null) writeCache(k, pre)
+                Unit
+            }
+            val src = withContext(Dispatchers.IO) {
+                asset("yt.solver.lib.min.js") + GLUE + asset("yt.solver.core.min.js") + "\n;" + asset("fastpre.js") + "\n;" + DRIVER
+            }
+            q.evaluate<Any?>(src, "solver.js", false)
+            engine = q
+            q
+        } catch (e: CancellationException) {
+            runCatching { q.close() }
+            throw e
+        } catch (e: Throwable) {
+            runCatching { q.close() }
+            null
+        }
+    }
+
+    private fun drop() {
+        runCatching { engine?.close() }
+        engine = null
+        playerLoaded = false
+    }
+
+    /** the engine is given back after [IDLE_MS] without use */
+    @Synchronized private fun touch() {
+        idle?.cancel()
+        idle = scope.launch { delay(IDLE_MS); lock.withLock { drop() } }
+    }
+
+    override fun holdsPlayer(): Boolean { val v = playerLoaded; if (v) touch(); return v }
+
+    override fun trim() { scope.launch { lock.withLock { idle?.cancel(); drop() } } }
+
+    // ------------------------------------------------------------------ the solver
+
+    /** one try at loading: [player] is preprocessed (slow), [pre] the preprocessed script from the cache; true when the n function is there */
+    private suspend fun attempt(q: QuickJs, player: String?, pre: String?): Boolean {
+        val code = withContext(Dispatchers.Default) {
+            "__thLoad(" + (player?.let { JsonPrimitive(it).toString() } ?: "null") + "," + (pre?.let { JsonPrimitive(it).toString() } ?: "null") + ")"
+        }
+        return try {
+            val r = withTimeoutOrNull(LOAD_MS) { q.evaluate<Any?>(code, "load.js", false) }
+            (((r as? Number)?.toInt() ?: 0) and 1) != 0
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            false
+        }
+    }
+
+    override suspend fun load(playerJs: String): Boolean = lock.withLock {
+        val q = engine() ?: return@withLock false
+        playerLoaded = false
+        val k = withContext(Dispatchers.Default) { key(playerJs) }
+        cacheKey = k
+        var ok = false
+        val kept = withContext(Dispatchers.IO) { readCache(k) }
+        if (kept != null) {
+            ok = attempt(q, null, kept)
+            // a cut or stale copy: forget it and start from the script
+            if (!ok) withContext(Dispatchers.IO) { cacheFile(k).delete() }
+        }
+        if (!ok) ok = attempt(q, playerJs, null)
+        if (!ok) { drop(); return@withLock false }
+        playerLoaded = true
+        runCatching { q.gc() }
+        touch()
+        true
+    }
+
+    override suspend fun solve(n: List<String>, sig: List<String>): Map<String, String>? = lock.withLock {
+        val q = engine ?: return@withLock null
+        if (!playerLoaded) return@withLock null
+        touch()
+        val code = "__thSolve(${JsonArray(n.map { JsonPrimitive(it) })},${JsonArray(sig.map { JsonPrimitive(it) })})"
+        val r = try {
+            withTimeoutOrNull(SOLVE_MS) { q.evaluate<Any?>(code, "solve.js", false) } as? String
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            null
+        } ?: return@withLock null
+        runCatching { Json.parseToJsonElement(r).jsonObject.mapValues { it.value.jsonPrimitive.content } }.getOrNull()
+    }
+
+    private companion object {
+        const val IDLE_MS = 15 * 60_000L          // the engine's memory is small once loaded; the next load costs seconds
+        const val LOAD_MS = 180_000L              // an interpreter on a small core: the first preprocess of a new player is the long one
+        const val SOLVE_MS = 30_000L
+        const val MEMORY = 256L shl 20
+        const val STACK_JS = 16L shl 20
+        const val STACK_THREAD = 24L shl 20
+
+        /** yt-dlp's solver in QuickJS: astring writing into a list, not one string grown a piece at a time (minutes → seconds) */
+        const val GLUE = "\n;var meriyah=lib.meriyah,astring={generate:function(a,o){var w={p:[],write:function(s){this.p.push(s)}};" +
+            "lib.astring.generate(a,Object.assign({},o,{output:w}));return w.p.join(\"\")}};\n"
+
+        /**
+         * The page side: __thLoad preprocesses the player (unless the preprocessed script is given) and compiles it once; 1 = the n
+         * function is there, 2 = the signature function is. __thSolve answers challenges with those functions: JSON {"n:<c>": .., "sig:<c>": ..},
+         * a challenge that can't be solved is left out.
+         */
+        const val DRIVER = """
+var __thR = null;
+function __thLoad(player, pre) {
+  if (!pre) {
+    var o = jsc({ type: "player", player: player, requests: [], output_preprocessed: true });
+    pre = o.preprocessed_player;
+    if (typeof __cacheSet === "function") __cacheSet(pre);
+  }
+  var r = { n: null, sig: null };
+  Function("_result", pre)(r);
+  __thR = r;
+  return (r.n ? 1 : 0) + (r.sig ? 2 : 0);
+}
+function __thSolve(ns, sigs) {
+  var out = {};
+  for (var i = 0; i < ns.length; i++) { try { var a = __thR.n(ns[i]); if (typeof a === "string") out["n:" + ns[i]] = a; } catch (e) {} }
+  for (var j = 0; j < sigs.length; j++) { try { var b = __thR.sig(sigs[j]); if (typeof b === "string") out["sig:" + sigs[j]] = b; } catch (e) {} }
+  return JSON.stringify(out);
+}
+"""
+    }
+}

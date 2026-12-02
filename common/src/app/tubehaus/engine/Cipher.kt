@@ -15,6 +15,30 @@ interface JsSolver {
     suspend fun solve(n: List<String>, sig: List<String>): Map<String, String>?
     /** true while a player script is loaded; asking counts as use, so an idle solver that frees its memory waits a little longer */
     fun holdsPlayer(): Boolean = true
+    /** gives its memory back now (the system is short of it); the next [load] starts again */
+    fun trim() {}
+    /** what runs the script, for the diagnostics ("WebView", "QuickJS") */
+    val name: String get() = "solver"
+}
+
+/**
+ * The first of [make]'s solvers that manages to load the script: a browser engine where the system has a modern one, another
+ * engine where it hasn't. [make] is asked when the first script comes (it looks at the system's WebView, which costs a call).
+ */
+class SolverChain(private val make: () -> List<JsSolver>) : JsSolver {
+    @Volatile private var made: List<JsSolver>? = null
+    @Volatile private var active: JsSolver? = null
+    private fun solvers(): List<JsSolver> = made ?: make().also { made = it }
+
+    override suspend fun load(playerJs: String): Boolean {
+        for (s in solvers()) if (s.load(playerJs)) { active = s; return true }
+        active = null
+        return false
+    }
+    override suspend fun solve(n: List<String>, sig: List<String>): Map<String, String>? = active?.solve(n, sig)
+    override fun holdsPlayer(): Boolean = active?.holdsPlayer() == true
+    override fun trim() { made?.forEach { it.trim() } }
+    override val name: String get() = active?.name ?: "none"
 }
 
 /**

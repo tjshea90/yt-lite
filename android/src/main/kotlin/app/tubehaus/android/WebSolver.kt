@@ -49,7 +49,8 @@ class WebSolver(private val context: Context) : JsSolver {
     }
 
     /** the system is short of memory (or the app left the screen): give the WebView back now; the next video that needs it loads it again */
-    fun trim() { scope.launch { lock.withLock { idle?.cancel(); drop() } } }
+    override fun trim() { scope.launch { lock.withLock { idle?.cancel(); drop() } } }
+    override val name: String get() = "WebView"
 
     override fun holdsPlayer(): Boolean { val v = playerLoaded; if (v) touch(); return v }
 

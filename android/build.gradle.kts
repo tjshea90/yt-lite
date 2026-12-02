@@ -108,4 +108,6 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-compose:3.2.0")
     implementation("com.squareup.okio:okio:3.10.2")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.2.0")
+    // QuickJS: runs the link solver where the system WebView is too old for its script (QuickSolver); armeabi-v7a library 0.6 MB
+    implementation("io.github.dokar3:quickjs-kt:1.0.5")
 }
