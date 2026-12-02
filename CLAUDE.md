@@ -1,6 +1,6 @@
-# tubehaus-go — TubeHaus slimmed for a 2 GB Android 10 Go tablet (MT8168, armeabi-v7a) + YouTube account sign-in
+# YT Lite (repo `tjshea90/yt-lite`, formerly `tubehaus-go`) — a light YouTube client for a 2 GB Android 10 Go tablet (MT8168, armeabi-v7a) + YouTube account sign-in
 
-Fork of **biolend83/tubehaus** (branch `android-app`, AGPL-3.0, imported unmodified in the first commit) — NOT related to the
+Modified copy of **biolend83/tubehaus** (branch `android-app`, GPL-3.0, imported unmodified in the first commit) — NOT related to the
 separate `tjshea90/Tube` app. Goal: the same app, as light/fast as possible on the tablet, plus a way to sign in to the user's own
 YouTube account so Premium benefits (no start-ad wait, "1080p Premium"/enhanced-bitrate formats, own subscriptions/library) work.
 
@@ -8,7 +8,7 @@ YouTube account so Premium benefits (no start-ad wait, "1080p Premium"/enhanced-
 1. `bash tools/resume.sh` (also runs via the SessionStart hook; it starts the background autosaver) — git/remote state + NEXT STEPS.
 2. Read `HANDOFF.md` fully. It is the source of truth for what is done / in progress / next.
 3. If the report says **NO GIT REMOTE** or **Unpushed commits > 0**: fix that before anything else
-   (`add_repo` tjshea90/tubehaus-go with push access, `git remote add origin ...`, then `bash tools/checkpoint.sh "sync"`).
+   (`add_repo` tjshea90/yt-lite — it was tubehaus-go before the rename — with push access, `git remote add origin ...`, then `bash tools/checkpoint.sh "sync"`).
 4. Continue from `## NEXT STEPS` in HANDOFF.md. Do not redo anything under `## Done`.
 
 ## Interruption protocol (the user's usage limit can cut a session at any moment)
@@ -40,11 +40,12 @@ No Google Play Services on the tablet: no GMS/Firebase APIs, ever.
 - `./gradlew :android:assembleRelease` (R8 + shrink; APK in `android/build/outputs/apk/release/`) · `./gradlew :android:testDebugUnitTest`
 - After ANY dependency change or large code move: `./gradlew :android:assembleDebug && python3 tools/apicheck.py` (calls to APIs missing on API 29).
 - No emulator in the cloud container; on-device behaviour is only verified by the user's tablet. Say so honestly.
-- Signed with the committed non-secret key `signing/tubehaus-go.keystore` (so every build installs over the previous one).
+- Signed with the committed non-secret key `signing/ytlite.keystore` (so every build installs over the previous one).
 
 ## Rules
 - Honest reporting: do not claim something works unless a command proved it. Say what was NOT verified.
 - Sign-in security: never log, print, commit or send cookies/tokens; never ask the user to paste secrets into chat; store credentials
   only encrypted (Android Keystore) in app-private storage; send them only to youtube.com / google.com hosts.
-- Keep AGPL-3.0 + upstream attribution (LICENSE, NOTICE.md). Prefer deleting code to adding dependencies; check APK size after each change.
+- Keep GPL-3.0 + upstream attribution (LICENSE, NOTICE.md). The app is **YT Lite** everywhere (label, strings, package `app.ytlite`, id `io.github.tjshea90.ytlite`);
+  the only "TubeHaus" text left is credit to the upstream author. Prefer deleting code to adding dependencies; check APK size after each change.
 - Commits made by Claude end with the attribution trailers given in the session's system reminder.
