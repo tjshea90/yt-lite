@@ -58,7 +58,9 @@ object Cipher {
     private var player: String? = null
     private var sts = 0
     private var checkedAt = 0L
+    private var failedAt = 0L
     private const val RECHECK_S = 6 * 3600L
+    private const val RETRY_S = 20 * 60L
     private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
 
     val available: Boolean get() = solver != null
@@ -67,6 +69,8 @@ object Cipher {
     suspend fun ready(): Int? = lock.withLock {
         val s = solver ?: return@withLock null
         val now = Sys.nowMs() / 1000
+        // the solver could not read the script a moment ago (an old engine, no memory): not again for every video
+        if (failedAt != 0L && now - failedAt < RETRY_S) return@withLock null
         if (!s.holdsPlayer()) player = null     // the solver gave its memory back: the script is read again
         if (player != null && now - checkedAt < RECHECK_S) return@withLock sts
         val id = runCatching {
@@ -83,7 +87,8 @@ object Cipher {
         // more than 5 digits (YouTube's "tcl" player, late 2026) is cut to the first 5, as yt-dlp does (#18126)
         val t = Regex("""signatureTimestamp[=:](\d+)""").find(js)?.groupValues?.get(1)?.take(5)?.toIntOrNull()
             ?: return@withLock if (player != null) sts else null
-        if (!s.load(js)) return@withLock null
+        if (!s.load(js)) { failedAt = Sys.nowMs() / 1000; return@withLock null }
+        failedAt = 0L
         player = id; sts = t
         sts
     }

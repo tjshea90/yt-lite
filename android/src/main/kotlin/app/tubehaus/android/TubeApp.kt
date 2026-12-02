@@ -11,6 +11,7 @@ import android.app.UiModeManager
 import android.content.res.Configuration
 import android.content.pm.PackageManager
 import app.tubehaus.engine.Cipher
+import app.tubehaus.engine.SolverChain
 import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -49,7 +50,7 @@ class TubeApp : Application() {
         super.onTrimMemory(level)
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             runCatching { coil3.SingletonImageLoader.get(this).memoryCache?.clear() }
-            (Cipher.solver as? WebSolver)?.trim()
+            Cipher.solver?.trim()
         }
     }
 }
@@ -60,14 +61,21 @@ class AndroidPlatform(private val app: Application) : Platform {
     override val name = "android"
     override fun readableImage(b: coil3.request.ImageRequest.Builder) = b.allowHardware(false)
 
-    // the TV client's locked links (videos made for kids...): opened by yt-dlp's solver in a hidden WebView.
+    // the TV client's locked links (the account's token plays through it; kids' videos...): opened by yt-dlp's solver, in a hidden WebView where
+    // the system's is modern enough, in QuickJS (inside the app) where it is not or fails.
     // tubehaus-go: no SABR here (upstream's 10 MB JavaScript front door): Sabr.host stays null, so Sabr.available is false and every
     // SABR branch of YouTube.kt is skipped; the player clients and the TV client (with the account's token) do the work.
     init {
-        Cipher.solver = WebSolver(app)
+        Cipher.solver = SolverChain {
+            // the solver's script needs Chrome/WebView 93 (?. ?? ||= Object.hasOwn): a tablet with no Play Store keeps the WebView it shipped with
+            buildList { if (webViewMajor() >= 93) add(WebSolver(app)); add(QuickSolver(app)) }
+        }
         // the YouTube account's tokens: encrypted with a key in the Android Keystore, in the app's private files
         Account.attach(Vault(File(app.filesDir, "account.bin")))
     }
+
+    private fun webViewMajor(): Int =
+        runCatching { android.webkit.WebView.getCurrentWebViewPackage()?.versionName?.substringBefore('.')?.toIntOrNull() }.getOrNull() ?: 0
 
     override val dataDir: Path = File(app.filesDir, "tubehaus").toOkioPath()
     override val cacheDir: Path = app.cacheDir.toOkioPath()

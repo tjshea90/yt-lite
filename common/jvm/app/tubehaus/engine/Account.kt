@@ -309,10 +309,10 @@ object Account {
             }
         }
         if (prem) sawPremium()
-        // the TV player's links come locked: a script is run in a hidden WebView to open them
+        // the TV player's links come locked: a script is run (in a hidden WebView, or in QuickJS where the WebView is too old) to open them
         val t0 = Sys.nowMs()
-        val solver = try { kotlinx.coroutines.withTimeoutOrNull(90_000) { Cipher.ready() } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
-        sb.append("Link solver for the TV player: ").append(if (solver != null) "ready in ${Sys.nowMs() - t0} ms" else "NOT available").append('\n')
+        val solver = try { kotlinx.coroutines.withTimeoutOrNull(200_000) { Cipher.ready() } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+        sb.append("Link solver for the TV player: ").append(if (solver != null) "ready in ${Sys.nowMs() - t0} ms (${Cipher.solver?.name})" else "NOT available").append('\n')
         if (extra.isNotBlank()) sb.append('\n').append(extra.trimEnd())
         return Probe(ok, prem || hls616, sb.toString().trimEnd())
     }

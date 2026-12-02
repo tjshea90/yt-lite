@@ -54,7 +54,9 @@ class QuickSolver(private val context: Context) : JsSolver {
 
     private val cacheDir get() = File(context.cacheDir, "ejs")
     private fun cacheFile(key: String) = File(cacheDir, "player-$key.js")
-    private fun readCache(key: String): String? = runCatching { cacheFile(key).takeIf { it.isFile }?.readText() }.getOrNull()
+    /** the kept script, only when it is whole (it ends with the marker the page adds: a string that long can be cut on its way out of QuickJS) */
+    private fun readCache(key: String): String? =
+        runCatching { cacheFile(key).takeIf { it.isFile }?.readText()?.takeIf { it.endsWith("//th-end") } }.getOrNull()
 
     /** one file only: the script of the player version in use (a few MB) */
     private fun writeCache(key: String, pre: String) {
@@ -151,7 +153,6 @@ class QuickSolver(private val context: Context) : JsSolver {
         if (!ok) ok = attempt(q, playerJs, null)
         if (!ok) { drop(); return@withLock false }
         playerLoaded = true
-        runCatching { q.gc() }
         touch()
         true
     }
@@ -191,14 +192,15 @@ class QuickSolver(private val context: Context) : JsSolver {
         const val DRIVER = """
 var __thR = null;
 function __thLoad(player, pre) {
-  if (!pre) {
+  var fresh = !pre;
+  if (fresh) {
     var o = jsc({ type: "player", player: player, requests: [], output_preprocessed: true });
     pre = o.preprocessed_player;
-    if (typeof __cacheSet === "function") __cacheSet(pre);
   }
   var r = { n: null, sig: null };
   Function("_result", pre)(r);
   __thR = r;
+  if (fresh && r.n && typeof __cacheSet === "function") __cacheSet(pre + "\n//th-end");
   return (r.n ? 1 : 0) + (r.sig ? 2 : 0);
 }
 function __thSolve(ns, sigs) {

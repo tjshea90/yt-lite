@@ -105,7 +105,7 @@ fun AccountDialog(app: AppState, onClose: () -> Unit) {
                 when {
                     busy -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Text(tr("Working…"))
+                        Text(tr("Working… (the first time can take a minute)"))
                     }
                     d != null -> {
                         Text(tr("On your phone or a computer, open"))
