@@ -1,8 +1,8 @@
 # HANDOFF — tubehaus-go (source of truth for cold resume; keep it accurate)
 
 ## Status
-- Phase: **M1 slim build DONE and built (milestone `m1-slim`); M2 sign-in in progress.** Release APK 6.83 MB (baseline 12.21 MB), unit tests green,
-  `apicheck.py` 0 unreviewed. NOT run on a device (no emulator): the user's tablet is the first real test.
+- Phase: **M1 slim build DONE (milestone `m1-slim`, APK 6.83 MB). M2 YouTube sign-in BUILT + unit-tested (milestone `m2-signin`); waiting for the user's
+  on-tablet report.** `apicheck.py` 0 unreviewed. NOT run on a device (no emulator): the user's tablet is the first real test of everything.
 - Repo: https://github.com/tjshea90/tubehaus-go (private), branch `main`. Local checkout `/home/user/tubehaus-go`.
   New session: `add_repo` tjshea90/tubehaus-go (push) → `git clone --depth 1 https://github.com/tjshea90/tubehaus-go /home/user/tubehaus-go`
   → `bash tools/resume.sh`.
@@ -58,7 +58,7 @@ Debug APK (unminified) is 42.7 MB — that is NOT what ships. The dex (6.4 MB) i
   every device, default ≤ 720p H.264 (+ AAC), 480p on mobile data; progress ticker only while playing; bounded Coil memory/disk cache; `onTrimMemory` clears
   caches; baseline profile (hand-written wildcard rules, unmeasured).
 
-## Sign-in design (M2, not started)
+## Sign-in design (M2: BUILT, see "As built" below the plan)
 - **Option A (primary) — TV device-code OAuth**: scrape the YouTube-on-TV client id/secret at runtime from `youtube.com/tv` → base.js (never hard-code),
   `POST https://www.youtube.com/o/oauth2/device/code` → show `user_code` + `youtube.com/activate` (user approves on any phone/PC; no password and no WebView on
   the tablet) → poll `…/o/oauth2/token` (grant `urn:ietf:params:oauth:grant-type:device_code`) → refresh token. Bearer is accepted by the **TVHTML5** InnerTube
@@ -75,6 +75,21 @@ Debug APK (unminified) is 42.7 MB — that is NOT what ships. The dex (6.4 MB) i
 - **Option B (optional, later) — WebView Google login** capturing cookies → SAPISIDHASH headers for WEB clients. Depends on the tablet's WebView version.
 - Security: tokens only encrypted (Android Keystore AES-GCM) in app-private storage, never logged/printed/committed/sent anywhere except youtube.com/google.com hosts;
   never ask the user to paste secrets in chat. Sign out = delete tokens (+ revoke).
+- **As built (M2):**
+  - `common/jvm/app/tubehaus/engine/Account.kt` — `object Account`: `begin()` (scrape TV client → device code), `poll(d)`, `bearer(force)` (refresh when <120 s left; lock;
+    offline keeps a token that still has time; `invalid_grant` → signed out), `signOut(revoke)`, `probe(extra)` (diagnostics report, no secrets), `premium` (persisted with the
+    tokens as `"prem"`; set when Premium-labelled adaptive formats are seen; reset by a new sign-in/sign-out), `kept` (false = vault failed, tokens in memory only).
+    Tokens: JSON `{v,access,refresh,exp,cid,sec,scope,since,prem}` via `TokenVault`. The 401 path: `InnerTube.call` retries ONCE with `Account.bearer(force=true)`.
+  - `android/.../Vault.kt` — `TokenVault` on Android Keystore AES-256-GCM (`filesDir/account.bin`, alias `tubehaus-go-account`, atomic write). Attached in `TubeApp.init`.
+  - `InnerTube.call`: `Authorization: Bearer …` ONLY for `Clients.TV`; test hook `InnerTube.baseUrl`.
+  - `YouTube.kt`: `accountMode` ("auto"|"always"|"off", Settings → "Play with the account"); `accountFirst()` = signed in && Cipher.available && (always || premium) → TV player FIRST
+    (no start ad; Premium formats if delivered); the TV fallback is also tried for age-restricted videos whenever signed in.
+  - `AndroidPlayer.item()`: Premium-labelled video format with an index range that the device decodes is put first in the codec order; `decodes()` skips the screen-size cap for it.
+  - UI: Settings → "YouTube account" (`ui/AccountDialog.kt`: code + "Open the page"/"Copy code" → polling → probe report with "Copy report"; signed in: "Check what it gets"/"Sign out").
+    The report also carries `Platform.diagnostics()` (device, Android, ABI, RAM, WebView version, screen, decoders H.264/VP9/AV1/HEVC with hw/sw flags).
+  - `WebSolver` (the TV client's link solver, a hidden WebView): released after 4 idle minutes and on `onTrimMemory ≥ RUNNING_LOW`; `Cipher.ready()` reloads the player script when
+    `JsSolver.holdsPlayer()` is false (costs a few seconds for the next TV-path video, saves tens of MB on the 2 GB tablet).
+  - Tests: `AccountTest` (10 MockWebServer tests: scrape, code, polling, denied/expired, renew, revoked grant, offline, Bearer only on TV + 401 retry, signed-out, Premium persistence).
 - To disclose honestly: MT8168 may not hardware-decode VP9 → "1080p Premium" may be hidden by the decoder filter or play in software (stutter).
   Unverifiable here (no Premium account/emulator): must be tested on the tablet; the app should show Account status + a diagnostics page.
 
@@ -82,6 +97,8 @@ Debug APK (unminified) is 42.7 MB — that is NOT what ships. The dex (6.4 MB) i
 - Private repo created, upstream imported (a12f01c), checkpoint ladder (tools/checkpoint.sh, autosave-loop.sh, resume.sh, hooks), CI workflow
   (.github/workflows/build.yml: tests + release APK + GitHub Release on `milestone(NAME):` commits), committed non-secret signing key, NOTICE.md, CLAUDE.md.
 - Baseline build + measurements (table above).
+- M1 (`milestone(m1-slim)`): slim build, see Decisions (M1) and "After M1 (measured)".
+- M2 (`milestone(m2-signin)`): TV device-code sign-in, encrypted vault, Bearer on TV client, account settings + diagnostics, Premium-aware codec order, solver memory release.
 
 ## NEXT STEPS
 **M1 — ALL DONE (commit `milestone(m1-slim)`); the list below is kept as the record of what changed. What was verified: compile, unit tests, apicheck, aapt2/apksigner
@@ -94,10 +111,21 @@ inspection. What was NOT: anything on a device (startup, WebView solver, playbac
 4. [x] `AndroidPlayer.kt`: load control + `decodes()` for all devices + ticker only while playing; Coil caches; `onTrimMemory`.
 5. [x] `./gradlew :android:assembleDebug :android:testDebugUnitTest :android:assembleRelease` then `python3 tools/apicheck.py`; record APK size in the Baseline table; `bash tools/checkpoint.sh --tag m1-slim "milestone(m1-slim): ..."`
        (commit message must START with `milestone(m1-slim):` for CI to publish the release); send the APK to the user with SendUserFile.
-**M2 — sign-in (after M1 ships):** live-check the id/secret scrape + device-code request from the container → `Account` engine + encrypted token vault →
-   Bearer on TV client (+refresh on 401) → Account screen in Settings (code + QR-less instructions, status, Premium badge, sign out) → use the signed-in
-   TV player path first when signed in (Premium formats, no start ad) → diagnostics ("Share debug info": decoders, chosen client/itag, premium flag, no secrets).
-**M3 — polish:** baseline profile, startup/PSS measurements on the tablet (ask the user for `dumpsys meminfo` / stats), subscriptions/library via account feeds (FEsubscriptions with Bearer on TV client).
+**M2 — sign-in: DONE IN CODE (milestone `m2-signin`), AWAITING THE USER'S DEVICE RESULT.** Verified here: compile, unit tests (Account 10 + ServerAddress 9), release build, `apicheck.py`,
+   aapt2/apksigner inspection, and the sign-in endpoints live-checked WITHOUT an account (scrape, device code, pending poll, invalid_grant format).
+   NOT verified (needs the user's tablet + account): the approved-code token issuance, Bearer on TVHTML5 `/player`, whether Premium formats arrive in `adaptiveFormats` (TV client) or only
+   in the HLS master (itag 616), VP9 hardware decode on the MT8168, whether the tablet's WebView is new enough for the EJS solver, and every memory/startup number.
+   **What to ask the user for:** install the APK → Settings → YouTube account → "Get a sign-in code" → approve at google.com/device on another device (pick the Premium account) → the report
+   that appears (or "Check what it gets" → "Copy report") pasted back. The report has no secrets. How to read it:
+   - `Video …: OK` + `Premium formats in the adaptive list: 1080p Premium…` → the TV-first path works. Then check `decoders` (VP9 `hw` for ≥1080p?). If VP9 is software-only the app
+     still lists it but `decodes()` hides software VP9 above ~480p → decide: allow SW VP9 for 1080p Premium (stutter) or HW H.264 only.
+   - `none seen` + `HLS has itag 616` → **M2b: HLS Premium path** (play the TV HLS master's itag 616 + audio 235 variants as a filtered master from a `data:` URI; hardware-decodable variants only).
+   - neither, `Video …: OK` → the account may not be Premium, or YouTube hands Premium out another way: check `quality labels`/`itags` lines, compare yt-dlp's `tv_samsung`/`tv` handling.
+   - `Video …: LOGIN_REQUIRED`/HTTP 401/403 → Bearer rejected: check refresh path, client id/scopes scraped (`youtube-paid-content`), TV UA.
+   - `Link solver for the TV player: NOT available` → the tablet's WebView is too old/missing: **M2c** restore the QuickJS solver (git `a12f01c` `common/jvm/.../JsRuntime.kt` + `quickjs-kt` dep + `libquickjs.so` armv7 625 KB) as the `JsSolver` fallback.
+   - sign-in itself fails ("YouTube's TV script has changed") → the regex in `Account.scrapeClient` needs the new shape of the client block; fetch `https://www.youtube.com/tv` and its `base-js` again.
+**M2b (if needed, after the report):** HLS Premium playback; `Account.sawPremium()` from the HLS probe once it is playable. Account feeds (subscriptions import) via `FEsubscriptions` with the TV Bearer.
+**M3 — polish:** baseline profile, R8 audit (dex is 6.4 MB), startup/PSS measurements on the tablet (`adb shell dumpsys meminfo io.github.tjshea90.tubehaus.go`), idle-memory review of the Compose UI.
 
 ## Not verified (no emulator / no Premium account in the container)
 - Everything that runs on the tablet; Google sign-in flow; Premium/enhanced-bitrate format delivery; real memory/CPU numbers.

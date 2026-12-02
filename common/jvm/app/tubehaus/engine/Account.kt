@@ -77,13 +77,13 @@ object Account {
     val signedIn: StateFlow<Boolean> get() { ensureLoaded(); return signedInFlow }
 
     /** set once Premium-only formats were seen in an answer to this account (kept with the tokens, until sign-out) */
-    @Volatile var premium = false
-        private set
+    val premium: Boolean get() { ensureLoaded(); return premiumSeen }
+    @Volatile private var premiumSeen = false
 
     private fun now() = Sys.nowMs() / 1000
 
     /** tests: back to a clean state with this vault */
-    internal fun resetForTest(v: TokenVault?) { vault = v; tokens = null; loaded = false; premium = false; kept = true; signedInFlow.value = false }
+    internal fun resetForTest(v: TokenVault?) { vault = v; tokens = null; loaded = false; premiumSeen = false; kept = true; signedInFlow.value = false }
 
     /** the platform's vault; the tokens are read lazily, at first use */
     fun attach(v: TokenVault) { vault = v }
@@ -94,7 +94,7 @@ object Account {
         val raw = vault?.load()
         val t = raw?.let(::decode)
         tokens = t
-        premium = raw != null && t != null && runCatching { parse(raw).at("prem").bool }.getOrDefault(false)
+        premiumSeen = raw != null && t != null && runCatching { parse(raw).at("prem").bool }.getOrDefault(false)
         if (t != null) signedInFlow.value = true
     }
 
@@ -105,7 +105,7 @@ object Account {
 
     private fun encode(t: Tokens): String = buildJsonObject {
         put("v", 1); put("access", t.access); put("refresh", t.refresh); put("exp", t.expSec)
-        put("cid", t.clientId); put("sec", t.clientSecret); put("scope", t.scope); put("since", t.sinceSec); put("prem", premium)
+        put("cid", t.clientId); put("sec", t.clientSecret); put("scope", t.scope); put("since", t.sinceSec); put("prem", premiumSeen)
     }.toString()
 
     private fun decode(s: String): Tokens? = runCatching {
@@ -128,7 +128,7 @@ object Account {
         ensureLoaded()
         val t = tokens
         tokens = null
-        premium = false
+        premiumSeen = false
         signedInFlow.value = false
         vault?.save(null)
         if (t != null && revoke) scope.launch {
@@ -192,7 +192,7 @@ object Account {
         val access = j.at("access_token").str
         val refresh = j.at("refresh_token").str
         if (access != null && refresh != null) {
-            premium = false
+            premiumSeen = false
             store(Tokens(access, refresh, now() + (j.at("expires_in").long ?: 3600L), d.clientId, d.clientSecret, j.at("scope").str ?: "", now()))
             return Poll.DONE
         }
@@ -243,8 +243,9 @@ object Account {
 
     /** noted by the player code when an answer carried formats only Premium gets */
     internal fun sawPremium() {
-        if (premium) return
-        premium = true
+        ensureLoaded()
+        if (premiumSeen) return
+        premiumSeen = true
         tokens?.let { kept = vault?.save(encode(it)) ?: false }   // kept across restarts: "auto" plays with the account from the first video on
     }
 
