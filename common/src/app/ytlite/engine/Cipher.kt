@@ -76,7 +76,7 @@ object Cipher {
     private const val RETRY_S = 20 * 60L
     /** where the player's id and script come from; the tests point it at a local server */
     internal var origin = "https://www.youtube.com"
-    internal fun resetForTest(s: JsSolver?) { solver = s; player = null; sts = 0; checkedAt = 0; failedAt = 0 }
+    internal fun resetForTest(s: JsSolver?) { solver = s; player = null; sts = 0; checkedAt = 0; failedAt = 0; quickSts = 0; quickAt = 0 }
     private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
 
     val available: Boolean get() = solver != null
@@ -100,6 +100,42 @@ object Cipher {
         }
     }
 
+    /** the id of the player script YouTube serves now; null when it can't be read */
+    private suspend fun currentPlayerId(): String? = runCatching {
+        val api = Net.get("$origin/iframe_api", mapOf("User-Agent" to UA))
+        Regex("""player\\?/([0-9a-f]{8})""").find(api)?.groupValues?.get(1)
+    }.getOrNull()
+
+    /** the TV player: since 2026-11 the main web player can't be solved outside a browser (yt-dlp moved the same way) */
+    private suspend fun playerScript(id: String): String? =
+        runCatching { Net.get("$origin/s/player/$id/tv-player-ias.vflset/tv-player-ias.js", mapOf("User-Agent" to UA)) }.getOrNull()
+            ?: runCatching { Net.get("$origin/s/player/$id/player_ias.vflset/en_US/base.js", mapOf("User-Agent" to UA)) }.getOrNull()
+
+    /** more than 5 digits (YouTube's "tcl" player, late 2026) is cut to the first 5, as yt-dlp does (#18126) */
+    private fun timestampOf(js: String): Int? = Regex("""signatureTimestamp[=:](\d+)""").find(js)?.groupValues?.get(1)?.take(5)?.toIntOrNull()
+
+    // the number alone, for [timestamp]: written by [ready] too, read without the lock a cold read of the script holds for a minute
+    @Volatile private var quickSts = 0
+    @Volatile private var quickAt = 0L
+    private val quickLock = Mutex()
+
+    /**
+     * The player's signature timestamp alone: the number a TV question carries, without the solver reading the script. A cold read takes a
+     * minute on a Go tablet, and the account page need not wait for it to ask what the account gets. null when there is no solver (no TV
+     * path on this device) or the script could not be read. The script is downloaded for it (and again by [ready]); the number is kept six hours.
+     */
+    suspend fun timestamp(): Int? {
+        if (solver == null) return null
+        if (quickSts != 0 && Sys.nowMs() / 1000 - quickAt < RECHECK_S) return quickSts
+        return quickLock.withLock {
+            if (quickSts != 0 && Sys.nowMs() / 1000 - quickAt < RECHECK_S) return@withLock quickSts
+            val id = currentPlayerId()
+            val t = id?.let { playerScript(it) }?.let(::timestampOf) ?: return@withLock quickSts.takeIf { it != 0 }
+            quickSts = t; quickAt = Sys.nowMs() / 1000
+            t
+        }
+    }
+
     /** the player's signature timestamp, with its script loaded in the solver; null when there is none */
     suspend fun ready(): Int? = lock.withLock {
         val s = solver ?: return@withLock null
@@ -108,23 +144,16 @@ object Cipher {
         if (failedAt != 0L && now - failedAt < RETRY_S) return@withLock null
         if (!s.holdsPlayer()) player = null     // the solver gave its memory back: the script is read again
         if (player != null && now - checkedAt < RECHECK_S) return@withLock sts
-        val id = runCatching {
-            val api = Net.get("$origin/iframe_api", mapOf("User-Agent" to UA))
-            Regex("""player\\?/([0-9a-f]{8})""").find(api)?.groupValues?.get(1)
-        }.getOrNull()
+        val id = currentPlayerId()
         if (id == null) return@withLock if (player != null) sts else null
         checkedAt = now
         if (id == player) return@withLock sts
-        // the TV player: since 2026-11 the main web player can't be solved outside a browser (yt-dlp moved the same way)
-        val js = runCatching { Net.get("$origin/s/player/$id/tv-player-ias.vflset/tv-player-ias.js", mapOf("User-Agent" to UA)) }.getOrNull()
-            ?: runCatching { Net.get("$origin/s/player/$id/player_ias.vflset/en_US/base.js", mapOf("User-Agent" to UA)) }.getOrNull()
-            ?: return@withLock if (player != null) sts else null
-        // more than 5 digits (YouTube's "tcl" player, late 2026) is cut to the first 5, as yt-dlp does (#18126)
-        val t = Regex("""signatureTimestamp[=:](\d+)""").find(js)?.groupValues?.get(1)?.take(5)?.toIntOrNull()
-            ?: return@withLock if (player != null) sts else null
+        val js = playerScript(id) ?: return@withLock if (player != null) sts else null
+        val t = timestampOf(js) ?: return@withLock if (player != null) sts else null
         if (!s.load(js)) { failedAt = Sys.nowMs() / 1000; return@withLock null }
         failedAt = 0L
         player = id; sts = t
+        quickSts = t; quickAt = Sys.nowMs() / 1000
         sts
     }
 
