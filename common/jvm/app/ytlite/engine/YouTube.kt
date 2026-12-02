@@ -79,7 +79,9 @@ object YouTube {
     private suspend fun device(id: String): Stream {
         // signed in with Premium (or "always"): the account's own player first, the TV client with its token: no start ad, and
         // the formats Premium gets. Any trouble and the usual clients below take over.
-        if (accountFirst()) {
+        // asked off the caller's thread: the player asks from the main thread, and the first answer reads the vault (the Keystore)
+        val viaAccount = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { accountFirst() }
+        if (viaAccount) {
             // not waiting long for the solver: cold, it is read in the background and this video goes the usual way (see Cipher.readyWithin)
             try { return tv(id, patient = false) } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
         }
