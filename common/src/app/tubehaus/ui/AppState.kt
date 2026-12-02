@@ -116,69 +116,21 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     /** Home shows things outside what you usually watch */
     var discover by mutableStateOf(false)
 
-    /** the library shared with a TubeHaus server, when one is connected in Settings */
-    val sync: app.tubehaus.data.ServerSync by lazy { parent?.sync ?: app.tubehaus.data.ServerSync(store, scope) }
-
-    /** a newer version to offer, found by [checkForUpdates] */
-    var update by mutableStateOf<Remote.Release?>(null)
-
-    /** each time the app opens (at most every 10 minutes) unless [now]; [quiet]: say nothing when there is nothing new */
-    fun checkForUpdates(now: Boolean = false, quiet: Boolean = true) {
-        val set = store.settings.value
-        // iOS: installed by hand (Sideloadly, AltStore), so a newer version opens its release page; the engine's fixes come here too
-        if (!now && (!set.checkUpdates || Sys.nowMs() - set.checkedAt < 10 * 60_000L)) return
-        scope.launch {
-            store.settings.update { it.copy(checkedAt = Sys.nowMs()) }
-            Remote.refreshClients()
-            // tubehaus-go: no release check (a new build is installed by hand); the engine fixes (clients.json) were fetched above
-            if (!quiet) toast(tr("YouTube fixes are up to date"))
-        }
-    }
-
     /** a Wellbeing reminder on screen (a break, today's amount) */
     var reminder by mutableStateOf<String?>(null)
-    /** the one-time invitation to the Discord server is up */
-    var discord by mutableStateOf(false)
 
     /**
-     * Once ever, a minute after the app opens: the Discord server, for someone who has used the app a while
-     * (ten videos watched or ten subscriptions), not on a TV (no browser to open it in) or in kids mode, and
-     * not over another dialog.
+     * The YouTube fixes (the client list, see [Remote]): fetched when the app opens, at most once a day unless [now];
+     * [quiet]: say nothing when there is nothing to say. A failed fetch is tried again at the next opening.
      */
-    fun inviteToDiscordSoon() {
-        val s = store.settings.value
-        if (s.discordAsked || s.kids || platform.tv) return
+    fun checkForUpdates(now: Boolean = false, quiet: Boolean = true) {
+        val set = store.settings.value
+        if (!now && (!set.checkUpdates || Sys.nowMs() - set.checkedAt < Remote.DAY)) return
         scope.launch {
-            kotlinx.coroutines.delay(60_000)
-            val l = store.lib.value
-            val now = store.settings.value
-            if (now.discordAsked || now.kids || (l.hist.size < 10 && l.subs.size < 10)) return@launch
-            if (update != null || whatsNew != null || reminder != null) return@launch
-            discord = true
+            val ok = Remote.refreshClients()
+            if (ok) store.settings.update { it.copy(checkedAt = Sys.nowMs()) }
+            if (!quiet) toast(tr(if (ok) "YouTube fixes are up to date" else "Couldn't check for YouTube fixes"))
         }
-    }
-
-    /** the release notes on screen (WhatsNewDialog); empty while they load */
-    var whatsNew by mutableStateOf<List<Remote.Notes>?>(null)
-
-    /** Settings → What's new: the last few versions */
-    fun showWhatsNew() {
-        whatsNew = emptyList()
-        scope.launch {
-            val all = Remote.releaseNotes()
-            if (all == null) { whatsNew = null; toast(tr("Couldn't reach GitHub")); return@launch }
-            whatsNew = all.filter { !Remote.newer(it.version, VERSION) }.take(6).ifEmpty { null }
-        }
-    }
-
-    /**
-     * Once after an update: what changed since the version opened before (only this one's when
-     * that's unknown, coming from 0.5.14 or older). Not on a new install, and only with the update
-     * check on, which is what lets the app look at GitHub.
-     */
-    fun whatsNewAfterUpdate() {
-        // tubehaus-go: upstream's release notes describe another app's versions: nothing to fetch
-        if (store.settings.value.seenVersion != VERSION) store.settings.update { it.copy(seenVersion = VERSION) }
     }
 
     val feed = Feed(store)
@@ -355,25 +307,6 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         toastJob = scope.launch {
             val r = snackbar.showSnackbar(msg, actionLabel = action, duration = androidx.compose.material3.SnackbarDuration.Long)
             if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) onAction()
-        }
-    }
-
-    /**
-     * Once, ever: after the fifth video watched for a while, or the first cast to a TV, a small note
-     * with a link to star the project on GitHub. Not on TVs (no browser to open it), never again after.
-     */
-    fun starNote(cast: Boolean = false) {
-        val s = store.settings.value
-        if (s.starAsked || platform.tv) return
-        if (!cast) {
-            store.settings.update { it.copy(watchedCount = it.watchedCount + 1) }
-            if (s.watchedCount + 1 < 5) return
-        }
-        store.settings.update { it.copy(starAsked = true) }
-        scope.launch {
-            val r = snackbar.showSnackbar(tr("Enjoying TubeHaus? A star on GitHub helps others find it."), actionLabel = tr("Star"),
-                withDismissAction = true, duration = androidx.compose.material3.SnackbarDuration.Long)
-            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) platform.openExternal("https://github.com/biolend83/tubehaus")
         }
     }
 }

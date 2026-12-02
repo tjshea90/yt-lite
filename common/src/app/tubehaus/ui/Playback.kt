@@ -1,6 +1,5 @@
 package app.tubehaus.ui
 
-import app.tubehaus.engine.SponsorBlock
 import app.tubehaus.engine.Sys
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -119,67 +118,6 @@ class Playback(private val app: AppState) {
         private set
     private var sleepJob: Job? = null
 
-    /** SponsorBlock: the parts of this video people marked (empty while switched off or unknown) */
-    var segments by mutableStateOf<List<SponsorBlock.Segment>>(emptyList())
-        private set
-    /** the part playing now that isn't skipped by itself, or the highlight near the start: the player offers a button */
-    var skippable by mutableStateOf<SponsorBlock.Segment?>(null)
-        private set
-    /** the part just skipped by itself: the player says so for a few seconds, with Undo */
-    var justSkipped by mutableStateOf<SponsorBlock.Segment?>(null)
-        private set
-    private val skipped = HashSet<String>()
-    /** where the last check found the player: was the part played into, or jumped into */
-    private var lastSponsorPos = -1L
-    private var noticeJob: Job? = null
-
-    /** the button: past the part, or to the highlight */
-    fun skipSegment() {
-        val s = skippable ?: return
-        skipped += s.uuid
-        skippable = null
-        player.seekTo(if (s.category == SponsorBlock.HIGHLIGHT) s.startMs else s.endMs)
-    }
-
-    /** back to where the skipped part began; it then plays through */
-    fun undoSkip() {
-        val s = justSkipped ?: return
-        justSkipped = null
-        player.seekTo(s.startMs)
-    }
-
-    private fun sponsorCheck(st: PlayerState) {
-        val set = store.settings.value
-        if (!set.sponsor || segments.isEmpty()) { skippable = null; return }
-        val pos = st.positionMs
-        // where parts overlap, one skipped by itself wins
-        val hits = segments.filter { it.category != SponsorBlock.HIGHLIGHT && pos >= it.startMs && pos < it.endMs - 300 }
-        val seg = hits.firstOrNull { it.category in set.sponsorCats && it.uuid !in skipped } ?: hits.firstOrNull()
-        val before = lastSponsorPos
-        lastSponsorPos = pos
-        if (seg != null && seg.category in set.sponsorCats && seg.uuid !in skipped) {
-            if (!st.playing) return
-            // skipped by itself only when playing ran into it: a jump into the part (the seek bar, a time in the
-            // description) means it is wanted, and the button offers the skip instead (#118)
-            if (before !in (seg.startMs - 3000)..pos) {
-                skipped += seg.uuid
-                skippable = seg
-                return
-            }
-            skipped += seg.uuid
-            skippable = null
-            player.seekTo(seg.endMs)
-            justSkipped = seg
-            noticeJob?.cancel()
-            noticeJob = app.scope.launch { delay(5000); justSkipped = null }
-            return
-        }
-        // the highlight: offered in the first 20 seconds, while it is still ahead
-        val hl = segments.firstOrNull { it.category == SponsorBlock.HIGHLIGHT && it.uuid !in skipped && pos < it.startMs - 2000 && pos < 20_000 }
-        // a part jumped into (or played again after Undo) keeps its button
-        skippable = seg?.takeIf { it.category !in set.sponsorCats || it.uuid in skipped } ?: hl
-    }
-
     fun loopVideo(on: Boolean) { loop = on; player.setLoop(on) }
 
     /** pause after [minutes]; [END] at the end of this video; 0 turns the timer off */
@@ -233,7 +171,6 @@ class Playback(private val app: AppState) {
                     prefetched = true
                     next?.let { n -> if (!app.platform.metered() || queue.isNotEmpty() || music) Streams.prefetch(app.scope, n.id) }
                 }
-                sponsorCheck(s)
                 if (abB > 0 && s.playing && s.positionMs >= abB) player.seekTo(abA.coerceAtLeast(0))
                 val now = Sys.nowMs()
                 countTime(v, s.playing, now)
@@ -283,13 +220,8 @@ class Playback(private val app: AppState) {
         learned = false
         endHandled = false
         loop = false
-        segments = emptyList(); skippable = null; justSkipped = null; skipped.clear(); lastSponsorPos = -1L
         job?.cancel()
         job = app.scope.launch {
-            if (store.settings.value.sponsor) launch {
-                val s = SponsorBlock.segments(v.id, store.settings.value.sponsorCats)
-                if (video?.id == v.id) segments = s
-            }
             launch {
                 try {
                     val d = Infos.get(app.scope, v.id)
@@ -490,7 +422,6 @@ class Playback(private val app: AppState) {
         val s = player.state.value
         if (s.videoId == v.id && s.positionMs > 0) store.savePosition(v, s.positionMs / 1000, s.durationMs / 1000)
         if (watchedMs > 0) learnNow()
-        if (watchedMs >= 60_000) app.starNote()
     }
 
     /** close the video entirely */
@@ -501,7 +432,6 @@ class Playback(private val app: AppState) {
         player.stop()
         video = null; stream = null; details = null; error = null; errorAge = false; queue = emptyList(); ownQueue = false
         round = emptyList(); loopList = false
-        segments = emptyList(); skippable = null; justSkipped = null
         music = false; songs = emptyList(); songAt = 0; radio = false; abA = -1L; abB = -1L
     }
 
