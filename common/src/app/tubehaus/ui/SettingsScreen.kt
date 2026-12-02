@@ -741,7 +741,7 @@ private fun SettingsRows(
             }
         }
         r.row("about", tr("Check for updates") + " update") {
-            Toggle(tr("Check for YouTube fixes"), tr("Each time the app opens, a small file from GitHub with fixes for when YouTube changes something. Nothing about you is sent."), s.checkUpdates) { b -> set { it.copy(checkUpdates = b) } }
+            Toggle(tr("Check for YouTube fixes"), tr("Once a day at most, when the app opens: a small file from this app's GitHub page with fixes for when YouTube changes something. Nothing about you is sent."), s.checkUpdates) { b -> set { it.copy(checkUpdates = b) } }
         }
         r.row("about", tr("Check now") + " update") { SItem(tr("Check now"), tr("Fetch the latest YouTube fixes")) { app.checkForUpdates(now = true, quiet = false) } }
         r.row("about", "TubeHaus version source code github") {
