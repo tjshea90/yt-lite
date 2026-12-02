@@ -385,10 +385,6 @@ fun PerksScreen(app: AppState) {
             item { Perk(Sym.Speed.outline, tr("Up to 4x speed"), tr("In the player's settings: Speed. Hold the video for 2x")) }
             if (touch) item { Perk(Sym.Tune.outline, tr("Hold and slide"), tr("While holding the video at 2x, slide left or right for another speed")) }
             item { Perk(Sym.Timer.outline, tr("Sleep timer"), tr("Pause after a while, at the end of the chapter or of the video; the sound fades out")) }
-            item {
-                Perk(Sym.Wellbeing.outline, tr("Remind me when it's bedtime"), if (s.bedStart < 0) tr("Off") else bedText(s.bedStart, s.bedEnd),
-                    go = { app.go(Screen.SettingsPage("wellbeing")) })
-            }
             if (touch) item { Perk(Sym.Lock.outline, tr("Lock screen"), tr("In full screen, the player's settings: Lock screen. Touches are ignored until you unlock")) }
             item { Perk(Sym.QueueMusic.outline, tr("Queue"), tr("A video's ⋮: Play next or Add to queue. Up next can shuffle, clear or be saved")) }
             item { Perk(Sym.HighQuality.outline, tr("Best picture"), tr("Up to 4K, as sharp as the video and your screen allow"), go = { app.go(Screen.SettingsPage("player")) }) }
@@ -508,30 +504,3 @@ internal fun fadeLevel(leftMs: Long): Float {
 /** where the chapter playing at [posMs] ends: the next chapter's start; null in the last chapter (the video's end does it) */
 internal fun chapterEndAfter(starts: List<Long>, posMs: Long): Long? =
     starts.sorted().firstOrNull { it > posMs + 500 }
-
-// ------------------------------------------------------------------ bedtime
-
-/** whether [hour] falls in the bedtime window [start]..[end] (over midnight when start > end); off when start < 0 */
-internal fun bedtimeNow(start: Int, end: Int, hour: Int): Boolean = when {
-    start < 0 || start == end -> false
-    start < end -> hour in start until end
-    else -> hour >= start || hour < end
-}
-
-private fun hh(h: Int) = h.toString().padStart(2, '0') + ":00"
-
-/** "22:00 – 06:00" */
-internal fun bedText(start: Int, end: Int): String = hh(start) + " – " + hh(end)
-
-private val BED_STARTS = listOf(-1, 20, 21, 22, 23, 0, 1)
-private val BED_ENDS = listOf(4, 5, 6, 7, 8)
-
-/** Settings → Wellbeing: when the reminder starts, and (once on) when it stops */
-@Composable
-internal fun BedtimeRows(start: Int, end: Int, set: (Int, Int) -> Unit) {
-    Column {
-        Choice(tr("Remind me when it's bedtime"), if (start < 0) tr("Off") else tr("From {t}").replace("{t}", hh(start)),
-            BED_STARTS.map { "$it" to if (it < 0) tr("Off") else tr("From {t}").replace("{t}", hh(it)) }) { c -> set(c.toInt(), end) }
-        if (start >= 0) Choice(tr("Until"), hh(end), BED_ENDS.map { "$it" to hh(it) }) { c -> set(start, c.toInt()) }
-    }
-}

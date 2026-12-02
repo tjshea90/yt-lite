@@ -136,7 +136,6 @@ class NearbyHub(private val app: AppState) {
         when (m["c"]) {
             "open" -> {
                 val id = m["v"] ?: return
-                if (!app.kidsAllow(m["ch"] ?: "")) return
                 app.playback.open(Video(id, m["vt"] ?: "", m["va"] ?: "", m["ch"] ?: ""), startSec = (m["vp"]?.toLongOrNull() ?: 0L) / 1000)
                 app.go(Screen.Watch(id))
             }

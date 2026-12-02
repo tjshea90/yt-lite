@@ -173,7 +173,6 @@ class Playback(private val app: AppState) {
                 }
                 if (abB > 0 && s.playing && s.positionMs >= abB) player.seekTo(abA.coerceAtLeast(0))
                 val now = Sys.nowMs()
-                countTime(v, s.playing, now)
                 if (s.playing && now - lastSave > 5000) {
                     lastSave = now
                     store.savePosition(v.copy(lengthSec = v.lengthSec.takeIf { it > 0 } ?: (s.durationMs / 1000).toInt()), s.positionMs / 1000, s.durationMs / 1000)
@@ -197,7 +196,6 @@ class Playback(private val app: AppState) {
         if (!asSong) { music = false; songs = emptyList(); songAt = 0; radio = false }
         withVideo = false
         abA = -1L; abB = -1L
-        countedStart = false
         video = v
         // a queue made by hand (#59) keeps going when another video is opened on the way, and as it plays;
         // a playlist's list replaces it
@@ -243,13 +241,6 @@ class Playback(private val app: AppState) {
                 // a saved copy plays from the device, also without internet
                 val s = app.offline.stream(v.id) ?: Streams.get(app.scope, v.id)
                 if (video?.id != v.id) return@launch
-                // kids mode: only the picked channels, and nothing once today's time is used up
-                val up = app.kidsTimeUp()
-                if (up || !app.kidsAllow(s.channelId.ifEmpty { v.channelId })) {
-                    error = tr(if (up) KIDS_TIME_UP else "This video isn't from a channel picked for kids mode.")
-                    loading = false
-                    return@launch
-                }
                 stream = s
                 // the player response knows the exact title, channel and length
                 video = v.copy(
@@ -605,52 +596,6 @@ class Playback(private val app: AppState) {
         if (!music || !withVideo) return
         withVideo = false
         replay(player.state.value.positionMs, autoplay = player.state.value.playing)
-    }
-
-    // ------------------------------------------------------------------ watch time
-    private var countedStart = false
-    private var lastTick = 0L
-    private var pending = 0L
-    /** when the bedtime reminder last came up (once a night) */
-    private var bedSaid = 0L
-    /** time played without a pause longer than 5 minutes, for the break reminder */
-    private var streakMs = 0L
-    private var lastPlaying = 0L
-
-    private fun countTime(v: Video, playing: Boolean, now: Long) {
-        if (!playing) { lastTick = 0L; return }
-        if (!countedStart) { countedStart = true; store.addWatch(v, 0, music, started = true) }
-        if (lastPlaying > 0 && now - lastPlaying > 5 * 60_000L) streakMs = 0
-        lastPlaying = now
-        val step = if (lastTick == 0L) 0L else (now - lastTick).coerceIn(0, 3000)
-        lastTick = now
-        pending += step
-        streakMs += step
-        if (pending >= 30_000) { store.addWatch(v, pending / 1000, music); pending %= 1000; checkReminders() }
-    }
-
-    /** the reminders of Settings → Wellbeing: a break after so long in a row, a daily amount */
-    private fun checkReminders() {
-        val set = store.settings.value
-        if (app.kidsTimeUp()) { player.pause(); app.reminder = tr(KIDS_TIME_UP); return }
-        if (set.breakMinutes > 0 && streakMs >= set.breakMinutes * 60_000L) {
-            streakMs = 0
-            if (!music) player.pause()
-            app.reminder = tr("You've been watching for {n} minutes. Time for a short break?").replace("{n}", "${set.breakMinutes}")
-        }
-        if (bedtimeNow(set.bedStart, set.bedEnd, Sys.hour()) && Sys.nowMs() - bedSaid > 6 * 3600_000L) {
-            bedSaid = Sys.nowMs()
-            app.reminder = tr("It's your bedtime. Time to wind down?")
-        }
-        if (set.dailyMinutes > 0) {
-            val today = Sys.today()
-            val st = store.stats.value
-            val d = st.days[today]
-            if (st.remindedOn != today && d != null && (d.video + d.music) >= set.dailyMinutes * 60L) {
-                store.stats.update { it.copy(remindedOn = today) }
-                app.reminder = tr("You've reached today's {n} minutes.").replace("{n}", "${set.dailyMinutes}")
-            }
-        }
     }
 }
 

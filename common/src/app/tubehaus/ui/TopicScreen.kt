@@ -89,7 +89,7 @@ fun TopTabs(app: AppState) {
     val discover = !app.store.settings.value.homeOff
     // on Home itself one row for everything, as YouTube's: All and Discover (the feed),
     // then the other pages, then where the feed comes from (region, taste profile)
-    val onHome = root == Screen.Home && discover && !app.store.settings.value.kids
+    val onHome = root == Screen.Home && discover
     val screens = buildList<Pair<Screen, String>> {
         if (!onHome) add(Screen.Home to tr("Home"))
         if (!LocalCompact.current) add(Screen.Subs to tr("Subscriptions"))

@@ -419,7 +419,6 @@ private fun VideoSheet(v: Video, app: AppState, entries: List<MenuEntry>, close:
 @Composable
 fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     if (app.dismissed(v)) return
-    if (!app.kidsAllow(v.channelId)) return
     val calm = app.store.settings.value.calm
     val menu = remember { mutableStateOf(false) }
     // as the web app 1.0 draws them: a rounded picture (on a phone inside the page's 12dp margin,
@@ -451,7 +450,6 @@ fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
 @Composable
 fun VideoRow(v: Video, app: AppState, queue: List<Video> = emptyList(), extra: List<Pair<String, () -> Unit>> = emptyList(), thumbWidth: Dp = 168.dp, big: Boolean = false, onClick: (() -> Unit)? = null) {
     if (app.dismissed(v)) return
-    if (!app.kidsAllow(v.channelId)) return
     val calm = app.store.settings.value.calm
     val menu = remember { mutableStateOf(false) }
     // a narrow column (a small window, a split screen): the picture gives way so the title stays readable
@@ -1127,7 +1125,6 @@ fun BigCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     if (app.dismissed(v)) return
     // the opaque box around every video made the lists heavy: a plain card on a phone
     if (LocalCompact.current) { VideoCard(v, app, queue); return }
-    if (!app.kidsAllow(v.channelId)) return
     val menu = remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(24.dp)
     val c = MaterialTheme.colorScheme
@@ -1160,7 +1157,6 @@ fun BigCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
 @Composable
 fun HeroCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     if (app.dismissed(v)) return
-    if (!app.kidsAllow(v.channelId)) return
     val menu = remember { mutableStateOf(false) }
     val phone = LocalCompact.current
     val calm = app.store.settings.value.calm
@@ -1198,7 +1194,7 @@ fun resumeVideo(app: AppState): Video? {
     val p = lib.pos[m.id] ?: return null
     val t = p.getOrNull(0) ?: 0L; val len = p.getOrNull(1) ?: 0L
     if (m.live || len <= 0 || t <= 20 || t >= len - 30 || m.id == set.resumeHidden) return null
-    return m.video().takeIf { app.kidsAllow(it.channelId) }
+    return m.video()
 }
 
 /**

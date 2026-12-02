@@ -102,8 +102,6 @@ object HomeCtl {
 
 @Composable
 fun HomeScreen(app: AppState) {
-    // kids mode: the new videos of the picked channels
-    if (app.store.settings.value.kids) { SubsScreen(app); return }
     if (app.store.settings.value.homeOff) {
         FeedOff(tr("The home feed is off"), tr("Search for what you came for, or open your subscriptions.")) {
             Button(onClick = { app.go(Screen.Search()) }) { Text(tr("Search")) }

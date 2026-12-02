@@ -91,7 +91,6 @@ internal fun TvCard(
     v: Video, app: AppState, modifier: Modifier = Modifier, queue: List<Video> = emptyList(),
     onFocus: () -> Unit = {}, onClick: (() -> Unit)? = null,
 ) {
-    if (!app.kidsAllow(v.channelId)) return
     if (app.dismissed(v)) return
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()

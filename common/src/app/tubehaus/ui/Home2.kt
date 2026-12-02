@@ -157,7 +157,7 @@ private fun shelfTitle(src: String, tag: String?): String = when (src) {
 @Composable
 private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: suspend () -> Unit, header: @Composable () -> Unit, refresh: (suspend () -> Unit)? = null) {
     if (LocalCompact.current && app.platform.touch) { YtFeed(app, items, loading, onEnd, header, refresh); return }
-    val videos = items.filterIsInstance<Video>().filter { app.kidsAllow(it.channelId) }.distinctBy { it.id }
+    val videos = items.filterIsInstance<Video>().distinctBy { it.id }
     val off = app.store.settings.state.collectAsState().value.homeHidden.toSet()
     val heroes = videos.take(5)
     // rows from the first batch only, so they keep their places while more arrives below
@@ -228,7 +228,7 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
  */
 @Composable
 private fun YtFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: suspend () -> Unit, header: @Composable () -> Unit, refresh: (suspend () -> Unit)?) {
-    val videos = items.filterIsInstance<Video>().filter { app.kidsAllow(it.channelId) && !it.short }.distinctBy { it.id }
+    val videos = items.filterIsInstance<Video>().filter { !it.short }.distinctBy { it.id }
     val shorts = "shorts" !in app.store.settings.state.collectAsState().value.homeHidden
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -253,11 +253,9 @@ private fun YtFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: su
     }
 }
 
-/** good morning (afternoon, evening), and how long you watched today */
+/** good morning (afternoon, evening) */
 @Composable
 private fun Greeting(app: AppState, edge: androidx.compose.ui.unit.Dp) {
-    val stats by app.store.stats.state.collectAsState()
-    val today = stats.days[Sys.today()]?.let { (it.video + it.music) / 60 } ?: 0L
     val hello = when (Sys.hour()) {
         in 5..10 -> tr("Good morning")
         in 11..16 -> tr("Good afternoon")
@@ -267,7 +265,7 @@ private fun Greeting(app: AppState, edge: androidx.compose.ui.unit.Dp) {
     Column(Modifier.padding(start = edge, end = edge, top = 6.dp, bottom = 14.dp)) {
         Text(hello, fontSize = if (LocalCompact.current) 26.sp else 32.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp)
         Text(
-            if (today > 0) tr("You've watched {t} today").replace("{t}", minutesText(today)) else tr("Here's what's new for you"),
+            tr("Here's what's new for you"),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp),
         )
     }
@@ -302,7 +300,7 @@ private fun Words(app: AppState, edge: androidx.compose.ui.unit.Dp) {
 @Composable
 private fun ShortsShelf(app: AppState, edge: androidx.compose.ui.unit.Dp) {
     val s = app.store.settings.value
-    if (s.hideShorts || s.calm || s.kids) return
+    if (s.hideShorts || s.calm) return
     val list = remember { mutableStateListOf<Video>() }
     LaunchedEffect(Unit) { if (list.isEmpty()) runCatching { app.rec.shorts(12) }.getOrNull()?.let { list.addAll(it) } }
     if (list.isEmpty()) return

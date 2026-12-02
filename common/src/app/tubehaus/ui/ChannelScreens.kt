@@ -86,7 +86,6 @@ private val ROW_TABS = setOf("playlists", "courses", "releases", "podcasts", "se
  */
 @Composable
 fun ChannelScreen(app: AppState, id: String, name: String) {
-    if (!app.kidsAllow(id)) { KidsBlocked(app); return }
     var head by remember { mutableStateOf<ChannelPage?>(null) }
     // the open tab's params; null is the channel's first tab (Home)
     var tab by remember { mutableStateOf<String?>(null) }
