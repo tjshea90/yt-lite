@@ -81,6 +81,13 @@ ALLOW = (
     "[MISSING CLASS] java/lang/ClassValue",   # kotlinx.coroutines JVM-only cache
     "[MISSING CLASS] java/lang/instrument/",  # kotlinx.coroutines debug agent (JVM only)
     "android/net/ssl/SSLSockets.",            # OkHttp Android17SocketAdapter, SDK-gated
+    # YT Lite's own calls to newer APIs, each behind an SDK_INT check or a @RequiresApi helper (lint's NewApi, which sees the guards, passes with 0 errors):
+    "android/app/PictureInPictureParams$Builder.setAutoEnterEnabled",       # MainActivity.pipParams, SDK_INT >= 31
+    "android/app/PictureInPictureParams$Builder.setSeamlessResizeEnabled",  # same
+    "android/os/Environment.isExternalStorageManager",                      # MainActivity folder picker, SDK_INT >= 30
+    "android/os/VibrationEffect.startComposition",                          # Haptics.composed (@RequiresApi 30)
+    "android/os/Vibrator.areAllPrimitivesSupported",                        # same
+    "android/os/Vibrator.vibrate(Landroid/os/VibrationEffect;Landroid/os/VibrationAttributes;)",   # Haptics.play, SDK_INT >= 33
     "android/security/NetworkSecurityPolicy.getDomainEncryptionMode",   # OkHttp AndroidDns, SDK-gated
 )
 
@@ -119,7 +126,7 @@ with tempfile.TemporaryDirectory() as td:
 
 def area(c):  # which library does the caller belong to
     for pre in ("org.schabi", "org.jsoup", "org.mozilla", "com.google.protobuf", "com.grack", "okhttp3", "okio", "coil3",
-                "kotlin", "androidx.media3", "androidx.compose", "androidx", "com.tjshea", "com.google"):
+                "kotlin", "androidx.media3", "androidx.compose", "androidx", "app.ytlite", "com.google"):
         if c.startswith(pre): return pre
     return "other"
 
@@ -127,7 +134,7 @@ mine = 0
 for k in sorted(problems):
     callers = sorted(problems[k]); areas = collections.Counter(area(c) for c in callers)
     if k.startswith(ALLOW): continue
-    risky = [a for a in areas if a in ("org.schabi", "org.jsoup", "org.mozilla", "com.grack", "okhttp3", "okio", "coil3", "kotlin", "com.tjshea", "com.google.protobuf")]
+    risky = [a for a in areas if a in ("org.schabi", "org.jsoup", "org.mozilla", "com.grack", "okhttp3", "okio", "coil3", "kotlin", "app.ytlite", "com.google.protobuf")]
     flag = "RISK " if risky else "guard?"
     mine += bool(risky)
     print(f"{flag} {k}\n        callers: {dict(areas)}  e.g. {callers[0]}")

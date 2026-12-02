@@ -100,3 +100,6 @@ adb shell dumpsys gfxinfo io.github.tjshea90.ytlite                    # jank wh
   primitives: guarded by `SDK_INT >= 30`, but not where lint could see it; now in a `@RequiresApi(30)` helper), `MissingClass` ×1 (the manifest's override of `androidx.startup.InitializationProvider` that removes EmojiCompat's
   start-up task: the class is in the dex, lint just cannot see that library on its compile classpath; `tools:ignore`), `StateFlowValueCalledInComposition` ×1 (above). The warnings that remain are style (`ObsoleteSdkInt`, `UseKtx`,
   `AutoboxingStateCreation` hints…) and have no size or speed effect worth a risky edit.
+* **`tools/apicheck.py`** (calls in the dex to APIs Android 10 lacks): its "0 unreviewed" in the earlier notes did not cover the app's own code, only third-party prefixes (the script came from another app and still named that app's
+  package). Fixed: `app.ytlite` is checked now. The app's own calls to newer APIs are six, all behind an `SDK_INT` check or a `@RequiresApi` helper (picture-in-picture auto-enter ≥ 31, `isExternalStorageManager` ≥ 30,
+  vibration primitives ≥ 30, vibration attributes ≥ 33) and are listed in the script's allowlist with that reason; lint's `NewApi`, which does see guards, reports 0 errors. A new unguarded call from our code now fails the script.
