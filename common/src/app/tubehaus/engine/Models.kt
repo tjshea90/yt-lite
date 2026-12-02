@@ -63,7 +63,7 @@ data class Format(
     val audioTrackName: String? = null,
     val audioDefault: Boolean = true,
     val drc: Boolean = false,
-    /** the format's xtags as text ("acont=original:lang=en-US"): kept for the formats served from this device (SABR), whose URLs don't carry them */
+    /** the format's xtags as text ("acont=original:lang=en-US") */
     val xtags: String? = null,
 ) {
     val isVideo get() = mime.startsWith("video")

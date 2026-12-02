@@ -63,8 +63,7 @@ class AndroidPlatform(private val app: Application) : Platform {
 
     // the TV client's locked links (the account's token plays through it; kids' videos...): opened by yt-dlp's solver, in a hidden WebView where
     // the system's is modern enough, in QuickJS (inside the app) where it is not or fails.
-    // tubehaus-go: no SABR here (upstream's 10 MB JavaScript front door): Sabr.host stays null, so Sabr.available is false and every
-    // SABR branch of YouTube.kt is skipped; the player clients and the TV client (with the account's token) do the work.
+    // no SABR (upstream's 10 MB JavaScript front door): the player clients and the TV client (with the account's token) do the work.
     init {
         Cipher.solver = SolverChain {
             // the solver's script needs Chrome/WebView 93 (?. ?? ||= Object.hasOwn): a tablet with no Play Store keeps the WebView it shipped with

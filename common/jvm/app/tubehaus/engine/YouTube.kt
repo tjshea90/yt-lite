@@ -1,6 +1,5 @@
 package app.tubehaus.engine
 
-import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlin.concurrent.Volatile
 
@@ -63,8 +62,7 @@ object YouTube {
     private fun accountFirst() = accountOn() && Cipher.available && (accountMode == "always" || Account.premium)
 
     /** the ways this device can play a video, for the player's menu */
-    val methods: List<String> get() = listOfNotNull("VISIONOS", "IOS_PRODUCER", "ANDROID_VR", "KIDS",
-        if (Sabr.available) "SABR" else null, if (Cipher.available) "TV" else null)
+    val methods: List<String> get() = listOfNotNull("VISIONOS", "IOS_PRODUCER", "ANDROID_VR", "KIDS", if (Cipher.available) "TV" else null)
 
     suspend fun stream(id: String): Stream {
         when (force) {
@@ -72,25 +70,9 @@ object YouTube {
             "IOS_PRODUCER" -> return player(id, Clients.IOS_PRODUCER)
             "ANDROID_VR" -> return player(id, Clients.ANDROID_VR)
             "KIDS" -> return player(id, Clients.KIDS)
-            "SABR" -> if (Sabr.available) return sabr(id)
             "TV" -> if (Cipher.available) return tv(id)
         }
-        // a test build that plays everything the SABR way (TUBEHAUS_SABR_ONLY / -PsabrOnly): no other client
-        if (Sabr.only && Sabr.available) return sabr(id)
         return liveOr(id, device(id))
-    }
-
-    @Volatile private var warming = false
-    /** a video always there, asked once to see the page answer well */
-    private const val WARM_ID = "jNQXAC9IVRw"
-    private val warmScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
-
-    /** opens the front door in the background (at start, a few seconds in, so the first video is fast too) */
-    fun prewarm(delayMs: Long = 0) {
-        if (!Sabr.first || Sabr.warm || warming) return
-        val h = Sabr.host ?: return
-        warming = true
-        warmScope.launch { try { if (delayMs > 0) kotlinx.coroutines.delay(delayMs); if (Sabr.available) { h.warm(); runCatching { Sabr.prepare(WARM_ID) } } } finally { warming = false } }
     }
 
     /** From this device. Tries each player client until one gives playable URLs. */
@@ -100,17 +82,10 @@ object YouTube {
         if (accountFirst()) {
             try { return tv(id) } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
         }
-        // the front door first: the web player's own way (SABR, a real browser's token) once its page is up; it
-        // starts in the background after the first video, so that one never waits for it
-        if (Sabr.first && Sabr.warm) {
-            // not a live stream: the usual clients' live playlists go back hours, live SABR keeps only the last minute
-            try { sabr(id).let { if (!it.live) return it } } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e; if (e.kind == YtError.Kind.OTHER || e.kind == YtError.Kind.LOGIN) Sabr.cool() }  // a video that isn't there (ended live, removed, private) says nothing about the page
-            catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; Sabr.cool() }
-        } else prewarm()
         var first: YtError? = null
         for (attempt in 0..1) {
             var walled = true
-            // Android VR's streams stop about a minute in: it waits until Kids, SABR and the TV client have had their turn
+            // Android VR's streams stop about a minute in: it waits until Kids and the TV client have had their turn
             val (cutShort, whole) = Clients.PLAYERS.partition { it.name == "ANDROID_VR" }
             for (c in whole) {
                 try {
@@ -122,16 +97,9 @@ object YouTube {
                 }
             }
             // the token-free clients said "not available" (made for kids, some labels) or are walled:
-            // YouTube Kids serves the ones made for kids as they are, SABR or the TV client (links unlocked) the rest
-            // the SABR host (a hidden browser on a computer) starts while YouTube Kids is asked, so it is
-            // ready if Kids refuses too; a video the usual clients play never starts it
-            if (attempt == 0 && first?.kind != YtError.Kind.AGE) Sabr.host?.let { h -> if (Sabr.available) warmScope.launch { runCatching { h.warm() } } }
+            // YouTube Kids serves the ones made for kids as they are, the TV client (links unlocked) the rest
             if (attempt == 0 && first?.kind != YtError.Kind.AGE) {
                 try { return player(id, Clients.KIDS) } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e }
-            }
-            // then SABR, YouTube's web player way with its own web token, before the TV client (whose links wait behind an ad)
-            if (attempt == 0 && first?.kind != YtError.Kind.AGE && Sabr.available) {
-                try { return sabr(id) } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
             }
             if (attempt == 0 && (first?.kind != YtError.Kind.AGE || accountOn()) && Cipher.available) {
                 try { return tv(id) } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
@@ -182,23 +150,11 @@ object YouTube {
         return s
     }
 
-    /** a live stream that came without a playlist: the web player's way, its own live playlist on this device */
+    /** a live playlist is served on this device with hours more of the stream in front, to go back as on YouTube */
     private suspend fun liveOr(id: String, s: Stream): Stream {
-        // a live playlist: served on this device with hours more of the stream in front, to go back as on YouTube
         if (s.live && s.hls != null) return LiveDvr.master(s.hls)?.let { s.copy(hls = it) } ?: s
-        if (!s.live || s.hls != null || !Sabr.available || Sabr.host?.live != true) return s
-        return try { sabr(id) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; s }
+        return s
     }
-
-    /** the web player's answer, its formats served by [Sabr] on this device (a live stream: as a live playlist) */
-    internal suspend fun sabr(id: String): Stream {
-        val d = Sabr.prepare(id) ?: throw YtError("No SABR", YtError.Kind.UNAVAILABLE)
-        val s0 = parse(id, d, Clients.WEB_SABR) { i -> Sabr.url(id, i) }
-        val s = if (!s0.live) s0 else s0.copy(hls = SabrLive.master(id) ?: throw YtError("No live SABR here", YtError.Kind.UNAVAILABLE))
-        if (s.video.isEmpty() || s.audio.isEmpty()) throw YtError("No playable streams", YtError.Kind.UNAVAILABLE)
-        return s.copy(captions = s.captions.map { it.copy(url = Sabr.captionUrl(id, it.url)) })
-    }
-
     /** one client's answer for a video, as it is: for the engine check and repair tools (the app goes through [stream]) */
     suspend fun playerWith(id: String, c: Client): Stream = player(id, c)
 
