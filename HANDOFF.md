@@ -1,7 +1,8 @@
 # HANDOFF — tubehaus-go (source of truth for cold resume; keep it accurate)
 
 ## Status
-- Phase: **P2 — M1 slim build + runtime tuning (IN PROGRESS, edits not yet built)**. Baseline measured (below). Sign-in (M2) not started.
+- Phase: **M1 slim build DONE and built (milestone `m1-slim`); M2 sign-in in progress.** Release APK 6.83 MB (baseline 12.21 MB), unit tests green,
+  `apicheck.py` 0 unreviewed. NOT run on a device (no emulator): the user's tablet is the first real test.
 - Repo: https://github.com/tjshea90/tubehaus-go (private), branch `main`. Local checkout `/home/user/tubehaus-go`.
   New session: `add_repo` tjshea90/tubehaus-go (push) → `git clone --depth 1 https://github.com/tjshea90/tubehaus-go /home/user/tubehaus-go`
   → `bash tools/resume.sh`.
@@ -39,7 +40,10 @@
 | small assets (yt.solver.lib 46 KB, sabr-page 35 KB, PublicSuffixDatabase 42 KB, …) | ~0.2 MB | |
 APK size is NOT the main risk on this device (budget < 40 MB). The real risks: heap/buffers (README says buffer "sized for 8K"; load control
 allows 60 s–300 s and up to 400 MB!), SABR's JS engine memory, background work, startup, and decoder choice (MT8168 = H.264 hw; VP9/AV1 unconfirmed).
-Expected after M1: ≈ 12.2 − 2.6 (3 ABIs) − 3.0 (font) − 1.2 (sabr-lite) − (dex shrink from removing 13 string tables) ≈ 4–5 MB.
+**After M1 (measured):** APK **6,832,160 B** (−44 %), 392 entries; classes.dex 6.43 MB (stored uncompressed: minSdk ≥ 28), resources.arsc 63 KB (was 603 KB),
+yt.solver.lib 46 KB, PublicSuffixDatabase 42 KB, only `lib/armeabi-v7a/libandroidx.graphics.path.so` (7 KB) as native code; no font, no sabr, no quickjs.
+Signed with the committed key (SHA-256 `b8a75a97…4744d`); package `io.github.tjshea90.tubehaus.go`, versionName `2.5.0-go1`, minSdk 29, targetSdk 36.
+Debug APK (unminified) is 42.7 MB — that is NOT what ships. The dex (6.4 MB) is now the bulk: Compose + Media3 + app code; further cuts need R8 audits (M3).
 
 ## Decisions (M1)
 - Single module `:android` (drop `:desktop`, iOS, packaging, fastlane, docs, `common/fonts`). Keep `common/src` + `common/jvm` + `common/ejs`.
@@ -80,14 +84,15 @@ Expected after M1: ≈ 12.2 − 2.6 (3 ABIs) − 3.0 (font) − 1.2 (sabr-lite) 
 - Baseline build + measurements (table above).
 
 ## NEXT STEPS
-**M1 (current) — in this order, checkpoint after each:**
-1. [ ] Gradle: `settings.gradle.kts` (:android only), root `build.gradle.kts` (drop multiplatform/compose-multiplatform plugins), `gradle.properties`
+**M1 — ALL DONE (commit `milestone(m1-slim)`); the list below is kept as the record of what changed. What was verified: compile, unit tests, apicheck, aapt2/apksigner
+inspection. What was NOT: anything on a device (startup, WebView solver, playback, memory).**
+1. [x] Gradle: `settings.gradle.kts` (:android only), root `build.gradle.kts` (drop multiplatform/compose-multiplatform plugins), `gradle.properties`
        (version `2.5.0-go1`, code 1), `android/build.gradle.kts` (id/label/minSdk/abi/locale/signing, drop V8/cmake + sabrOnly + font/sabr asset dirs); delete `desktop/ packaging/ fastlane/ docs/ common/fonts`.
-2. [ ] `Strings.kt` → English only (`tr` identity). Remove the UI-language chooser rows (`SettingsScreen.kt` ~l.443, `HomeScreen.kt` ~l.298).
-3. [ ] Manifest + code: remove UploadAlerts (+ settings toggles), updater (`installUpdate`, FileProvider, `update_paths.xml`, REQUEST_INSTALL_PACKAGES, update dialog/check; keep `Remote.refreshClients`),
+2. [x] `Strings.kt` → English only (`tr` identity). Remove the UI-language chooser rows (`SettingsScreen.kt` ~l.443, `HomeScreen.kt` ~l.298).
+3. [x] Manifest + code: remove UploadAlerts (+ settings toggles), updater (`installUpdate`, FileProvider, `update_paths.xml`, REQUEST_INSTALL_PACKAGES, update dialog/check; keep `Remote.refreshClients`),
        V8Runtime + `src/main/cpp`, SABR host (`Sabr.host` disabled cleanly so `YouTube.stream` skips it), Pretendard `font` → null.
-4. [ ] `AndroidPlayer.kt`: load control + `decodes()` for all devices + ticker only while playing; Coil caches; `onTrimMemory`.
-5. [ ] `./gradlew :android:assembleDebug :android:testDebugUnitTest :android:assembleRelease` then `python3 tools/apicheck.py`; record APK size in the Baseline table; `bash tools/checkpoint.sh --tag m1-slim "milestone(m1-slim): ..."`
+4. [x] `AndroidPlayer.kt`: load control + `decodes()` for all devices + ticker only while playing; Coil caches; `onTrimMemory`.
+5. [x] `./gradlew :android:assembleDebug :android:testDebugUnitTest :android:assembleRelease` then `python3 tools/apicheck.py`; record APK size in the Baseline table; `bash tools/checkpoint.sh --tag m1-slim "milestone(m1-slim): ..."`
        (commit message must START with `milestone(m1-slim):` for CI to publish the release); send the APK to the user with SendUserFile.
 **M2 — sign-in (after M1 ships):** live-check the id/secret scrape + device-code request from the container → `Account` engine + encrypted token vault →
    Bearer on TV client (+refresh on 401) → Account screen in Settings (code + QR-less instructions, status, Premium badge, sign out) → use the signed-in
