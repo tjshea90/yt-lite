@@ -12,8 +12,8 @@ if git remote get-url origin >/dev/null 2>&1; then
   ahead=$(git rev-list --count '@{u}..' 2>/dev/null || echo "?")
   echo "Unpushed commits: $ahead   (if >0 run: bash tools/checkpoint.sh \"sync\")"
 else
-  echo "!! NO GIT REMOTE: work exists only in this container. add_repo tjshea90/yt-lite (push) then:"
-  echo "   git remote add origin https://github.com/tjshea90/yt-lite && git push -u origin main"
+  echo "!! NO GIT REMOTE: work exists only in this container. add_repo tjshea90/yt-lite (or tjshea90/tubehaus-go if the rename is not done yet; push access) then:"
+  echo "   git remote add origin https://github.com/tjshea90/yt-lite && git push -u origin HEAD"
 fi
 [ -f .checkpoint/push_status ] && echo "Last push: $(cat .checkpoint/push_status)"
 [ -s .checkpoint/trailers ] || echo "Commit trailers: not set for this session -> checkpoints get a generic co-author line. Write the trailers your system reminder gives (Co-Authored-By..., Claude-Session...) to .checkpoint/trailers."
