@@ -61,8 +61,8 @@ fun AccountDialog(app: AppState, onClose: () -> Unit) {
     /** what the account gets; the slow parts (the link solver, the network, the device facts) never run on the main thread */
     fun check() {
         if (checking) return
+        checking = true; error = null      // before the launch: a second tap in the same moment finds it set
         scope.launch {
-            checking = true; error = null
             try {
                 val extra = withContext(Dispatchers.Default) { app.platform.diagnostics() }
                 report = Account.probe(extra).report
@@ -115,8 +115,8 @@ fun AccountDialog(app: AppState, onClose: () -> Unit) {
 
     fun getCode() {
         if (starting || code != null) return
+        starting = true; error = null; report = null      // before the launch: two codes would leave the person entering the one that is not polled
         scope.launch {
-            starting = true; error = null; report = null
             try {
                 code = Account.begin()
             } catch (e: CancellationException) {

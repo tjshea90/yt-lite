@@ -2,6 +2,7 @@ package app.ytlite.engine
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -152,7 +153,8 @@ object Account {
     }.getOrNull()
 
     /** the sign-in is kept by the platform's vault, within [vaultPatienceMs]; then (and only then) the screens see it */
-    private suspend fun store(t: Tokens) {
+    private suspend fun store(t: Tokens) = withContext(NonCancellable) {
+        // YouTube hands these over once: a page closed in this very moment must not lose them
         tokens = t
         loaded = true
         kept = keep(encode(t))

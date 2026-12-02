@@ -1,5 +1,8 @@
 package app.ytlite.engine
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -254,6 +257,27 @@ class AccountTest {
         stuck.gate.countDown()
         val end = System.currentTimeMillis() + 3_000
         while (!Account.kept && System.currentTimeMillis() < end) Thread.sleep(20)
+        assertTrue(Account.kept)
+    }
+
+    @Test fun a_page_closed_while_the_tokens_are_being_kept_does_not_lose_them() {
+        // YouTube hands the tokens over once: when they are in, keeping them is not cancelled with the page
+        val stuck = StuckVault()
+        Account.resetForTest(stuck)
+        Account.vaultPatienceMs = 10_000
+        val d = DeviceCode("DC", "CODE", "u", Sys.nowMs() + 60_000, 5, "cid.apps.googleusercontent.com", "sec")
+        server.enqueue(approved())
+        runBlocking {
+            val job = launch(Dispatchers.Default) { Account.poll(d) }
+            val end = System.currentTimeMillis() + 5_000
+            while (stuck.savedOn == null && System.currentTimeMillis() < end) delay(10)
+            assertNotNull("the vault was asked", stuck.savedOn)
+            job.cancel()                 // the page is closed now
+            stuck.gate.countDown()
+            job.join()
+        }
+        assertTrue(Account.isSignedIn)
+        assertTrue(Account.signedIn.value)
         assertTrue(Account.kept)
     }
 
