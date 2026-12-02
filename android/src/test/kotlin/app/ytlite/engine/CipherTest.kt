@@ -2,8 +2,10 @@ package app.ytlite.engine
 
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -181,6 +183,52 @@ class CipherTest {
             assertEquals(1, f.loaded)
             Cipher.resetForTest(null)
             assertNull(Cipher.readyWithin(2_000))
+        }
+    }
+
+    @Test fun the_timestamp_alone_does_not_make_the_solver_read_the_script() {
+        runBlocking {
+            val f = Fake("A")
+            Cipher.resetForTest(f)
+            answerPlayer()
+            assertEquals(20400, Cipher.timestamp())
+            assertEquals(0, f.loaded)
+            assertEquals(2, server.requestCount)
+            // kept: not downloaded again
+            assertEquals(20400, Cipher.timestamp())
+            assertEquals(2, server.requestCount)
+            // the solver's own read is the usual one, later
+            answerPlayer()
+            assertEquals(20400, Cipher.ready())
+            assertEquals(1, f.loaded)
+            assertEquals(4, server.requestCount)
+        }
+    }
+
+    @Test fun no_solver_means_no_timestamp_and_no_download() {
+        runBlocking {
+            Cipher.resetForTest(null)
+            assertNull(Cipher.timestamp())
+            assertEquals(0, server.requestCount)
+        }
+    }
+
+    @Test fun the_timestamp_is_there_while_a_cold_read_is_still_going_on() {
+        runBlocking {
+            // the same two answers whichever asks first: the cold read and the timestamp ask at the same time
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    if (request.path!!.startsWith("/iframe_api")) MockResponse().setBody("""var x="https:\/\/www.youtube.com\/s\/player\/21c1f4b5\/www-widgetapi.vflset\/www-widgetapi.js";""")
+                    else MockResponse().setBody("""(function(){var a={signatureTimestamp:20400};})()""")
+            }
+            val f = Slow(1_500)
+            Cipher.resetForTest(f)
+            assertNull(Cipher.readyWithin(200))          // the cold read goes on in its own job, holding the script lock
+            val t0 = System.nanoTime()
+            assertEquals(20400, Cipher.timestamp())
+            assertTrue("waited for the read", (System.nanoTime() - t0) / 1_000_000 < 1_000)
+            assertEquals(20400, Cipher.readyWithin(8_000))
+            assertEquals(1, f.loaded)
         }
     }
 
