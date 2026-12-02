@@ -623,7 +623,7 @@ private fun SettingsRows(
                 app.platform.openExternal("https://github.com/tjshea90/yt-lite")
             }
         }
-        r.row("about", tr("Disclaimer")) { SItem(tr("Disclaimer"), tr("YT Lite is independent, free, open-source software (AGPL-3.0, a modified copy of TubeHaus by biolend83), not affiliated with YouTube or Google. It doesn't host any videos and comes with no warranty. Downloaded videos are for your own viewing: sharing or re-uploading them is your own responsibility. Use it in line with your local laws and the terms of the services it connects to.")) {} }
+        r.row("about", tr("Disclaimer")) { SItem(tr("Disclaimer"), tr("YT Lite is independent, free, open-source software (GPL-3.0, a modified copy of TubeHaus by biolend83), not affiliated with YouTube or Google. It doesn't host any videos and comes with no warranty. Downloaded videos are for your own viewing: sharing or re-uploading them is your own responsibility. Use it in line with your local laws and the terms of the services it connects to.")) {} }
         if (q.isNotEmpty() && r.count == 0) item { Empty(tr("No setting matches \"{q}\"").replace("{q}", q)) }
     }
     when (dialog) {

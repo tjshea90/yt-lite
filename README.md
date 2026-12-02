@@ -1,157 +1,74 @@
-> [!CAUTION]
-> # ⚠️ Beware of fake TubeHaus downloads
-> ## The only official TubeHaus is **[github.com/biolend83/tubehaus](https://github.com/biolend83/tubehaus)**
-> Copies such as **`github.com/tubehaus/tubehaus`** are **not mine**. They copy this page but swap the downloads for their own **`TubeHaus-x64.7z`** and **`TubeHaus-Linux-x64.run`**, which may be malware.
->
-> - TubeHaus has **never** shipped a `.7z` or `.run` file. Download only from **[this repository's Releases](https://github.com/biolend83/tubehaus/releases)** (or the stores listed below).
-> - **If you ran one of those files:** delete it, run a full malware scan, and change the passwords you used on that computer.
-> - Seen another copy? Please tell us on [Discord](https://discord.gg/GX88xUZMgm) or in an issue.
+# YT Lite
 
-<div align="center">
+A light YouTube client for old, low-memory Android tablets. It is built and tuned for one device: a **2 GB Android 10 (Go edition) tablet
+with a MediaTek MT8168 (32-bit ARM) and no Google Play Services**. Only the 32-bit ARM build (`armeabi-v7a`) is shipped, so it needs Android 10 or newer
+and a CPU that runs 32-bit apps.
 
-# TubeHaus for Android, Windows, macOS, Linux and iPad
+It is a modified copy of [TubeHaus](https://github.com/biolend83/tubehaus) by biolend83 (branch `android-app`), licensed GPL-3.0 like the original.
+See [NOTICE.md](NOTICE.md) for what that means and [AUDIT.md](AUDIT.md) for what was changed and measured.
 
-**YouTube on your own terms — and everything runs on your device.**
-
-No server, no account, no Google sign-in, no tracking. The app talks to YouTube directly,
-keeps your subscriptions, history and playlists on the device, and works out recommendations
-there too.
-
-Have a TubeHaus server at home? Connect it in Settings and your library is shared with your other
-devices and the web version (optional).
-
-**[⬇ Android APK](https://github.com/biolend83/tubehaus/releases/download/app-v2.5.0/TubeHaus-2.5.0.apk)** · **[⬇ Windows](https://github.com/biolend83/tubehaus/releases/download/app-v2.5.0/TubeHaus-2.5.0.msi)** · **[⬇ macOS](https://github.com/biolend83/tubehaus/releases/download/app-v2.5.0/TubeHaus-2.5.0-mac-arm64.dmg)** · **[⬇ Linux .deb](https://github.com/biolend83/tubehaus/releases/download/app-v2.5.0/TubeHaus-2.5.0-linux-amd64.deb)** · **[⬇ iPad / iPhone](https://github.com/biolend83/tubehaus/releases/download/app-v2.5.0/TubeHaus-2.5.0-ipad.ipa)** (2.5.0, beta)
-
-[<img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="54">](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%20%22io.github.biolend83.tubehaus%22%2C%20%22url%22%3A%20%22https%3A%2F%2Fgithub.com%2Fbiolend83%2Ftubehaus%22%2C%20%22author%22%3A%20%22biolend83%22%2C%20%22name%22%3A%20%22TubeHaus%22%2C%20%22additionalSettings%22%3A%20%22%7B%5C%22filterReleaseTitlesByRegEx%5C%22%3A%20%5C%22%5ETubeHaus%20%5C%22%2C%20%5C%22fallbackToOlderReleases%5C%22%3A%20true%2C%20%5C%22includePrereleases%5C%22%3A%20false%2C%20%5C%22apkFilterRegEx%5C%22%3A%20%5C%22TubeHaus-%5C%5C%5C%5Cd%5C%22%7D%22%7D)
-
-**Android** · [Windows](https://github.com/biolend83/tubehaus/tree/windows-app) · [macOS](https://github.com/biolend83/tubehaus/tree/mac-app) · [Linux](https://github.com/biolend83/tubehaus/tree/linux-app) · [iPad / iPhone](https://github.com/biolend83/tubehaus/tree/ios-app) · [Web app (self-hosted)](https://github.com/biolend83/tubehaus) · [All releases](https://github.com/biolend83/tubehaus/releases)
-
-</div>
-
-## Disclaimer
-
-> [!CAUTION]
-> **TubeHaus is independent, free, open-source software. It is not affiliated with, endorsed by or sponsored by YouTube or Google.** "YouTube" is a trademark of Google LLC.
->
-> - TubeHaus does not host, store or distribute any videos. They come straight from YouTube to your own device (the app) or to a server you run yourself (the server version).
-> - **Downloaded videos are for your own personal viewing.** Their copyright belongs to their owners. If you share, upload, sell or otherwise distribute them, that is entirely your own responsibility, and the authors are not liable for it.
-> - It is provided "as is", without warranty of any kind, as the license says. The authors and contributors are not responsible for how it is used or for anything that results from using it.
-> - You are responsible for using it in line with the laws where you live and the terms of the services you connect to.
-> - The app talks only to YouTube (for videos), GitHub (to check for updates) and, if you connect one, your own TubeHaus server. The maintainer runs no server for it.
-> - **Rights holders:** if you believe something in this repository infringes your rights, [open an issue](https://github.com/biolend83/tubehaus/issues/new) with the details (or ask there for a private contact). It will be looked at and, where justified, removed promptly.
+> [!NOTE]
+> Everything here was built and unit-tested in a Linux container with no emulator or tablet. What runs on the tablet itself (start time, memory, playback,
+> sign-in) has not been observed by the person who wrote the code. [AUDIT.md](AUDIT.md) lists exactly what is and is not verified.
 
 ## What it does
 
-- **Offline downloads** — save a video in the quality you pick and watch it without internet
-  (Library → Downloads). Nothing is converted: the app keeps YouTube's own files.
-- **Android TV / Google TV** — the Android APK runs on TVs too: it shows on the TV's home
-  screen, the remote moves a highlighted selection from card to card, and videos fill the screen
-  (OK pauses, left and right jump 10 seconds, hold OK on a card for its menu).
+- Plays YouTube directly from YouTube's servers: search, channels, playlists, comments, Shorts, music, captions, offline downloads, Google Cast to a TV on the same Wi-Fi.
+- Keeps your subscriptions, history, playlists and the recommendations it works out **on the device**. There is no server and no analytics.
+- **Default video quality** (Settings → Quality): 720p by default, on every kind of connection. Every video starts at the quality you choose, or the best one
+  below it when that is not offered; the highest bitrate of that quality is used. "Auto" brings back adaptive streaming.
+- **Optional sign-in to your own YouTube account** (Settings → YouTube account): you approve a code on another device (youtube.com/activate), as on a smart TV.
+  The tokens are encrypted with a key in the Android Keystore, kept in the app's private storage and sent only to YouTube and Google hosts. With YouTube Premium this
+  skips the ad wait and offers Premium's higher-bitrate formats where YouTube delivers them. Signing out deletes them.
+- Small and quiet on a weak device: about 7 MB APK, no background polling, no updater, ambient glow off by default, only sound is loaded while the app is not on screen.
 
-  <img src="docs/tv-home.jpg" alt="TubeHaus home screen on Android TV, a video card highlighted by the remote" width="720">
-- **Home that learns on your device** — built from videos related to what you watched, new uploads
-  from your subscriptions and the topics you like, with room for something new so it doesn't
-  collapse into one subject. Settings → *What TubeHaus learned about you* shows every score and
-  lets you change or wipe it.
-- **Shorts with their own engine** — learns from skipping, finishing, looping and likes.
-- **Subscriptions without an account** — from each channel's public feed, sorted into groups if
-  you like (a tab each, like PocketTube's). Import from YouTube (Google Takeout), NewPipe, FreeTube,
-  Invidious, PocketTube (with its groups), TubeHaus or OPML.
-- **A real player** — adaptive quality up to 4K/8K (AV1, VP9, H.264 picked by what your hardware
-  decodes), captions with auto-translate, speed, resume where you stopped.
-  - Android: background play with notification controls, picture-in-picture, opens YouTube links,
-    swipe on the left/right in full screen for brightness/volume, and a wide layout on tablets.
-  - iPad / iPhone: Apple's own player (AVPlayer, up to 4K), background play, picture-in-picture,
-    offline downloads, and a YouTube engine that updates itself without reinstalling the app.
-  - Windows, macOS, Linux: mpv with GPU decoding, the same controls as on the phone plus a volume bar,
-    keyboard shortcuts (space/K, arrows, J/L, F, M) and the mouse wheel for Shorts.
-- **Comments beside the video** — on tablets and desktops in a side panel, on phones under the
-  video, which keeps playing.
-- **Calm mode** — no view counts, no Shorts, nothing starts by itself.
-- **Focus switches** — hide thumbnails, comments, Shorts or related videos, and turn off the home
-  feed or the subscription feed, each on its own (Settings → Focus).
-- **Sync with your own TubeHaus server (optional)** — Settings → *TubeHaus server*: subscriptions,
-  history and resume points, watch later, likes and playlists stay the same on your phone, TV,
-  computer and the web version. Changes wait while you're offline. Without a server the app works
-  on its own, as before.
-- **Your data moves freely** — export a TubeHaus backup (also readable by the TubeHaus web app),
-  Invidious, CSV or OPML.
+## What was removed from TubeHaus
 
-## How it works
+The self-updater and release check, the optional TubeHaus server sync, SponsorBlock, DeArrow, Return YouTube Dislike and the other third-party data sources, the
+Wellbeing section, Import / Google Takeout import / Export, the language and region choice (always English and US), SABR, Android Auto, Nearby devices, the TV
+interface, and the desktop-only settings. The full list is in [AUDIT.md](AUDIT.md).
 
-The app has its own small YouTube engine (`common/src/app/tubehaus/engine`). It calls InnerTube,
-the JSON API YouTube's own apps use: the web client for search, channels, playlists, related
-videos and comments; for streams, clients whose answers carry ready-to-play URLs. Videos never go
-through a TubeHaus server. If you connect your own (Settings → *TubeHaus server*), only your library
-(subscriptions, history, playlists) is synced with it.
+## Network
 
-One set of Kotlin sources (`common/src`) is compiled twice: by the Android app with Jetpack
-Compose and by the desktop app with Compose for Desktop, and a third time by Kotlin/Native with
-Compose Multiplatform for iPad and iPhone. Only the player differs — ExoPlayer (Media3) on Android,
-libmpv on Windows, macOS and Linux, AVPlayer on iOS. Details for iOS are on the
-[`ios-app`](https://github.com/biolend83/tubehaus/tree/ios-app) branch.
+The app talks to YouTube and Google hosts (videos, search, images, sign-in), to devices on your own network for Google Cast, to `127.0.0.1` for live-stream rewind, and to
+**one other place**: `raw.githubusercontent.com/tjshea90/yt-lite/main/clients.json`, at most once a day, while *Settings → About → Check for YouTube fixes* is on. That file is
+only the list of client versions the app presents to YouTube, so a fix for a YouTube change reaches installed apps without a new release. Nothing about you is sent.
 
 ## Install
 
-- **Android 8.0+** — [the APK](https://github.com/biolend83/tubehaus/releases/download/app-v2.5.0/TubeHaus-2.5.0.apk)
-  (beta). Open it on the phone and allow installing from your browser when asked.
-  Updates: the app tells you itself, or use Obtainium: [one tap to add it](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%20%22io.github.biolend83.tubehaus%22%2C%20%22url%22%3A%20%22https%3A%2F%2Fgithub.com%2Fbiolend83%2Ftubehaus%22%2C%20%22author%22%3A%20%22biolend83%22%2C%20%22name%22%3A%20%22TubeHaus%22%2C%20%22additionalSettings%22%3A%20%22%7B%5C%22filterReleaseTitlesByRegEx%5C%22%3A%20%5C%22%5ETubeHaus%20%5C%22%2C%20%5C%22fallbackToOlderReleases%5C%22%3A%20true%2C%20%5C%22includePrereleases%5C%22%3A%20false%2C%20%5C%22apkFilterRegEx%5C%22%3A%20%5C%22TubeHaus-%5C%5C%5C%5Cd%5C%22%7D%22%7D) (already set up), or by hand:
-  *Add app* → source URL `https://github.com/biolend83/tubehaus` → under *Filter release titles by
-  regular expression* enter `^TubeHaus `, turn on *Fallback to older releases*, and under
-  *Filter APKs by regular expression* enter `TubeHaus-\d`. The filter
-  matters: the same repository also has server releases ("Server 0.7.x") with no APK in them.
-- **Android TV / Google TV** — the same APK. In the *Downloader* app, enter the code **3155410**
-  (or the address `aftv.news/3155410`): it always gives the newest version. Or use *Send Files to TV*; TubeHaus then shows on the TV's home screen. Settings → *TV mode* turns the
-  TV layout on for boxes that don't say they are a TV.
-- **Windows 10/11** — [the installer](https://github.com/biolend83/tubehaus/releases/download/app-v2.5.0/TubeHaus-2.5.0.msi) or [setup .exe](https://github.com/biolend83/tubehaus/releases/download/app-v2.5.0/TubeHaus-2.5.0-win-x64-setup.exe), or a
-  [portable .zip](https://github.com/biolend83/tubehaus/releases/download/app-v2.5.0/TubeHaus-2.5.0-win-x64-portable.zip) that needs no install; on Windows on ARM, the
-  [ARM .zip](https://github.com/biolend83/tubehaus/releases/download/app-v2.5.0/TubeHaus-2.5.0-win-arm64-portable.zip) (beta, mpv built in). Windows may warn that the publisher is unknown, because the installer
-  isn't code-signed: choose *More info* → *Run anyway*.
-- **macOS** — [Apple Silicon .dmg](https://github.com/biolend83/tubehaus/releases/download/app-v2.5.0/TubeHaus-2.5.0-mac-arm64.dmg) or [Intel .dmg](https://github.com/biolend83/tubehaus/releases/download/app-v2.5.0/TubeHaus-2.5.0-mac-x64.dmg) (beta;
-  .zip versions are on the release page).
-  mpv comes inside the app (1.5.1 and later), so there is nothing else to install. The app isn't signed by Apple yet, so the first time
-  right-click it → *Open* → *Open*.
-- **iPad / iPhone (iOS 16+)** — [the .ipa](https://github.com/biolend83/tubehaus/releases/download/app-v2.5.0/TubeHaus-2.5.0-ipad.ipa) (beta). Apple installs only apps it signed, so
-  you sign it yourself with **[Sideloadly](https://sideloadly.io/)** (free, Windows or Mac) and your Apple ID: connect the
-  iPad with a cable, drop the .ipa into Sideloadly, enter your Apple ID, press *Start*. Then on the
-  iPad: Settings → General → *VPN & Device Management* → trust your Apple ID, and turn on
-  Settings → Privacy & Security → *Developer Mode* if it asks. With a free Apple ID the app has to be
-  re-signed every 7 days (Sideloadly can do that by itself over Wi-Fi). It's the same app, built for
-  iOS: Apple's player with picture-in-picture, background play and offline downloads. More on the
-  [`ios-app`](https://github.com/biolend83/tubehaus/tree/ios-app) branch.
-- **Linux (x86-64 and ARM64)** — [.deb](https://github.com/biolend83/tubehaus/releases/download/app-v2.5.0/TubeHaus-2.5.0-linux-amd64.deb) for Debian/Ubuntu, [.rpm](https://github.com/biolend83/tubehaus/releases/download/app-v2.5.0/TubeHaus-2.5.0-linux-x86_64.rpm)
-  for Fedora/openSUSE, or [a tar.gz](https://github.com/biolend83/tubehaus/releases/download/app-v2.5.0/TubeHaus-2.5.0-linux-x64.tar.gz) to unpack anywhere and run `TubeHaus/bin/TubeHaus`.
-  ARM64 (Raspberry Pi 4/5 and others): [.deb](https://github.com/biolend83/tubehaus/releases/download/app-v2.5.0/TubeHaus-2.5.0-linux-arm64.deb), [.rpm](https://github.com/biolend83/tubehaus/releases/download/app-v2.5.0/TubeHaus-2.5.0-linux-aarch64.rpm),
-  [tar.gz](https://github.com/biolend83/tubehaus/releases/download/app-v2.5.0/TubeHaus-2.5.0-linux-arm64.tar.gz).
-  From 1.0.6 also an **AppImage** (`TubeHaus-<version>-linux-x86_64.AppImage` / `-aarch64.AppImage` on the release page:
-  `chmod +x` it and run) and a **Flatpak** (`TubeHaus-<version>-linux-x86_64.flatpak`, mpv included:
-  `flatpak install --user TubeHaus-<version>-linux-x86_64.flatpak`).
-  It uses your system's mpv when there is one; if not, it downloads mpv by itself the first time a video opens (2.0.0 and later),
-  so there is nothing to install. New and not yet tested much: reports welcome.
-
-Don't want to re-sign every week? On iPhone and iPad the TubeHaus web app (the server version) needs no
-installing at all: add it to the home screen.
+Download the APK from the [Releases](https://github.com/tjshea90/yt-lite/releases) page and open it on the tablet (allow installs from your browser or file manager).
+The package is `io.github.tjshea90.ytlite`, so it installs **next to** the older "TubeHaus Go" build and does not share its data: sign in again.
+Each build has a higher version code than the one before and is signed with the same key, so a newer APK installs over an older one.
 
 ## Build
 
-JDK 21+ and the Android SDK.
+JDK 21 and the Android SDK (platform 36, with the build-tools the Android Gradle Plugin asks for). No NDK is needed.
 
-```sh
-./gradlew :android:assembleRelease     # android/build/outputs/apk/release
-./gradlew :desktop:run                 # needs libmpv-2.dll in desktop/resources/windows
-./gradlew :desktop:packageMsi          # needs a JDK with jpackage
+```
+./gradlew :android:assembleRelease      # android/build/outputs/apk/release/android-release.apk (R8 + resource shrink, armeabi-v7a)
+./gradlew :android:testDebugUnitTest
+python3 tools/apicheck.py               # after assembleDebug: calls to APIs that Android 10 does not have
 ```
 
-The iPad / iPhone app needs a Mac with Xcode; see the
-[`ios-app`](https://github.com/biolend83/tubehaus/tree/ios-app) branch (CI builds it on GitHub's macOS runners).
+`-Pabi=all` keeps every CPU architecture (to try the app on an emulator or a phone).
 
-libmpv for Windows comes from [shinchiro's mpv builds](https://github.com/shinchiro/mpv-winbuild-cmake/releases)
-(`mpv-dev-x86_64-*.7z`, the file `libmpv-2.dll`). The release workflow downloads it.
+The release APK is signed with `signing/ytlite.keystore`, which is committed on purpose with the password `android`: it only keeps every build's signature the same, it is
+**not secret**. Anyone can therefore sign an APK that Android accepts as an update to yours. That is acceptable for a personal, sideloaded app; if you distribute it more widely,
+generate your own key and keep it out of the repository.
 
-## License
+## For contributors (and for Claude Code sessions)
 
-GPL-3.0.
+`CLAUDE.md` and `HANDOFF.md` are the working notes: what is done, what is next, and how to resume after an interruption (`bash tools/resume.sh`,
+`bash tools/checkpoint.sh "message"`).
 
-The Pretendard font the apps use (`common/fonts`) is copyright (c) 2021 Kil Hyung-jin
-(https://github.com/orioncactus/pretendard), under the SIL Open Font License 1.1: see
-`common/fonts/Pretendard-OFL.txt`, which also ships inside the apps next to the font.
+## License and attribution
+
+GPL-3.0, see [LICENSE](LICENSE). Based on [TubeHaus](https://github.com/biolend83/tubehaus) by biolend83 (GPL-3.0); the QuickJS-based link solver uses
+[yt-dlp's EJS solver](https://github.com/yt-dlp/ejs) (Unlicense, with meriyah ISC and astring MIT inside) in `common/ejs`. The Android libraries (Jetpack Compose, Media3, OkHttp,
+Coil, Kotlin, quickjs-kt) keep their own licenses.
+
+## Disclaimer
+
+YT Lite is independent, free, open-source software. It is **not affiliated with, endorsed by or sponsored by YouTube or Google**; "YouTube" is a trademark of Google LLC. It does not
+host or distribute any videos: they come straight from YouTube to your device. Downloaded videos are for your own viewing; their copyright belongs to their owners, and sharing or
+re-uploading them is your own responsibility. It comes with no warranty. Use it in line with the laws where you live and the terms of the services it connects to.
