@@ -25,7 +25,6 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import okio.Path.Companion.toOkioPath
-import okio.Path.Companion.toPath
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.coroutines.coroutineContext

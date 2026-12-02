@@ -35,7 +35,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.layout
 import app.tubehaus.engine.Sys
 import app.tubehaus.engine.Video
-import androidx.compose.foundation.text.selection.SelectionContainer
 import kotlin.math.pow
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.FocusRequester
@@ -87,7 +86,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -112,7 +110,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow

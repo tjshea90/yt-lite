@@ -6,8 +6,6 @@ import android.os.Build
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
-import android.app.UiModeManager
-import android.content.res.Configuration
 import android.content.pm.PackageManager
 import app.tubehaus.engine.Cipher
 import app.tubehaus.engine.SolverChain
