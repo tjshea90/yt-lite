@@ -210,29 +210,6 @@ fun ProfilePicker(app: AppState, changed: () -> Unit) {
     }
 }
 
-/** The region the feeds come from, switched from Home: a few common ones, or any two letters in Settings. */
-@Composable
-fun RegionPicker(app: AppState, changed: () -> Unit) {
-    val s by app.store.settings.state.collectAsState()
-    var open by remember { mutableStateOf(false) }
-    val now = s.region.ifEmpty { app.platform.deviceRegion() }.uppercase()
-    Box {
-        // a short chip: the globe and the two letters (the full name is in the menu)
-        Chip(false, onClick = { open = true }, label = now, icon = Sym.Public.outline)
-        DropdownMenu(open, onDismissRequest = { open = false }) {
-            val common = listOf("US", "GB", "CA", "AU", "IN", "DE", "FR", "ES", "IT", "NL", "TR", "BR", "MX", "JP", "KR", "ID")
-            DropdownMenuItem(text = { Text(tr("This device") + " (" + app.platform.deviceRegion().uppercase() + ")") }, onClick = {
-                open = false; app.store.settings.update { it.copy(region = "") }; changed()
-            })
-            for (c in common) DropdownMenuItem(
-                text = { Text(Sys.countryName(c, InnerTube.hl) + "  ·  " + c) },
-                onClick = { open = false; app.store.settings.update { it.copy(region = c) }; changed() },
-            )
-            DropdownMenuItem(text = { Text(tr("Other...")) }, onClick = { open = false; app.go(Screen.Settings) })
-        }
-    }
-}
-
 /** What a page shows when its feed is switched off in Settings → Focus. */
 @Composable
 fun FeedOff(title: String, sub: String, actions: @Composable () -> Unit) {
@@ -274,72 +251,6 @@ fun TopicPicker(app: AppState, done: () -> Unit) {
                 onClick = { Learn.pickTopics(app.store, picked.toList()); done() },
                 enabled = picked.isNotEmpty(), modifier = Modifier.padding(top = 24.dp),
             ) { Text(tr("Continue")) }
-            OutlinedButton(onClick = { app.go(Screen.Settings) }, modifier = Modifier.padding(top = 8.dp), border = BorderStroke(0.dp, MaterialTheme.colorScheme.background)) {
-                Text(tr("Import subscriptions from another app"))
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun LanguagePicker(app: AppState) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(Modifier.widthIn(max = 480.dp).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Logo(Modifier.padding(bottom = 24.dp))
-            Text("Language", style = MaterialTheme.typography.titleLarge)
-            FlowRow(
-                Modifier.padding(top = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                for ((code, name) in LANGS) {
-                    OutlinedButton(onClick = { app.store.settings.update { it.copy(lang = code) } }) { Text(name) }
-                }
-            }
-        }
-    }
-}
-
-/**
- * First start, right after the language: bring the subscriptions over from YouTube or another app.
- * Each source says in one line where its export is; one button opens the file, whatever it came from.
- */
-@Composable
-fun Welcome(app: AppState) {
-    fun finish() = app.store.settings.update { it.copy(welcomed = true) }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(
-            Modifier.widthIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Logo(Modifier.padding(top = 16.dp, bottom = 24.dp))
-            Text(tr("Bring your subscriptions"), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-            Text(
-                tr("Your channels are kept on this device, no account needed. Pick the file you exported from another app:"),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp, bottom = 20.dp),
-            )
-            for ((name, how) in listOf(
-                "YouTube" to "takeout.google.com → YouTube → subscriptions.csv",
-                "NewPipe" to tr("Subscriptions → ⋮ → Export to → File"),
-                "FreeTube" to tr("Settings → Data settings → Export subscriptions"),
-                "Invidious" to tr("Settings → Import/Export → Export subscriptions"),
-                "TubeHaus · OPML" to tr("a TubeHaus backup, or any feed reader's OPML"),
-            )) {
-                Column(
-                    Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                ) {
-                    Text(name, style = MaterialTheme.typography.titleSmall)
-                    Text(how, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Button(onClick = { importFile(app) { ok -> if (ok) finish() } }, modifier = Modifier.padding(top = 20.dp).fillMaxWidth()) {
-                Text(tr("Choose a file"))
-            }
-            TextButton(onClick = { finish() }, modifier = Modifier.padding(top = 4.dp)) { Text(tr("Skip for now")) }
         }
     }
 }

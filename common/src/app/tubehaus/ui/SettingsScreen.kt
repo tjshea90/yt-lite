@@ -105,7 +105,6 @@ private class Cat(val key: String, val icon: Symbol, val title: String, val sub:
 private fun cats(app: AppState) = listOfNotNull(
     Cat("account", Sym.Person, "YouTube account", "Sign in for Premium formats and age-restricted videos"),
     Cat("display", Sym.Palette, "Display & theme", "Theme, text size, tabs"),
-    Cat("language", Sym.Language, "Region", "The region of videos"),
     Cat("player", Sym.PlayCircle, "Player & playback", "Speed, autoplay, captions, background play"),
     Cat("quality", Sym.HighQuality, "Quality", "Default video quality, video codec, sound quality"),
     Cat("music", Sym.Music, "Music", "Sound only, lyrics"),
@@ -121,13 +120,13 @@ private fun cats(app: AppState) = listOfNotNull(
 fun catTitleOf(key: String) = catTitle(key)
 
 private fun catIcon(key: String): Symbol = when (key) {
-    "account" -> Sym.Person; "display" -> Sym.Palette; "language" -> Sym.Language; "player" -> Sym.PlayCircle; "quality" -> Sym.HighQuality
+    "account" -> Sym.Person; "display" -> Sym.Palette; "player" -> Sym.PlayCircle; "quality" -> Sym.HighQuality
     "music" -> Sym.Music; "focus" -> Sym.Feed
     "data" -> Sym.Database; "home" -> Sym.Home; "system" -> Sym.Tune; else -> Sym.Info
 }
 
 private fun catTitle(key: String): String = when (key) {
-    "account" -> tr("YouTube account"); "display" -> tr("Display & theme"); "language" -> tr("Region"); "player" -> tr("Player & playback")
+    "account" -> tr("YouTube account"); "display" -> tr("Display & theme"); "player" -> tr("Player & playback")
     "quality" -> tr("Quality"); "music" -> tr("Music"); "focus" -> tr("Feeds & focus"); "home" -> tr("Home page")
     "data" -> tr("Your data"); "system" -> tr("System"); "about" -> tr("About"); else -> tr("Settings")
 }
@@ -439,10 +438,6 @@ private fun SettingsRows(
         r.row("display", tr("Logo in the top bar") + " logo") {
             Toggle(tr("Logo in the top bar"), tr("The TubeHaus name and house at the top"), !s.hideLogo) { b -> set { it.copy(hideLogo = !b) } }
         }
-        // ------------------------------------------------------------------ language
-        r.row("language", tr("Region") + " region country") {
-            SItem(tr("Region"), s.region.ifEmpty { app.platform.deviceRegion() + " (" + tr("from this device") + ")" }) { dialog = "region" }
-        }
         // ------------------------------------------------------------------ player
         val speeds = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
         if (!app.platform.touch && !app.platform.tv) r.row("player", tr("Leaving the video page") + " mini player pip pause stop") {
@@ -662,10 +657,7 @@ private fun SettingsRows(
         r.row("data", tr("Pause watch history") + " history") { Toggle(tr("Pause watch history"), tr("Videos you watch aren't added to history and don't shape recommendations"), s.historyOff) { b -> set { it.copy(historyOff = b) } } }
         r.row("data", tr("Don't learn from what I watch")) { Toggle(tr("Don't learn from what I watch"), tr("History stays, but nothing goes into what TubeHaus learned about you"), s.learnOff) { b -> set { it.copy(learnOff = b) } } }
         r.row("data", tr("What TubeHaus learned about you") + " taste recommendations") { SItem(tr("What TubeHaus learned about you"), tr("See and change what your recommendations are based on")) { app.go(Screen.Learned) } }
-        r.row("data", tr("Import") + " takeout newpipe freetube invidious opml") { SItem(tr("Import"), tr("Subscriptions, history and playlists from YouTube (Google Takeout), NewPipe, FreeTube, Invidious, TubeHaus or OPML")) { importFile(app) } }
-        r.row("data", tr("Import from Google Takeout") + " takeout youtube music songs history playlists liked watch later") { SItem(tr("Import from Google Takeout"), tr("Pick which file it is, so it works in any language")) { dialog = "takeout" } }
         r.row("data", tr("Manage subscriptions")) { SItem(tr("Manage subscriptions"), tr("Remove channels, or all of them")) { app.go(Screen.ManageSubs) } }
-        r.row("data", tr("Export") + " backup") { SItem(tr("Export"), tr("A backup you can import here, into TubeHaus on a server, or into other apps")) { dialog = "export" } }
         r.row("data", tr("Clear watch history") + " history") { SItem(tr("Clear watch history"), "") { dialog = "clear" } }
         r.group("data", tr("People on this device"))
         r.row("data", tr("People on this device") + " family household profile account switch user") { PeopleItems(app) }
@@ -718,66 +710,6 @@ private fun SettingsRows(
     }
     when (dialog) {
         "account" -> AccountDialog(app) { dialog = null }
-        "region" -> {
-            var code by remember { mutableStateOf(s.region) }
-            AlertDialog(
-                onDismissRequest = { dialog = null },
-                title = { Text(tr("Region")) },
-                text = {
-                    Column {
-                        Text(tr("Two letters, like US, KR, DE. Empty means this device's region."), style = MaterialTheme.typography.bodySmall)
-                        OutlinedTextField(code, { code = it.filter(Char::isLetter).take(2).uppercase() }, singleLine = true)
-                    }
-                },
-                confirmButton = { TextButton(onClick = { set { it.copy(region = code) }; app.rec.clearCache(); dialog = null }) { Text(tr("Save")) } },
-                dismissButton = { TextButton(onClick = { dialog = null }) { Text(tr("Cancel")) } },
-            )
-        }
-        "export" -> AlertDialog(
-            onDismissRequest = { dialog = null },
-            title = { Text(tr("Export")) },
-            text = {
-                Column {
-                    for ((fmt, label) in listOf(
-                        "tubehaus" to tr("TubeHaus backup (everything)"),
-                        "invidious" to tr("Invidious (subscriptions, history, playlists)"),
-                        "csv" to tr("CSV subscriptions (YouTube / Google Takeout format)"),
-                        "opml" to tr("OPML subscriptions (feed readers)"),
-                    )) {
-                        Text(label, Modifier.fillMaxWidth().clickable {
-                            dialog = null
-                            val (name, bytes) = Transfer.exportFile(app.store.lib.value, fmt)
-                            val mime = when (fmt) { "csv" -> "text/csv"; "opml" -> "text/x-opml"; else -> "application/json" }
-                            app.platform.saveFile(name, mime, bytes) { ok -> if (ok) app.toast(tr("Saved")) }
-                        }.padding(vertical = 12.dp))
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { dialog = null }) { Text(tr("Cancel")) } },
-        )
-        "takeout" -> AlertDialog(
-            onDismissRequest = { dialog = null },
-            title = { Text(tr("Import from Google Takeout")) },
-            text = {
-                // the files Takeout makes (YouTube and YouTube Music), with the English names; in other languages they're named alike
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    for ((kind, label, file) in listOf(
-                        Triple("subs", tr("Subscriptions"), "subscriptions.csv"),
-                        Triple("history", tr("History"), "watch-history.html / .json"),
-                        Triple("playlist", tr("Playlists"), tr("One CSV per playlist; pick several")),
-                        Triple("liked", tr("Liked videos"), "Liked videos.csv"),
-                        Triple("later", tr("Watch later"), "Watch later.csv"),
-                        Triple("music", tr("YouTube Music library"), "music library songs.csv"),
-                    )) {
-                        Column(Modifier.fillMaxWidth().clickable { dialog = null; importTakeout(app, kind) }.padding(vertical = 10.dp)) {
-                            Text(label, style = MaterialTheme.typography.bodyLarge)
-                            Text(file, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { dialog = null }) { Text(tr("Cancel")) } },
-        )
         "clear" -> AlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text(tr("Clear all watch history?")) },

@@ -85,7 +85,7 @@ fun SubsScreen(app: AppState) {
     var kind by remember { mutableStateOf("All") }
     if (only != null && only !in lib.subs) only = null
     if (lib.subs.isEmpty()) {
-        // in the middle with a big picture, as YouTube's empty pages: bring them in, or go find channels
+        // in the middle with a big picture, as YouTube's empty pages: go find channels
         Column(Modifier.fillMaxSize().padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center) {
             Icon(Sym.Subscriptions.outline, null, Modifier.size(72.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -93,11 +93,7 @@ fun SubsScreen(app: AppState) {
             Text(tr("Channels you subscribe to show up here. Subscriptions are kept on this device - no account needed."),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.padding(top = 8.dp))
-            Button(onClick = { importFile(app) }, modifier = Modifier.padding(top = 20.dp)) { Text(tr("Import subscriptions")) }
-            OutlinedButton(onClick = { app.go(Screen.Search()) }, modifier = Modifier.padding(top = 8.dp)) { Text(tr("Find channels")) }
-            Text(tr("From YouTube (Google Takeout), NewPipe, FreeTube, Invidious, TubeHaus or any OPML file"),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Button(onClick = { app.go(Screen.Search()) }, modifier = Modifier.padding(top = 20.dp)) { Text(tr("Find channels")) }
         }
         return
     }
@@ -240,7 +236,6 @@ private fun GroupTabs(app: AppState, groups: List<SubGroup>, selected: String?, 
 fun ManageSubsScreen(app: AppState) {
     val lib by app.store.lib.state.collectAsState()
     var confirm by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { app.fillSubInfo() }
     val all = lib.subs.entries.sortedBy { it.value.name.lowercase() }.toList()
     // the channel list narrows as you type, to find the ones to put in a group
     var query by remember { mutableStateOf("") }
@@ -520,23 +515,6 @@ private fun LibRow(icon: ImageVector, label: String, count: String, onClick: () 
     }
 }
 
-/** Videos saved with only their id (a playlist or history imported from Google Takeout, Invidious and the
- *  like) have no title or channel to show (#71): look those up once the list is open, a few at a time. */
-@Composable
-internal fun FillMissingTitles(app: AppState, list: String, items: List<Meta>) {
-    // again when the list changes (a sync from your server brings items after the list is open)
-    val missing = items.filter { it.title.isEmpty() }.map { it.id }.distinct().take(200)
-    LaunchedEffect(list, missing) {
-        for (part in missing.chunked(4)) coroutineScope {
-            for (id in part) launch {
-                val d = try { YouTube.details(id) } catch (_: Exception) { null }
-                if (d != null && d.title.isNotEmpty()) app.store.fillMeta(id, d.title, d.author, d.channelId)
-                else oembed(id)?.let { (t, a) -> app.store.fillMeta(id, t, a, d?.channelId.orEmpty()) }
-            }
-        }
-    }
-}
-
 /** title and channel name from YouTube's oEmbed (a small public JSON), when the watch page gives none */
 private suspend fun oembed(id: String): Pair<String, String>? = try {
     val j = kotlinx.serialization.json.Json.parseToJsonElement(
@@ -562,7 +540,6 @@ fun LocalListScreen(app: AppState, key: String) {
         "likes" -> tr("Liked videos") to lib.likes
         else -> (pl?.title ?: "") to (pl?.items ?: emptyList())
     }
-    FillMissingTitles(app, key, items)
     var rename by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf(false) }
     var sort by remember(key) { mutableStateOf(0) }
@@ -756,47 +733,4 @@ fun PlaylistPicker(v: Video, app: AppState, dismiss: () -> Unit) {
         confirmButton = { TextButton(onClick = dismiss) { Text(tr("Done")) } },
     )
     if (making) NameDialog(tr("New playlist"), "", { making = false }) { app.store.newPlaylist(it, v) }
-}
-
-/**
- * Asks for files (several at once: Takeout gives one CSV per playlist) and merges whatever is in
- * them into the library.
- */
-fun importFile(app: AppState, done: (Boolean) -> Unit = {}) = importFiles(app, null, done)
-
-/**
- * The same for one kind of Google Takeout file, picked on Import's Google Takeout page (subs, history, playlist,
- * liked, later, music): read as that whatever language Takeout wrote it in (#199).
- */
-fun importTakeout(app: AppState, kind: String) = importFiles(app, kind) {}
-
-private fun importFiles(app: AppState, takeout: String?, done: (Boolean) -> Unit) {
-    app.platform.openTextFiles { files ->
-        if (files.isEmpty()) return@openTextFiles done(false)
-        var total: ImportResult? = null
-        val formats = LinkedHashSet<String>()
-        var profile = false
-        for ((name, text) in files) {
-            // a taste profile someone exported lands next to the other profiles
-            if (takeout == null && importProfile(app, text) != null) { profile = true; continue }
-            val p = if (takeout != null) Transfer.takeout(takeout, text, name) else Transfer.parse(text, name)
-            if (p.format == null || p.empty) continue
-            val r = Transfer.merge(app.store, p)
-            formats += r.format
-            total = total?.let { it.copy(subs = it.subs + r.subs, hist = it.hist + r.hist, playlists = it.playlists + r.playlists, videos = it.videos + r.videos, songs = it.songs + r.songs) } ?: r
-        }
-        val t = total
-        if (t == null) {
-            if (!profile) app.toast(tr("Couldn't find anything to import in this file"))
-            return@openTextFiles done(profile)
-        }
-        app.fillSubInfo()
-        app.toast(
-            tr("Imported from {f}: {s} subscriptions, {h} history, {p} playlists")
-                .replace("{f}", if (takeout != null) "Google Takeout" else formats.joinToString(", ")).replace("{s}", "${t.subs}").replace("{h}", "${t.hist}").replace("{p}", "${t.playlists}") +
-                (if (t.videos > 0 && takeout != null) ", " + tr("{n} videos").replace("{n}", "${t.videos}") else "") +
-                (if (t.songs > 0) ", " + tr("{n} songs").replace("{n}", "${t.songs}") else ""),
-        )
-        done(true)
-    }
 }

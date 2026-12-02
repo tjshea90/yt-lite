@@ -81,34 +81,6 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         Remote.restoreClients()
     }
 
-    @Volatile private var filling = false
-
-    /**
-     * Subscriptions imported from Google Takeout and other apps come without channel pictures
-     * (and some without names): look each one up, four at a time.
-     */
-    fun fillSubInfo() {
-        if (filling) return
-        val missing = store.lib.value.subs.filter { (cid, s) -> s.thumb.isEmpty() || s.name.isEmpty() || s.name == cid }.keys.take(500)
-        if (missing.isEmpty()) return
-        filling = true
-        scope.launch {
-            try {
-                val gate = kotlinx.coroutines.sync.Semaphore(4)
-                kotlinx.coroutines.coroutineScope {
-                    for (cid in missing) launch {
-                        gate.acquire()
-                        try {
-                            val c = YouTube.channel(cid)
-                            store.updateSub(cid, c.name, c.avatar)
-                        } catch (_: Exception) {
-                        } finally { gate.release() }
-                    }
-                }
-            } finally { filling = false }
-        }
-    }
-
     /** full screen on a wide screen: the comments beside the video */
     var fsComments by mutableStateOf(false)
     /** Home shows things outside what you usually watch */

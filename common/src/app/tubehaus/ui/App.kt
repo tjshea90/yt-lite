@@ -135,11 +135,7 @@ val LocalCompact = compositionLocalOf { true }
 @Composable
 fun App(app: AppState) {
     val settings by app.store.settings.state.collectAsState()
-    val lang = settings.lang.ifEmpty { "en" }
-    L.lang = lang
     Sym.apple = app.platform.name == "ios"
-    InnerTube.hl = if (lang == "zh") "zh-CN" else lang
-    InnerTube.gl = settings.region.ifEmpty { app.platform.deviceRegion() }.uppercase()
     YouTube.accountMode = settings.accountPlay
     LaunchedEffect(Unit) { YouTube.force = settings.playMethod }
     PlayerExtrasEffects(app)
@@ -197,7 +193,6 @@ fun App(app: AppState) {
                             LocalDensity provides Density(d.density, d.fontScale * settings.textScale),
                         ) {
                             when {
-                                !settings.welcomed && app.store.lib.value.subs.isEmpty() -> Welcome(app)
                                 app.pip -> Box(Modifier.fillMaxSize().background(Color.Black)) {
                                     app.player.View(Modifier.fillMaxSize())
                                 }
@@ -212,7 +207,6 @@ fun App(app: AppState) {
                         }
                     }
                     if (!app.extra) LaunchedEffect(Unit) {
-                        app.fillSubInfo()
                         // the YouTube fixes: once a day at most, when the app opens (MainActivity.onStart asks again each time it returns)
                         app.checkForUpdates()
                     }

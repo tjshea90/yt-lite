@@ -143,7 +143,6 @@ private fun Meta.kind(): String = when {
 fun HistoryScreen(app: AppState) {
     val lib by app.store.lib.state.collectAsState()
     val set by app.store.settings.state.collectAsState()
-    FillMissingTitles(app, "hist", lib.hist)
     var q by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf("All") }
     var confirm by remember { mutableStateOf(false) }
