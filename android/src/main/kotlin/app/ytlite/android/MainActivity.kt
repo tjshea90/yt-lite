@@ -287,7 +287,8 @@ class MainActivity : ComponentActivity() {
     private fun watchingVideo() = state.playback.video != null && state.casting.link == null && state.player.state.value.playing &&
         (!state.playback.music || state.playback.withVideo) && pipOnLeave()
 
-    private fun pipOnLeave() = true
+    /** only where the device has picture-in-picture at all (the Go edition has not: there Home just leaves the app) */
+    private fun pipOnLeave() = state.platform.canPip
 
     @androidx.annotation.RequiresApi(26)
     private fun pipParams(): PictureInPictureParams {

@@ -37,18 +37,23 @@ object Remote {
      *               "extra": {"deviceMake": "Apple", ...}}, ...]}  (in the order they are tried)
      */
     internal fun clients(text: String): List<Client>? {
-        val list = parse(text).at("players").arr.mapNotNull { p ->
+        val list = parse(text).at("players").arr.take(MAX_PLAYERS).mapNotNull { p ->
             Client(
-                name = p.at("name").str ?: return@mapNotNull null,
-                version = p.at("version").str ?: return@mapNotNull null,
-                id = p.at("id").int ?: return@mapNotNull null,
-                userAgent = p.at("userAgent").str ?: return@mapNotNull null,
-                extra = p.at("extra").obj?.mapValues { (_, v) ->
+                name = sane(p.at("name").str, 40) ?: return@mapNotNull null,
+                version = sane(p.at("version").str, 40) ?: return@mapNotNull null,
+                id = p.at("id").int?.takeIf { it in 1..9_999 } ?: return@mapNotNull null,
+                userAgent = sane(p.at("userAgent").str, 400) ?: return@mapNotNull null,
+                extra = p.at("extra").obj?.entries?.take(20)?.associate { (k, v) ->
                     val prim = v as? JsonPrimitive
-                    if (prim != null && !prim.isString) prim.content.toIntOrNull() ?: prim.content else v.str ?: ""
+                    k to if (prim != null && !prim.isString) prim.content.toIntOrNull() ?: prim.content else v.str?.take(120)?.filterNot(Char::isISOControl) ?: ""
                 } ?: emptyMap(),
             )
         }
         return list.takeIf { it.isNotEmpty() }
     }
+
+    private const val MAX_PLAYERS = 12
+
+    /** text that ends up in a request header or the request's JSON: not empty, not longer than [max], no control characters (a line break would split a header) */
+    private fun sane(s: String?, max: Int): String? = s?.takeIf { it.length in 1..max && it.none(Char::isISOControl) }
 }

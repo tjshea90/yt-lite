@@ -36,6 +36,11 @@ class Haptics(private val context: Context) {
         else -> null
     }
 
+    /** a tick or click as one of the motor's own primitives (Android 11 and up), null when this motor lacks it */
+    @androidx.annotation.RequiresApi(30)
+    private fun composed(v: Vibrator, prim: Pair<Int, Float>): VibrationEffect? =
+        if (v.areAllPrimitivesSupported(prim.first)) VibrationEffect.startComposition().addPrimitive(prim.first, prim.second).compose() else null
+
     /** true when it played; false leaves it to the system's own path */
     fun play(t: HapticFeedbackType): Boolean {
         val v = vibrator ?: return false
@@ -50,14 +55,13 @@ class Haptics(private val context: Context) {
                     Kind.Heavy -> VibrationEffect.Composition.PRIMITIVE_CLICK to 1f
                     Kind.Double -> null
                 } else null
-                if (prim != null && v.areAllPrimitivesSupported(prim.first))
-                    VibrationEffect.startComposition().addPrimitive(prim.first, prim.second).compose()
-                else VibrationEffect.createPredefined(when (k) {
-                    Kind.LightTick, Kind.Tick -> VibrationEffect.EFFECT_TICK
-                    Kind.Click -> VibrationEffect.EFFECT_CLICK
-                    Kind.Heavy -> VibrationEffect.EFFECT_HEAVY_CLICK
-                    Kind.Double -> VibrationEffect.EFFECT_DOUBLE_CLICK
-                })
+                (if (prim != null && Build.VERSION.SDK_INT >= 30) composed(v, prim) else null)
+                    ?: VibrationEffect.createPredefined(when (k) {
+                        Kind.LightTick, Kind.Tick -> VibrationEffect.EFFECT_TICK
+                        Kind.Click -> VibrationEffect.EFFECT_CLICK
+                        Kind.Heavy -> VibrationEffect.EFFECT_HEAVY_CLICK
+                        Kind.Double -> VibrationEffect.EFFECT_DOUBLE_CLICK
+                    })
             } else {
                 // Android 8 and 9: no predefined effects, a short pulse of the right strength
                 val (ms, amp) = when (k) { Kind.LightTick -> 8L to 60; Kind.Tick -> 10L to 110; Kind.Click -> 16L to 180; Kind.Heavy -> 28L to 255; Kind.Double -> 18L to 200 }

@@ -12,9 +12,13 @@ object Lyrics {
     /** [lines] carry times when [synced]; else they are the plain lyrics, one line each with time 0 */
     data class Found(val lines: List<Line>, val synced: Boolean)
 
-    // only touched from the main thread (the lyrics view asks)
-    private val cache = HashMap<String, Found>()
-    private val missing = HashSet<String>()
+    // only touched from the main thread (the lyrics view asks). Bounded: hours of radio must not grow them without end.
+    private const val KEEP = 40
+    private const val KEEP_MISSING = 200
+    private val cache = object : LinkedHashMap<String, Found>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Found>?): Boolean = size > KEEP
+    }
+    private val missing = LinkedHashSet<String>()
 
     /** null: none found (or no connection) */
     suspend fun find(s: Song): Found? {
@@ -22,7 +26,11 @@ object Lyrics {
         if (s.id in missing) return null
         // a failed request (offline) is asked again next time; "none there" is remembered
         val found = try { youTube(s.id) } catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
-        if (found != null) cache[s.id] = found else missing += s.id
+        if (found != null) cache[s.id] = found
+        else {
+            if (missing.size >= KEEP_MISSING) missing.remove(missing.first())
+            missing += s.id
+        }
         return found
     }
 

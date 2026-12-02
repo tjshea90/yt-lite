@@ -216,6 +216,9 @@ private object ChannelAvatars {
 /** Thumbnail with the length badge and a red bar for how much you've watched. */
 @Composable
 fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int = 16) {
+    // not observed (as in the original): the bar shows the position as of when the card was built; observing it would recompose
+    // every card on screen each time a position is saved
+    @Suppress("StateFlowValueCalledInComposition")
     val pos = app.store.lib.state.value.pos[v.id]
     Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(rounded.dp))) {
         if (v.author.endsWith("- Topic") || v.author.endsWith("- 주제")) {

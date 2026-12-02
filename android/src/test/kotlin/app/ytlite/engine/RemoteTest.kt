@@ -33,4 +33,21 @@ class RemoteTest {
         assertEquals(30, list.first().extra["androidSdkVersion"])
         assertEquals("x", list.first().extra["osName"])
     }
+
+    @Test fun textThatCouldSplitAHeaderOrIsAbsurdlyLongIsLeftOut() {
+        val bad = "ua\\nX-Injected: 1"   // JSON: a line break inside the user agent
+        val long = "x".repeat(500)
+        val list = Remote.clients("""{"players": [
+            {"name": "A", "version": "1", "id": 1, "userAgent": "$bad"},
+            {"name": "B", "version": "1", "id": 0, "userAgent": "ua"},
+            {"name": "C", "version": "$long", "id": 3, "userAgent": "ua"},
+            {"name": "D", "version": "1", "id": 4, "userAgent": "ua", "extra": {"osName": "x\ny"}}]}""")
+        assertEquals(listOf("D"), list!!.map { it.name })
+        assertEquals("xy", list.first().extra["osName"])
+    }
+
+    @Test fun onlyTheFirstDozenPlayersAreKept() {
+        val many = (1..30).joinToString(",") { """{"name": "P$it", "version": "1", "id": $it, "userAgent": "ua"}""" }
+        assertEquals(12, Remote.clients("""{"players": [$many]}""")!!.size)
+    }
 }

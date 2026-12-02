@@ -86,17 +86,25 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
 
     /**
      * The YouTube fixes (the client list, see [Remote]): fetched when the app opens, at most once a day unless [now];
-     * [quiet]: say nothing when there is nothing to say. A failed fetch is tried again at the next opening.
+     * [quiet]: say nothing when there is nothing to say. A failed fetch is tried again at the next opening, but never while one is
+     * still under way (the activity and the first screen both ask) and not more than once an hour (offline, or the file not there yet).
      */
     fun checkForUpdates(now: Boolean = false, quiet: Boolean = true) {
         val set = store.settings.value
-        if (!now && (!set.checkUpdates || Sys.nowMs() - set.checkedAt < Remote.DAY)) return
+        if (!now) {
+            if (!set.checkUpdates || Sys.nowMs() - set.checkedAt < Remote.DAY) return
+            if (Sys.nowMs() - lastFixTry < 3_600_000L) return
+        }
+        if (!fixCheckRunning.compareAndSet(false, true)) return
+        lastFixTry = Sys.nowMs()
         scope.launch {
-            val ok = Remote.refreshClients()
+            val ok = try { Remote.refreshClients() } finally { fixCheckRunning.set(false) }
             if (ok) store.settings.update { it.copy(checkedAt = Sys.nowMs()) }
             if (!quiet) toast(tr(if (ok) "YouTube fixes are up to date" else "Couldn't check for YouTube fixes"))
         }
     }
+    private val fixCheckRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var lastFixTry = 0L
 
     val feed = Feed(store)
     val rec = Recommender(store, feed)
