@@ -42,6 +42,11 @@ object SponsorBlock {
         } catch (_: Throwable) {
             return emptyList()       // 404: nobody marked anything under this prefix
         }
+        return parseSegments(body, id)
+    }
+
+    /** the parts of [id] in SponsorBlock's answer, which covers every video under the hash prefix that was asked for */
+    internal fun parseSegments(body: String, id: String): List<Segment> {
         val hit = runCatching { parse(body) }.getOrNull().arr.firstOrNull { it.at("videoID").str == id } ?: return emptyList()
         return hit.at("segments").arr.mapNotNull { s ->
             val cat = s.at("category").str ?: return@mapNotNull null
@@ -51,6 +56,9 @@ object SponsorBlock {
             val start = a.getOrNull(0).str?.toDoubleOrNull() ?: return@mapNotNull null
             val end = a.getOrNull(1).str?.toDoubleOrNull() ?: start
             Segment(s.at("UUID").str ?: "$cat$start", cat, (start * 1000).toLong(), (end * 1000).toLong())
-        }.sortedBy { it.startMs }
+        }.sortedBy { it.startMs }.take(MAX_PARTS)
     }
+
+    /** the player looks through these every half second: a video has a few dozen at most */
+    private const val MAX_PARTS = 200
 }

@@ -16,15 +16,21 @@ object Dislikes {
     suspend fun votes(id: String): Votes? {
         cache[id]?.let { return it }
         if (!ID.matches(id)) return null
-        val d = try {
-            parse(Net.get("https://returnyoutubedislikeapi.com/votes?videoId=$id"))
+        val body = try {
+            Net.get("https://returnyoutubedislikeapi.com/votes?videoId=$id")
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
             return null
         }
-        val v = Votes(d.at("likes").long ?: 0, d.at("dislikes").long ?: return null)
+        val v = parseVotes(body) ?: return null
         if (cache.size < 500) cache[id] = v
         return v
+    }
+
+    /** the counts in the answer; null when it has no dislikes figure (a video the service doesn't know) */
+    internal fun parseVotes(body: String): Votes? {
+        val d = runCatching { parse(body) }.getOrNull() ?: return null
+        return Votes(d.at("likes").long ?: 0, d.at("dislikes").long ?: return null)
     }
 }
