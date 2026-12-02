@@ -48,4 +48,5 @@ No Google Play Services on the tablet: no GMS/Firebase APIs, ever.
   only encrypted (Android Keystore) in app-private storage; send them only to youtube.com / google.com hosts.
 - Keep GPL-3.0 + upstream attribution (LICENSE, NOTICE.md). The app is **YT Lite** everywhere (label, strings, package `app.ytlite`, id `io.github.tjshea90.ytlite`);
   the only "TubeHaus" text left is credit to the upstream author. Prefer deleting code to adding dependencies; check APK size after each change.
-- Commits made by Claude end with the attribution trailers given in the session's system reminder.
+- Commits made by Claude end with the attribution trailers given in the session's system reminder: write those lines once per session to `.checkpoint/trailers`
+  (untracked; `tools/checkpoint.sh` appends them to every checkpoint; without the file it adds a generic co-author line).

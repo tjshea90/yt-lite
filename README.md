@@ -38,7 +38,7 @@ only the list of client versions the app presents to YouTube, so a fix for a You
 
 Download the APK from the [Releases](https://github.com/tjshea90/yt-lite/releases) page and open it on the tablet (allow installs from your browser or file manager).
 The package is `io.github.tjshea90.ytlite`, so it installs **next to** the older "TubeHaus Go" build and does not share its data: sign in again.
-Each build has a higher version code than the one before and is signed with the same key, so a newer APK installs over an older one.
+The version code is the time of the newest commit, so a newer build always has a higher one (also after a squash-merge), and every build is signed with the same key: a newer APK installs over an older one.
 
 ## Build
 
@@ -53,8 +53,9 @@ python3 tools/apicheck.py               # after assembleDebug: calls to APIs tha
 `-Pabi=all` keeps every CPU architecture (to try the app on an emulator or a phone).
 
 The release APK is signed with `signing/ytlite.keystore`, which is committed on purpose with the password `android`: it only keeps every build's signature the same, it is
-**not secret**. Anyone can therefore sign an APK that Android accepts as an update to yours. That is acceptable for a personal, sideloaded app; if you distribute it more widely,
-generate your own key and keep it out of the repository.
+**not secret**. Anyone can therefore build an APK that Android accepts as an update to yours, and such an update could read the app's data, the encrypted sign-in tokens included. That needs you to
+install that APK yourself, which is acceptable for a personal, sideloaded app (many hobby apps ship a debug key the same way); if you distribute it more widely, generate your own key, keep it out of
+the repository (a CI secret) and note that switching keys means uninstalling the old build first, which deletes its local data.
 
 ## For contributors (and for Claude Code sessions)
 

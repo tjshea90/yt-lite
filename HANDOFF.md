@@ -122,8 +122,8 @@ quality or the next best available); (b) no trackers / data lines to tubehaus or
 (e) remove: Settings → Your data → Import, Import from Google Takeout, Export; the whole Wellbeing category; Language/Region (always US + English);
 (f) a thorough speed/size/efficiency audit for the MT8168 (Android 10 Go, armeabi-v7a, 2 GB) and trim code/files that are unnecessary there without losing features.
 Decisions taken (so a cold session does not re-ask): applicationId `io.github.tjshea90.ytlite` (installs NEXT TO the old "TubeHaus Go"; sign-in must be redone, data does not carry over),
-Kotlin package `app.ytlite`, version `1.0.0`, versionCode = `git rev-list --count HEAD` (monotonic, so builds update over each other; CI checks out with `fetch-depth: 0`; falls back to
-`app.versionCode` in `gradle.properties` when there is no git), keystore re-generated as `signing/ytlite.keystore` (still committed + non-secret: a PUBLIC repo means anyone can sign an
+Kotlin package `app.ytlite`, version `1.0.0`, versionCode = seconds from 2025-01-01 to the newest commit (`git log -1 --format=%ct`; monotonic, so builds update over each other, and a squash-merge or rebase cannot
+lower it the way a commit COUNT could; a shallow clone is enough for CI; falls back to `app.versionCode` in `gradle.properties` when there is no git), keystore re-generated as `signing/ytlite.keystore` (still committed + non-secret: a PUBLIC repo means anyone can sign an
 APK Android accepts as an update, and such an "update" keeps access to the app's Keystore-encrypted tokens — fine for a personal sideloaded app, switch to a CI secret key if it is ever
 distributed; the user must be told). `Remote.kt` fetches `https://raw.githubusercontent.com/tjshea90/yt-lite/main/clients.json` (our own file; `.github/workflows/sync-clients.yml`
 copies upstream's weekly, validated with jq; it only exists on `main` once the branch is merged). LICENSE is **GPL-3.0** (upstream's — earlier notes saying AGPL were wrong): keep LICENSE +
@@ -149,9 +149,11 @@ Plan / order (each = one checkpoint):
        Kotlin no-assertion flags, EmojiCompat start-up task removed from the manifest, 104 unused imports removed. Measured on a release build: APK 6,983,586 B (M2c: 7,548,883), classes.dex 5.99 MB,
        Kotlin source 87 files / 24.1K lines (upstream 103 / 42.2K). Dex by library ≈ compose 1.52 MB, app 1.28 MB, media3 1.17 MB. `TvSettingsScreen`/`tvKey` show up in R8's `usage.txt` (dead branches removed).
        Decided NOT worth it: custom ExoPlayer extractor list (~100 KB), dropping `media3-ui`, license files (30 KB), `PublicSuffixDatabase`, MANAGE_EXTERNAL_STORAGE (no effect on API 29), taste-profile export.
+6b. [x] Review pass (`code-review` skill, high, whole branch): no correctness bug; fixed lyrics-cache bound, versionCode scheme, update-check gating, PiP gating, client-list sanity limits (app + workflow), lint errors
+       (Haptics `@RequiresApi(30)` helper, manifest `tools:ignore`, Thumb suppress), per-session commit trailers (`.checkpoint/trailers`, see CLAUDE.md). Accepted + written in AUDIT.md §4/§8: committed signing key, loopback server, sound-only background.
 7. [ ] Final verify (run once, in this order, after the last code change): `./gradlew --console=plain :android:assembleDebug && python3 tools/apicheck.py` (0 unreviewed) · `:android:testDebugUnitTest`
-       (36 tests, 1 skipped = the live one) · `:android:assembleRelease` (check: size vs 6,983,586, `aapt2 dump badging` package/label/versionCode, `apksigner verify`, manifest still has no EmojiCompat initializer,
-       `assets/dexopt/baseline.prof` present) · secrets scan of the tree and history before the repo goes public (the keystore is the only intentional key; no token/cookie/API key anywhere) ·
+       (38 tests, 1 skipped = the live one; `RemoteTest` has 5) · `:android:assembleRelease` (check: size vs 6,983,586, `aapt2 dump badging` package/label/versionCode, `apksigner verify`, manifest still has no EmojiCompat initializer,
+       `assets/dexopt/baseline.prof` present) · `:android:lintRelease` (0 errors expected, see AUDIT.md §8) · secrets scan of the tree and history before the repo goes public (the keystore is the only intentional key; no token/cookie/API key anywhere) ·
        update this file + AUDIT.md with the final numbers · `bash tools/checkpoint.sh --tag m3-ytlite "milestone(m3-ytlite): YT Lite — ..."` (the message MUST start with `milestone(m3-ytlite):`; CI only
        publishes a Release for a push to `main`, i.e. after the user merges the branch — tag/branch pushes beyond `ccr-08246583-9xx85y` are not allowed here) · `SendUserFile` the release APK.
 8. [ ] Rename the repo + make it public LAST, only after 7: `gh api -X PATCH repos/tjshea90/tubehaus-go -f name=yt-lite -F private=false` (REST only; if the proxy refuses, give the user the two clicks:

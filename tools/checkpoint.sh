@@ -54,10 +54,14 @@ if [ $auto -eq 1 ]; then
   git commit -q -m "wip: autosave $(date -u +%FT%TZ)" >/dev/null 2>&1
 else
   case "$tag" in "") :;; *) case "$msg" in milestone\(*) :;; *) msg="milestone($tag): ${msg:-milestone}";; esac;; esac
+  # The trailers are THIS session's own: the system reminder gives them; write them once per session to .checkpoint/trailers
+  # (untracked) and every checkpoint uses them. Without that file: a generic co-author line (+ the session line when CLAUDE_SESSION_URL is set).
+  TRAILERS=$(cat "$S/trailers" 2>/dev/null)
+  [ -z "$TRAILERS" ] && TRAILERS="Co-Authored-By: Claude <noreply@anthropic.com>${CLAUDE_SESSION_URL:+
+Claude-Session: $CLAUDE_SESSION_URL}"
   git commit -q -m "${msg:-checkpoint}
 
-Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
-Claude-Session: ${CLAUDE_SESSION_URL:-https://claude.ai/code/session_01UWi8ZvaRU6HpoVQRin4Lrh}" >/dev/null 2>&1
+$TRAILERS" >/dev/null 2>&1
 fi
 [ -n "$tag" ] && git tag -f -a "$tag" -m "${msg:-milestone $tag}" >/dev/null 2>&1
 

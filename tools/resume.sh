@@ -16,6 +16,7 @@ else
   echo "   git remote add origin https://github.com/tjshea90/yt-lite && git push -u origin main"
 fi
 [ -f .checkpoint/push_status ] && echo "Last push: $(cat .checkpoint/push_status)"
+[ -s .checkpoint/trailers ] || echo "Commit trailers: not set for this session -> checkpoints get a generic co-author line. Write the trailers your system reminder gives (Co-Authored-By..., Claude-Session...) to .checkpoint/trailers."
 n=$(git status --porcelain | wc -l); echo "Uncommitted files: $n"
 bash tools/autosave-loop.sh start 2>/dev/null | head -1
 echo; echo "--- Recent commits ---"; git log --oneline -n $([ $brief = 1 ] && echo 8 || echo 20) 2>/dev/null

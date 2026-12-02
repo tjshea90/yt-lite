@@ -58,6 +58,12 @@ Deleting them from the source is cosmetic and was left alone to keep the diff re
 * `MANAGE_EXTERNAL_STORAGE` permission: only used when the user picks a download folder outside the app's own; has no effect on Android 10 (it was introduced in API 30).
 * `Platform` members that only Cast (a TV on the Wi-Fi) still implements (volume, mute): not dead.
 * Taste-profile export/import (Settings → Your data → What the app learned about you): you listed three rows, this is another feature; say the word and it goes.
+* The loopback server for live-stream rewind (`LiveDvr`: 127.0.0.1 only, one thread per connection, no password): it only carries public live-stream playlists and segments (no cookies, no tokens) and
+  is the small replacement of upstream's own server, so the worst another app on the tablet can do is open connections and waste memory. A cap on handler threads could break rewind in ways that
+  cannot be tested here, so it stays as it is.
+* Background play is sound only: when the app is not on screen the video track is switched off (the hardware decoder is released: a 2 GB Go tablet kills what it has to hold), and coming back switches it on.
+  A short detour (the system folder picker, say) can therefore stall the picture for a moment until the next sync sample. A deliberate trade-off.
+* The resume bar on a thumbnail reads the position once, as the card is built (upstream's behaviour; observing it would recompose every card on every save). Lint's `StateFlowValueCalledInComposition` is suppressed there with a comment.
 
 ## 5. Network surface after this audit
 
@@ -82,3 +88,15 @@ adb shell cmd package compile -m speed-profile -f io.github.tjshea90.ytlite   # 
 adb shell dumpsys package io.github.tjshea90.ytlite | grep -i "status="       # confirm "speed-profile"
 adb shell dumpsys gfxinfo io.github.tjshea90.ytlite                    # jank while scrolling Home
 ```
+
+## 8. Review and lint (final pass)
+
+* **Code review** (the `code-review` skill, "high", over the whole branch against `main`): no confirmed correctness bug. Findings acted on: the lyrics cache and its "none found" set are bounded now (40 / 200 entries);
+  `versionCode` is the newest commit's time instead of a commit count (a squash-merge could have made a count smaller than an installed build, and Android refuses that as a downgrade);
+  the client-list check no longer fires twice at start nor more than once an hour while it fails (offline, or the file not on `main` yet); picture-in-picture is only attempted where the device has it (Go has not);
+  `Remote.clients` and the weekly workflow both refuse oversized or control-character text in the list; checkpoint commits use the session's own trailers.
+  Findings accepted and written up above: the committed signing key (README, NOTICE and the final report say what a public repository means for it), the loopback server, the sound-only background trade-off.
+* **`./gradlew :android:lintRelease`** (the full lint; the release build only runs the fatal subset): before this pass 6 errors in 3 kinds, none a crash on Android 10. `NewApi` ×4 in `Haptics` (API-30 vibration
+  primitives: guarded by `SDK_INT >= 30`, but not where lint could see it; now in a `@RequiresApi(30)` helper), `MissingClass` ×1 (the manifest's override of `androidx.startup.InitializationProvider` that removes EmojiCompat's
+  start-up task: the class is in the dex, lint just cannot see that library on its compile classpath; `tools:ignore`), `StateFlowValueCalledInComposition` ×1 (above). The warnings that remain are style (`ObsoleteSdkInt`, `UseKtx`,
+  `AutoboxingStateCreation` hints…) and have no size or speed effect worth a risky edit.

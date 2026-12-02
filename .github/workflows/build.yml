@@ -14,8 +14,7 @@ jobs:
     if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'wip:')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }   # the app's versionCode counts commits
+      - uses: actions/checkout@v4   # the app's versionCode is the newest commit's time: a shallow clone is enough
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
       - uses: gradle/actions/setup-gradle@v4

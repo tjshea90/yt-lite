@@ -6,11 +6,13 @@ plugins {
 }
 
 val appVersion = providers.gradleProperty("app.version").get()
-// versionCode = the number of commits: every build is newer than the one before it, so each installs over the last
-// (app.versionCode in gradle.properties is only the fallback for a source tarball with no git)
+// versionCode = seconds from 2025-01-01 to the newest commit: every build is newer than the one before it, so each installs over the last,
+// and a squash-merge or a rebase cannot make it smaller (a commit COUNT could, and Android refuses a lower versionCode as a downgrade).
+// Fits an Int until 2093. app.versionCode in gradle.properties is only the fallback for a source tarball with no git.
 val appVersionCode = runCatching {
-    providers.exec { commandLine("git", "rev-list", "--count", "HEAD"); isIgnoreExitValue = true }.standardOutput.asText.get().trim().toInt()
-}.getOrNull() ?: providers.gradleProperty("app.versionCode").get().toInt()
+    providers.exec { commandLine("git", "log", "-1", "--format=%ct", "HEAD"); isIgnoreExitValue = true }
+        .standardOutput.asText.get().trim().toLong().minus(1_735_689_600L).toInt()
+}.getOrNull()?.takeIf { it > 0 } ?: providers.gradleProperty("app.versionCode").get().toInt()
 val okHttpVersion = providers.gradleProperty("okhttp.version").get()
 
 android {
