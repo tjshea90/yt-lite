@@ -74,6 +74,18 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <!-- EmojiCompat looks for a downloadable emoji font from Google Play Services at every start; this tablet has none, so it
+             would only cost a background task. The system's own emoji are drawn as they are. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+                tools:node="remove" />
+        </provider>
+
         <service
             android:name=".PlaybackService"
             android:exported="true"
