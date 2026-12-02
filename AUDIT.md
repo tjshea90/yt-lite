@@ -20,7 +20,7 @@ App code in the dex (estimate, `apkanalyzer`): 1.28 MB, was 1.47 MB at M3 start.
 Where the dex is now (apkanalyzer estimates, so they add up to about 5.1 MB): androidx.compose 1.52 MB · app 1.28 MB · media3 1.17 MB (exoplayer 454 KB, extractor 253 KB,
 session 222 KB, common 153 KB, ui 50 KB) · kotlinx 171 KB · kotlin 138 KB · okhttp3 135 KB · coil3 92 KB · recyclerview 95 KB (pulled in by `PlayerView`) · okio 52 KB.
 Outside the dex: `libquickjs.so` 625 KB (stored uncompressed, the link solver for a WebView that is too old), `yt.solver.lib.min.js` 46 KB, `PublicSuffixDatabase.list` 42 KB (OkHttp),
-`resources.arsc` 56 KB, all `res/` 158 KB. The dex and `.so` are stored uncompressed on purpose (minSdk 29): no extract step, mapped straight from the APK.
+`resources.arsc` 56 KB, all `res/` 158 KB. The dex and the `.so` are stored uncompressed (AGP's default for minSdk 29: no extract step, mapped straight from the APK), so the APK size is also the install size.
 
 ## 2. What was removed, and why it matters on this tablet
 
@@ -36,8 +36,7 @@ Outside the dex: `libquickjs.so` 625 KB (stored uncompressed, the link solver fo
 | `kotlin/**.kotlin_builtins` in the APK | metadata only `kotlin-reflect` reads; there is no reflection in the app (−12 KB) |
 | 104 unused imports | hygiene (no size effect) |
 
-Proof that the TV branches fold: `android/build/outputs/mapping/release/usage.txt` (R8's list of what it removed) contains `SettingsScreenKt$TvSettingsScreen…` and 13 more
-generated classes of that function; across the app R8 removed 228 whole classes and members of 1,086 more (largest groups: `PlayerControlsKt` 48 classes, `SettingsScreenKt` 21,
+Proof that the TV branches fold: `android/build/outputs/mapping/release/usage.txt` (R8's list of what it removed) has 15 entries for `TvSettingsScreen` / `tvKey` (the function and its generated lambda classes); across the app R8 removed 228 whole classes and members of 1,086 more (largest groups: `PlayerControlsKt` 48 classes, `SettingsScreenKt` 21,
 `PlayerExtrasKt` 17). The source still has the `if (TV)` / `if (!TOUCH)` branches (about 100 lines of them in `SettingsScreen`, `App`, `PlayerControls`); they cost nothing in the APK.
 Deleting them from the source is cosmetic and was left alone to keep the diff reviewable.
 
@@ -55,7 +54,7 @@ Deleting them from the source is cosmetic and was left alone to keep the diff re
 
 * Custom ExoPlayer extractor/subtitle lists (~100 KB of dex): the default factories are referenced by name; a custom build trades risk for 1.4 % of the dex.
 * Dropping `media3-ui` (`PlayerView`, `SubtitleView`, `AspectRatioFrameLayout`: 50 KB + recyclerview 95 KB): would mean writing a video surface and subtitle renderer; not without a device to test on.
-* `PublicSuffixDatabase.list` (42 KB, OkHttp) and license files (30 KB): small, and the first is read by OkHttp's cookie rules.
+* `PublicSuffixDatabase.list` (42 KB compressed, OkHttp) and the license files (30 KB): 0.6 % of the APK; excluding the first is only safe if nothing ever asks OkHttp for a registrable domain, which cannot be proven without running the app.
 * `MANAGE_EXTERNAL_STORAGE` permission: only used when the user picks a download folder outside the app's own; has no effect on Android 10 (it was introduced in API 30).
 * `Platform` members that only Cast (a TV on the Wi-Fi) still implements (volume, mute): not dead.
 * Taste-profile export/import (Settings → Your data → What the app learned about you): you listed three rows, this is another feature; say the word and it goes.
@@ -65,7 +64,7 @@ Deleting them from the source is cosmetic and was left alone to keep the diff re
 youtube.com / youtubei / googlevideo.com / ytimg.com / google.com / googleusercontent hosts (the app's job), LAN Google Cast discovery (mDNS, local), 127.0.0.1 (live DVR),
 and **one** other host: `raw.githubusercontent.com/tjshea90/yt-lite/main/clients.json`, fetched at most once a day when "Check for YouTube fixes" is on (Settings → About; off = never).
 It carries only the list of InnerTube client versions the app should present to YouTube (it is what keeps playback working when YouTube changes something), nothing is sent about you.
-No analytics, crash reporting, ads, push or Firebase libraries are in the app (dex scan: no `com.google.firebase`, `com.google.android.gms`, `io.sentry`, `com.facebook`, `com.adjust`, …).
+No analytics, crash reporting, ads, push or Firebase libraries are in the app (dex scan of every package: no firebase, gms, sentry, facebook, adjust, crashlytics, appsflyer, mixpanel, amplitude, bugsnag, datadog; `com.google.*` is Guava 62 KB (media3 needs it) and 1.6 KB of Accompanist, `androidx.media3.exoplayer.analytics` is ExoPlayer's local event listener, not telemetry).
 
 ## 6. Not verified (needs the tablet)
 
