@@ -52,10 +52,6 @@ object YouTube {
 
     // ------------------------------------------------------------------ player
     /**
-     * The streams of one video: through the connected TubeHaus server when there is one
-     * (see [ServerVideo]), and from this device when there isn't or the server can't.
-     */
-    /**
      * The way to play videos picked in the player (Settings → Playback method): "" the usual order, else one of
      * [methods]. A picked one is asked straight from this device, nothing else tried, so a video it can't play says so.
      */
@@ -79,16 +75,9 @@ object YouTube {
             "SABR" -> if (Sabr.available) return sabr(id)
             "TV" -> if (Cipher.available) return tv(id)
         }
-        // a test build that plays everything the SABR way (TUBEHAUS_SABR_ONLY / -PsabrOnly): no other client, no server
+        // a test build that plays everything the SABR way (TUBEHAUS_SABR_ONLY / -PsabrOnly): no other client
         if (Sabr.only && Sabr.available) return sabr(id)
-        if (!ServerVideo.plays) return liveOr(id, device(id))
-        return try {
-            liveOr(id, ServerVideo.stream(id))
-        } catch (e: YtError) {
-            // the server is down or YouTube refused it: this device may still get through,
-            // and when it can't either, the server's reason is the one worth showing
-            try { liveOr(id, device(id)) } catch (x: Exception) { if (x is kotlinx.coroutines.CancellationException) throw x; throw e }
-        }
+        return liveOr(id, device(id))
     }
 
     @Volatile private var warming = false
@@ -631,5 +620,5 @@ object YouTube {
     /** WebVTT text of a caption track, optionally machine-translated to [to]. */
     fun captionUrl(c: Caption, to: String? = null): String =
         if (c.url.startsWith("file:")) c.url        // saved with a download: as it is
-        else ServerVideo.captionUrl(c, to) ?: c.url + "&fmt=vtt" + (to?.takeIf { it != c.lang.substringBefore('-') }?.let { "&tlang=$it" } ?: "")
+        else c.url + "&fmt=vtt" + (to?.takeIf { it != c.lang.substringBefore('-') }?.let { "&tlang=$it" } ?: "")
 }

@@ -6,7 +6,6 @@ import app.tubehaus.engine.Quality
 import app.tubehaus.data.Store
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
-import app.tubehaus.engine.SponsorBlock
 import app.tubehaus.engine.Sys
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.background
@@ -112,7 +111,6 @@ private fun cats(app: AppState) = listOfNotNull(
     Cat("music", Sym.Music, "Music", "Sound only, lyrics"),
     Cat("focus", Sym.Feed, "Feeds & focus", "Home, Shorts, thumbnails, what's under the video"),
     Cat("home", Sym.Home, "Home page", "Continue watching, Shorts, your interests, its rows"),
-    Cat("integrations", Sym.Extension, "Integrations", "SponsorBlock, DeArrow, dislikes"),
     Cat("wellbeing", Sym.Wellbeing, "Wellbeing", "Watch time and break reminders"),
     Cat("data", Sym.Database, "Your data", "History, import and export, TubeHaus server"),
     // the computer's own: only where TubeHaus has a tray icon (Windows)
@@ -125,13 +123,13 @@ fun catTitleOf(key: String) = catTitle(key)
 
 private fun catIcon(key: String): Symbol = when (key) {
     "account" -> Sym.Person; "display" -> Sym.Palette; "language" -> Sym.Language; "player" -> Sym.PlayCircle; "quality" -> Sym.HighQuality
-    "music" -> Sym.Music; "focus" -> Sym.Feed; "integrations" -> Sym.Extension; "wellbeing" -> Sym.Wellbeing
+    "music" -> Sym.Music; "focus" -> Sym.Feed; "wellbeing" -> Sym.Wellbeing
     "data" -> Sym.Database; "home" -> Sym.Home; "system" -> Sym.Tune; else -> Sym.Info
 }
 
 private fun catTitle(key: String): String = when (key) {
     "account" -> tr("YouTube account"); "display" -> tr("Display & theme"); "language" -> tr("Region"); "player" -> tr("Player & playback")
-    "quality" -> tr("Quality"); "music" -> tr("Music"); "focus" -> tr("Feeds & focus"); "home" -> tr("Home page"); "integrations" -> tr("Integrations")
+    "quality" -> tr("Quality"); "music" -> tr("Music"); "focus" -> tr("Feeds & focus"); "home" -> tr("Home page")
     "wellbeing" -> tr("Wellbeing"); "data" -> tr("Your data"); "system" -> tr("System"); "about" -> tr("About"); else -> tr("Settings")
 }
 
@@ -667,36 +665,9 @@ private fun SettingsRows(
                 }
             }
         }
-        // ------------------------------------------------------------------ integrations
-        r.group("integrations", "SponsorBlock")
-        if (app.platform.linkSettings) r.row("integrations", tr("Open YouTube links in TubeHaus") + " links youtube open") {
+        // Android 12+: the YouTube addresses are turned on by hand under "Open by default"
+        if (app.platform.linkSettings) r.row("player", tr("Open YouTube links in TubeHaus") + " links youtube open") {
             SItem(tr("Open YouTube links in TubeHaus"), tr("Android asks for this once: under \"Open by default\", turn on the YouTube addresses")) { app.platform.openLinkSettings() }
-        }
-        r.row("integrations", "SponsorBlock sponsor skip") {
-            Column {
-                Toggle("SponsorBlock", tr("Skips sponsors and other parts people marked inside videos (sponsor.ajay.app). Only 4 characters of a hash are sent, not the video"), s.sponsor) { b -> set { it.copy(sponsor = b) } }
-                Note(tr("Switched on: skipped by itself. Off: a button offers to skip it."))
-            }
-        }
-        for (c in SponsorBlock.CATS) r.row("integrations", tr(c.label) + " SponsorBlock") {
-            Box(Modifier.padding(start = 24.dp).alpha(if (s.sponsor) 1f else 0.4f)) {
-                Toggle(tr(c.label), "", c.key in s.sponsorCats, enabled = s.sponsor) { b ->
-                    set { it.copy(sponsorCats = if (b) (it.sponsorCats + c.key).distinct() else it.sponsorCats - c.key) }
-                }
-            }
-        }
-        r.group("integrations", tr("Titles and votes"))
-        // DeArrow: no clickbait; its thumbnails can be switched off on their own
-        r.row("integrations", "DeArrow clickbait " + tr("Titles and thumbnails people chose instead of clickbait (dearrow.ajay.app). Only 4 characters of a hash are sent, not the video")) {
-            Toggle("DeArrow", tr("Titles and thumbnails people chose instead of clickbait (dearrow.ajay.app). Only 4 characters of a hash are sent, not the video"), s.dearrow) { b -> set { it.copy(dearrow = b) } }
-        }
-        r.row("integrations", tr("DeArrow thumbnails") + " DeArrow") {
-            Box(Modifier.padding(start = 24.dp).alpha(if (s.dearrow) 1f else 0.4f)) {
-                Toggle(tr("DeArrow thumbnails"), tr("A frame people picked, straight from DeArrow's server"), s.dearrowThumbs, enabled = s.dearrow) { b -> set { it.copy(dearrowThumbs = b) } }
-            }
-        }
-        r.row("integrations", tr("Show dislikes") + " Return YouTube Dislike") {
-            Toggle(tr("Show dislikes"), tr("An estimate from Return YouTube Dislike (returnyoutubedislikeapi.com), which is sent the video's ID"), s.showDislikes) { b -> set { it.copy(showDislikes = b) } }
         }
         // ------------------------------------------------------------------ wellbeing
         r.row("wellbeing", tr("Watch time") + " stats statistics recap") {
@@ -734,8 +705,6 @@ private fun SettingsRows(
         r.row("data", tr("Clear watch history") + " history") { SItem(tr("Clear watch history"), "") { dialog = "clear" } }
         r.group("data", tr("People on this device"))
         r.row("data", tr("People on this device") + " family household profile account switch user") { PeopleItems(app) }
-        r.group("data", tr("TubeHaus server"))
-        r.row("data", tr("TubeHaus server") + " sync server") { ServerItems(app) { dialog = "server" } }
         // ------------------------------------------------------------------ system (Windows: the tray, notifications)
         // starting with Windows, in the tray (read from Windows itself, where the switch lives)
         if (app.platform.canAutostart) r.row("system", tr("Start with Windows") + " startup autostart login boot tray") {
@@ -775,37 +744,12 @@ private fun SettingsRows(
             Toggle(tr("Check for YouTube fixes"), tr("Each time the app opens, a small file from GitHub with fixes for when YouTube changes something. Nothing about you is sent."), s.checkUpdates) { b -> set { it.copy(checkUpdates = b) } }
         }
         r.row("about", tr("Check now") + " update") { SItem(tr("Check now"), tr("Fetch the latest YouTube fixes")) { app.checkForUpdates(now = true, quiet = false) } }
-        app.platform.engineVersion()?.let { first ->
-            r.row("about", tr("Update the YouTube engine") + " engine") {
-                var engine by remember { mutableStateOf(first) }
-                var busy by remember { mutableStateOf(false) }
-                SItem(
-                    tr("Update the YouTube engine"),
-                    if (busy) tr("Checking…") else tr("Version {n}. Fixes for when YouTube changes something, without reinstalling the app").replace("{n}", engine.toString()),
-                ) {
-                    if (!busy) {
-                        busy = true
-                        app.scope.launch {
-                            val res = app.platform.updateEngine()
-                            busy = false
-                            when {
-                                res > 0 -> { engine = res; app.toast(tr("Engine updated to version {n}").replace("{n}", res.toString())) }
-                                res == 0 -> app.toast(tr("The engine is up to date"))
-                                else -> app.toast(tr("Couldn't reach GitHub. Try again later."))
-                            }
-                        }
-                    }
-                }
+        r.row("about", "TubeHaus version source code github") {
+            SItem("TubeHaus $VERSION", tr("Everything happens on this device: it talks to YouTube directly, with no tracking. An optional YouTube sign-in stays encrypted on this device. Your library and recommendations never leave it.")) {
+                app.platform.openExternal("https://github.com/tjshea90/yt-lite")
             }
         }
-        r.row("about", "TubeHaus version") {
-            SItem("TubeHaus $VERSION", tr("Everything happens on this device: it talks to YouTube directly, with no TubeHaus server and no tracking. An optional YouTube sign-in stays encrypted on this device. Your library and recommendations never leave it.")) {
-                app.platform.openExternal("https://github.com/biolend83/tubehaus/tree/android-app")
-            }
-        }
-        r.row("about", tr("Source code and updates") + " github") { SItem(tr("Source code and updates"), "github.com/biolend83/tubehaus") { app.platform.openExternal("https://github.com/biolend83/tubehaus/releases") } }
-        r.row("about", "Discord" + " community chat help") { SItem("Discord", tr("Help, bug reports, ideas and news")) { app.platform.openExternal(DISCORD) } }
-        r.row("about", tr("Disclaimer")) { SItem(tr("Disclaimer"), tr("TubeHaus is independent, free, open-source software, not affiliated with YouTube or Google. It doesn't host any videos and comes with no warranty. Downloaded videos are for your own viewing: sharing or re-uploading them is your own responsibility. Use it in line with your local laws and the terms of the services it connects to.")) { app.platform.openExternal("https://github.com/biolend83/tubehaus#disclaimer") } }
+        r.row("about", tr("Disclaimer")) { SItem(tr("Disclaimer"), tr("TubeHaus is independent, free, open-source software (AGPL-3.0, based on TubeHaus by biolend83), not affiliated with YouTube or Google. It doesn't host any videos and comes with no warranty. Downloaded videos are for your own viewing: sharing or re-uploading them is your own responsibility. Use it in line with your local laws and the terms of the services it connects to.")) {} }
         if (q.isNotEmpty() && r.count == 0) item { Empty(tr("No setting matches \"{q}\"").replace("{q}", q)) }
     }
     when (dialog) {
@@ -871,7 +815,6 @@ private fun SettingsRows(
             },
             confirmButton = { TextButton(onClick = { dialog = null }) { Text(tr("Cancel")) } },
         )
-        "server" -> ServerDialog(app) { dialog = null }
         "clear" -> AlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text(tr("Clear all watch history?")) },
@@ -941,145 +884,6 @@ private fun PeopleItems(app: AppState) {
             dismissButton = { TextButton(onClick = { removing = null }) { Text(tr("Cancel")) } },
         )
     }
-}
-
-/** Not connected: one line that opens [ServerDialog]. Connected: where, how the last sync went, sync now, disconnect. */
-@Composable
-private fun ServerItems(app: AppState, open: () -> Unit) {
-    val s by app.store.settings.state.collectAsState()
-    val problem by app.sync.problem.collectAsState()
-    val at by app.sync.syncedAt.collectAsState()
-    if (s.server.isEmpty()) {
-        SItem(tr("Connect to a TubeHaus server"),
-            tr("Share subscriptions, history and playlists with TubeHaus on your own server and your other devices"), open)
-        return
-    }
-    Column {
-        val status = when {
-            !problem.isNullOrEmpty() -> serverProblem(problem!!)
-            at > 0 -> tr("Synced at {t}").replace("{t}", Sys.shortTime(at))
-            else -> tr("Syncing…")
-        }
-        SItem(tr("Connected to {s}").replace("{s}", s.server.substringAfter("://")), status, open)
-        Toggle(tr("Play videos through the server"), tr("Off: videos come straight from YouTube to this device, and the server keeps only your library in sync"), s.serverPlayback) { b ->
-            app.store.settings.update { it.copy(serverPlayback = b) }
-        }
-        SItem(tr("Sync now"), tr("Changes on this device go to the server within seconds; changes elsewhere arrive when the app opens and every few minutes")) {
-            app.sync.refreshSoon()
-        }
-        SItem(tr("Disconnect"), tr("This device keeps its copy of the library")) { app.sync.disconnect() }
-    }
-}
-
-private fun serverProblem(code: String) = when (code) {
-    "address" -> tr("That doesn't look like a web address")
-    "login" -> tr("The user name or password is wrong")
-    "public" -> tr("This is a public instance: it keeps libraries in each browser, so there is nothing to sync")
-    "notTubeHaus" -> tr("No TubeHaus server answered there")
-    "noBrowserSignIn" -> tr("This server has no accounts, or is older than 1.6.5: use the user name and password")
-    "expired" -> tr("Nobody pressed Allow in time. Try again")
-    "cert" -> tr("The server's certificate isn't trusted. Add its CA certificate with Add certificate")
-    else -> tr("Couldn't reach the server") + (code.substringAfter("network: ", "").takeIf { it.isNotEmpty() }?.let { "\n($it)" } ?: "")
-}
-
-@Composable
-private fun ServerDialog(app: AppState, close: () -> Unit) {
-    val s = app.store.settings.value
-    var address by remember { mutableStateOf(s.server) }
-    var user by remember { mutableStateOf(s.serverUser) }
-    var pass by remember { mutableStateOf(s.serverPass) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var browser by remember { mutableStateOf<Pair<String, String>?>(null) }      // the page and its code, while waiting
-    var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    AlertDialog(
-        onDismissRequest = { if (!busy) close() },
-        title = { Text(tr("TubeHaus server")) },
-        text = {
-            // scrolls: on a TV the browser sign-in (single sign-on, nothing to type with the remote) is further down (#185)
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(tr("The address of your TubeHaus server (the web version). Your subscriptions, history and playlists from here are added to it, and from then on both stay the same."),
-                    style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(address, { address = it.trim() }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true,
-                    placeholder = { Text("tube.example.com") })
-                Text(tr("If the server asks for a login:"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
-                OutlinedTextField(user, { user = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(tr("User name")) })
-                PasswordField(app, pass, { pass = it }, Modifier.fillMaxWidth().padding(top = 4.dp))
-                if (Net.customCerts) {
-                val live = app.store.settings.state.collectAsState().value
-                Text(tr("Custom certificates (internal / local SSL):"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
-                Text(tr("{n} certificate(s) trusted for this server").replace("{n}", live.serverCerts.size.toString()),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp))
-                Row(Modifier.padding(top = 4.dp)) {
-                    TextButton(onClick = {
-                        app.platform.openTextFile { text ->
-                            if (text != null && text.isNotBlank()) {
-                                app.store.settings.update { it.copy(serverCerts = it.serverCerts + text) }
-                                app.toast(tr("Certificate added"))
-                            }
-                        }
-                    }) { Text(tr("Add certificate")) }
-                    if (live.serverCerts.isNotEmpty()) TextButton(onClick = {
-                        app.store.settings.update { it.copy(serverCerts = emptyList()) }
-                        app.toast(tr("Certificates cleared"))
-                    }) { Text(tr("Clear")) }
-                }
-                }
-                Text(tr("Or, for single sign-on (Authentik, ...) or to type nothing here:"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
-                val b = browser
-                if (b == null) {
-                    TextButton(enabled = !busy && address.isNotBlank(), onClick = {
-                        busy = true; error = null
-                        job = app.scope.launch {
-                            val e = app.sync.connectInBrowser(address, "TubeHaus " + tr("app")) { url, code ->
-                                browser = url to code
-                                app.platform.openExternal(url)
-                            }
-                            busy = false; browser = null
-                            if (e == null) { app.toast(tr("Connected: the library is shared with the server")); close() } else error = e
-                        }
-                    }) { Text(tr("Sign in with the browser")) }
-                } else {
-                    Text(tr("Sign in on the page that opened and press Allow. On a TV, open this on your phone:"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
-                    androidx.compose.foundation.text.selection.SelectionContainer {
-                        Text(b.first, style = MaterialTheme.typography.bodySmall, color = Blue, modifier = Modifier.padding(top = 4.dp))
-                    }
-                    Text(tr("Code") + ": " + b.second, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
-                }
-                error?.let { Text(serverProblem(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = !busy && address.isNotBlank(), onClick = {
-                busy = true; error = null
-                app.scope.launch {
-                    val e = app.sync.connect(address, user, pass)
-                    busy = false
-                    if (e == null) { app.toast(tr("Connected: the library is shared with the server")); close() } else error = e
-                }
-            }) { Text(if (busy) tr("Connecting…") else tr("Connect")) }
-        },
-        dismissButton = { TextButton(enabled = !busy || browser != null, onClick = { job?.cancel(); close() }) { Text(tr("Cancel")) } },
-    )
-}
-
-/**
- * A password box that takes keys as typed: on the desktop the input method is off while it has
- * the focus (with a Korean one on, a letter only arrived with the next key), and phones show
- * their password keyboard, without suggestions.
- */
-@Composable
-private fun PasswordField(app: AppState, value: String, onChange: (String) -> Unit, modifier: Modifier) {
-    var focused by remember { mutableStateOf(false) }
-    LaunchedEffect(focused) {
-        // after the text field has started its own input, which turns the input method back on
-        if (focused) { delay(80); app.platform.plainKeys(true) } else app.platform.plainKeys(false)
-    }
-    DisposableEffect(Unit) { onDispose { app.platform.plainKeys(false) } }
-    OutlinedTextField(value, onChange, modifier.onFocusChanged { focused = it.isFocused }, singleLine = true,
-        placeholder = { Text(tr("Password")) }, visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password))
 }
 
 @Composable
