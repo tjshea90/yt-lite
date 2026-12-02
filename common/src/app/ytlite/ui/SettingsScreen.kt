@@ -661,7 +661,7 @@ private fun SettingsRows(
         }
         r.row("about", tr("Check now") + " update") { SItem(tr("Check now"), tr("Fetch the latest YouTube fixes")) { app.checkForUpdates(now = true, quiet = false) } }
         r.row("about", "YT Lite version source code github") {
-            SItem("YT Lite ${app.platform.version}".trim(), tr("Everything happens on this device: it talks to YouTube directly, with no tracking. An optional YouTube sign-in stays encrypted on this device. Your library and recommendations never leave it.")) {
+            SItem("YT Lite ${app.platform.version}".trim(), tr("It talks to YouTube directly, with no tracking and no account of its own. The extras in Settings > Integrations (SponsorBlock, DeArrow, dislike counts, LRCLIB lyrics) are other people's services and can each be switched off; the sign-in is never sent to them. An optional YouTube sign-in stays encrypted on this device. Your library and recommendations never leave it.")) {
                 app.platform.openExternal("https://github.com/tjshea90/yt-lite")
             }
         }

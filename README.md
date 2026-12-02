@@ -20,19 +20,32 @@ See [NOTICE.md](NOTICE.md) for what that means and [AUDIT.md](AUDIT.md) for what
 - **Optional sign-in to your own YouTube account** (Settings → YouTube account): you approve a code on another device (youtube.com/activate), as on a smart TV.
   The tokens are encrypted with a key in the Android Keystore, kept in the app's private storage and sent only to YouTube and Google hosts. With YouTube Premium this
   skips the ad wait and offers Premium's higher-bitrate formats where YouTube delivers them. Signing out deletes them.
+- **Useful extras, each with its own switch** (Settings → Integrations; all on by default): SponsorBlock (skips sponsors and other marked parts; its coloured marks on the seek bar),
+  DeArrow (titles and thumbnails people chose instead of clickbait), Return YouTube Dislike (an estimate of the dislike count), and LRCLIB lyrics (when YouTube Music has no timed lyrics).
+  What each one is sent is listed under *Network* below.
 - Small and quiet on a weak device: about 7 MB APK, no background polling, no updater, ambient glow off by default, only sound is loaded while the app is not on screen.
 
 ## What was removed from TubeHaus
 
-The self-updater and release check, the optional TubeHaus server sync, SponsorBlock, DeArrow, Return YouTube Dislike and the other third-party data sources, the
+The self-updater and release check, the optional TubeHaus server sync (it kept a copy of your library on a server), the Discord and star prompts, the
 Wellbeing section, Import / Google Takeout import / Export, the language and region choice (always English and US), SABR, Android Auto, Nearby devices, the TV
-interface, and the desktop-only settings. The full list is in [AUDIT.md](AUDIT.md).
+interface, and the desktop-only settings. SponsorBlock, DeArrow, Return YouTube Dislike and LRCLIB lyrics were removed in 1.0.0 and **are back** in 1.1.0, each behind a switch
+(they send no account data, see below). The full list is in [AUDIT.md](AUDIT.md).
 
 ## Network
 
-The app talks to YouTube and Google hosts (videos, search, images, sign-in), to devices on your own network for Google Cast, to `127.0.0.1` for live-stream rewind, and to
-**one other place**: `raw.githubusercontent.com/tjshea90/yt-lite/main/clients.json`, at most once a day, while *Settings → About → Check for YouTube fixes* is on. That file is
-only the list of client versions the app presents to YouTube, so a fix for a YouTube change reaches installed apps without a new release. Nothing about you is sent.
+Always: YouTube and Google hosts (videos, search, images, sign-in), devices on your own network for Google Cast, and `127.0.0.1` for live-stream rewind.
+The sign-in token is sent only to YouTube and Google hosts; **none of the hosts below ever gets a cookie, a token or an account identifier** (plain requests).
+
+| Host | What for | What it is sent | Switch (Settings) |
+|---|---|---|---|
+| `raw.githubusercontent.com` (`tjshea90/yt-lite/main/clients.json`) | fixes for YouTube changes: the list of client versions the app presents to YouTube | nothing about you; once a day at most | About → Check for YouTube fixes |
+| `sponsor.ajay.app` | SponsorBlock parts, DeArrow titles | the first 4 characters of a hash of the video id (the answer covers every video under that prefix) | Integrations → SponsorBlock, DeArrow |
+| `dearrow-thumb.ajay.app` | the frame DeArrow's users picked | the video id | Integrations → DeArrow thumbnails |
+| `returnyoutubedislikeapi.com` | the dislike estimate | the video id | Integrations → Show dislikes |
+| `lrclib.net` | lyrics, when YouTube Music has no timed ones | the song's title, artist and length, only when lyrics are opened | Music → Lyrics from LRCLIB |
+
+Switch them all off and the app talks to YouTube, Google, your TV and your own device only (plus the fixes file, if you leave that on).
 
 ## Install
 

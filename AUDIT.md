@@ -24,6 +24,8 @@ Outside the dex: `libquickjs.so` 625 KB (stored uncompressed, the link solver fo
 
 ## 2. What was removed, and why it matters on this tablet
 
+(M4 note: SponsorBlock, DeArrow, Return YouTube Dislike and LRCLIB, removed in M3, came back with a switch each; see sections 3 and 5.)
+
 | removed | why |
 |---|---|
 | SABR (host, live, index, check; `Sabr.host` was permanently null, so every branch was dead) | a 10 MB JS bundle + QuickJS heap up to 1 GB was the 4th fallback; gone since M1, the dead Kotlin around it now too (`LiveDvr` keeps its own 127.0.0.1 playlist server) |
@@ -42,12 +44,12 @@ Deleting them from the source is cosmetic and was left alone to keep the diff re
 
 ## 3. Changes that affect speed or memory while the app runs (by reading the code and the platform, not by measurement)
 
-* **Ambient mode default OFF.** Its glow draws a large blurred layer around the video almost every frame; on a Mali-G52 class GPU that is the most expensive thing the player UI does. Still a toggle.
+* **Ambient mode default OFF.** Its glow draws a large blurred layer around the video almost every frame; on this tablet's GPU (an MT8168 normally has a PowerVR GE8300; not measured, only the SoC is known from the diagnostics report) that is the most expensive thing the player UI does. Still a toggle.
 * **Background play loads sound only.** When the app is not on screen the player drops the video track (no download, no decode) and brings it back on return (`AndroidPlayer.onScreen`, driven by `MainActivity.onStart/onStop`).
 * **Per-card Compose overhead.** Every video card used to install a middle-click `pointerInput`, hover tracking and a hover-preview player hook (mouse features): replaced by one touch-only `pressable` modifier. Fewer pointer-input nodes per list item = less composition and less input dispatch while scrolling.
 * **Baseline profile** (`android/src/main/baseline-prof.txt`): hand-written wildcard rules for the app, ExoPlayer/media3, OkHttp, Okio, Coil, serialization, QuickJS, Kotlin and coroutines. After AGP/R8 the profile has 29,356 rules (was 10,401: the libraries' own). ART compiles them in the idle, charging background compile, so the first screens and the first video stop running in the interpreter/JIT on four Cortex-A53 cores. A recorded profile (Macrobenchmark on the tablet) would be better; this cannot be recorded in a container.
 * **Kotlin null-check calls off** (`-Xno-param-assertions -Xno-call-assertions -Xno-receiver-assertions`): fewer instructions per call in the app's own code.
-* **Data lines cut to Google/YouTube hosts** (plus one GitHub raw file, see 5): nothing is requested from SponsorBlock, DeArrow, Return YouTube Dislike, lrclib, the TubeHaus server or GitHub's API any more, which also removes those round trips from the watch page.
+* **Data lines cut to what is needed** (M3, partly reverted in M4): the TubeHaus server sync, the GitHub API release check and the Discord/star prompts are gone for good. SponsorBlock, DeArrow, Return YouTube Dislike and LRCLIB lyrics were removed in M3 and are **back in M4 behind one switch each** (Settings → Integrations, Music), because they are useful and send nothing about you (section 5). Each lookup is lazy (only for what is on screen or playing), bounded (DeArrow: 4 concurrent requests, ≤ 4,000 answers kept; dislikes ≤ 500; lyrics ≤ 40 songs; SponsorBlock ≤ 200 parts per video) and unauthenticated.
 * **Cleartext HTTP only to 127.0.0.1** (the live DVR playlist server); everything else must be HTTPS (`network_security.xml`).
 
 ## 4. Looked at and left alone (with the reason)
@@ -68,8 +70,17 @@ Deleting them from the source is cosmetic and was left alone to keep the diff re
 ## 5. Network surface after this audit
 
 youtube.com / youtubei / googlevideo.com / ytimg.com / google.com / googleusercontent hosts (the app's job), LAN Google Cast discovery (mDNS, local), 127.0.0.1 (live DVR),
-and **one** other host: `raw.githubusercontent.com/tjshea90/yt-lite/main/clients.json`, fetched at most once a day when "Check for YouTube fixes" is on (Settings → About; off = never).
-It carries only the list of InnerTube client versions the app should present to YouTube (it is what keeps playback working when YouTube changes something), nothing is sent about you.
+and these other hosts, every one of them reached with a plain `Net.get` (no cookie jar, no `Authorization` header; the account's token is added only inside `InnerTube.call` for the TV client, whose host is youtube.com):
+
+| host | when | what leaves the device | switch |
+|---|---|---|---|
+| `raw.githubusercontent.com/tjshea90/yt-lite/main/clients.json` | at most once a day | nothing about you (a plain GET) | Settings → About → Check for YouTube fixes |
+| `sponsor.ajay.app` (SponsorBlock `skipSegments`, DeArrow `branding`) | a video plays / a card is shown | the first 4 hex characters of the SHA-256 of the video id (65,536 buckets): the server cannot tell which video | Integrations → SponsorBlock, DeArrow |
+| `dearrow-thumb.ajay.app` | a card whose DeArrow thumbnail exists | the video id (the thumbnail API needs it) | Integrations → DeArrow thumbnails |
+| `returnyoutubedislikeapi.com` | the watch page's like/dislike buttons | the video id | Integrations → Show dislikes |
+| `lrclib.net` | only when lyrics are opened and YouTube Music has no timed ones | the song's title, artist and length (User-Agent `YT Lite`) | Music → Lyrics from LRCLIB |
+
+`IntegrationsTest` checks what the first two send (the SHA-256 vectors, the prefix of a known id) and how each answer is read; it does not go online.
 No analytics, crash reporting, ads, push or Firebase libraries are in the app (dex scan of every package: no firebase, gms, sentry, facebook, adjust, crashlytics, appsflyer, mixpanel, amplitude, bugsnag, datadog; `com.google.*` is Guava 62 KB (media3 needs it) and 1.6 KB of Accompanist, `androidx.media3.exoplayer.analytics` is ExoPlayer's local event listener, not telemetry).
 
 ## 6. Not verified (needs the tablet)

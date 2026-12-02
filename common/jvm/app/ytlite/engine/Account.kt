@@ -262,9 +262,18 @@ object Account {
         var ok = false
         var prem = false      // Premium's formats in the adaptive list: this app plays those
         var hls616 = false    // itag 616 only in the HLS master: seen, not played yet
+        // the link solver first: the question below is then asked exactly as a play asks it (with the player's signature timestamp)
+        val t0 = Sys.nowMs()
+        val sts = try { kotlinx.coroutines.withTimeoutOrNull(200_000) { Cipher.ready() } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+        val solverMs = Sys.nowMs() - t0
+        val ctx = sts?.let {
+            kotlinx.serialization.json.buildJsonObject {
+                put("contentPlaybackContext", kotlinx.serialization.json.buildJsonObject { put("signatureTimestamp", kotlinx.serialization.json.JsonPrimitive(it)) })
+            }
+        }
         for (id in listOf("dQw4w9WgXcQ", "9bZkp7q19f0")) {
             try {
-                val d = InnerTube.call("player", mapOf("videoId" to id, "contentCheckOk" to true, "racyCheckOk" to true), Clients.TV)
+                val d = InnerTube.call("player", buildMap { put("videoId", id); put("contentCheckOk", true); put("racyCheckOk", true); if (ctx != null) put("playbackContext", ctx) }, Clients.TV)
                 val status = d.at("playabilityStatus.status").str
                 sb.append("Video ").append(id).append(": ").append(status)
                 d.at("playabilityStatus.reason").str?.let { sb.append(" (").append(it).append(')') }
@@ -281,6 +290,16 @@ object Account {
                 sb.append("  quality labels: ").append(labels.joinToString(", ")).append('\n')
                 sb.append("  itags: ").append(itags.joinToString(",")).append('\n')
                 sb.append("  start ad in the answer: ").append(if (d.at("adPlacements").arr.isNotEmpty()) "yes" else "no").append('\n')
+                // what the answer itself says about who asked: a yes/no flag each, nothing about the account
+                val kinds = d.at("adPlacements").arr.mapNotNull { it.at("adPlacementRenderer.config.adPlacementConfig.kind").str?.removePrefix("AD_PLACEMENT_KIND_") }.distinct()
+                if (kinds.isNotEmpty()) sb.append("  ad placement kinds: ").append(kinds.joinToString(", ")).append('\n')
+                val flags = d.at("responseContext.serviceTrackingParams").arr.flatMap { sp ->
+                    sp.at("params").arr.mapNotNull { p ->
+                        val k = p.at("key").str ?: return@mapNotNull null
+                        if (k.contains("logged_in") || k.contains("premium", true)) k + "=" + (p.at("value").str ?: "") else null
+                    }
+                }.distinct()
+                sb.append("  login flags in the answer: ").append(if (flags.isEmpty()) "none" else flags.joinToString(", ")).append('\n')
                 sb.append("  Premium formats in the adaptive list: ").append(if (prem) premiumLabels.joinToString(", ") else "none seen").append('\n')
                 if (hls != null) {
                     sb.append("  HLS master: ")
@@ -310,9 +329,8 @@ object Account {
         }
         if (prem) sawPremium()
         // the TV player's links come locked: a script is run (in a hidden WebView, or in QuickJS where the WebView is too old) to open them
-        val t0 = Sys.nowMs()
-        val solver = try { kotlinx.coroutines.withTimeoutOrNull(200_000) { Cipher.ready() } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
-        sb.append("Link solver for the TV player: ").append(if (solver != null) "ready in ${Sys.nowMs() - t0} ms (${Cipher.solver?.name}${Cipher.solver?.detail?.takeIf { it.isNotEmpty() }?.let { ", $it" } ?: ""})" else "NOT available").append('\n')
+        val solver = sts
+        sb.append("Link solver for the TV player: ").append(if (solver != null) "ready in $solverMs ms (${Cipher.solver?.name}${Cipher.solver?.detail?.takeIf { it.isNotEmpty() }?.let { ", $it" } ?: ""})" else "NOT available").append('\n')
         sb.append("Play with the account: ").append(YouTube.accountMode).append(" (Premium formats seen before: ").append(if (premium) "yes" else "no").append(")\n")
         if (extra.isNotBlank()) sb.append('\n').append(extra.trimEnd())
         return Probe(ok, prem || hls616, sb.toString().trimEnd())
