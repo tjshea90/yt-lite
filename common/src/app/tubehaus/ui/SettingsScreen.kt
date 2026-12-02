@@ -109,7 +109,7 @@ private fun cats(app: AppState) = listOfNotNull(
     Cat("music", Sym.Music, "Music", "Sound only, lyrics"),
     Cat("focus", Sym.Feed, "Feeds & focus", "Home, Shorts, thumbnails, what's under the video"),
     Cat("home", Sym.Home, "Home page", "Continue watching, Shorts, your interests, its rows"),
-    Cat("data", Sym.Database, "Your data", "History, import and export, TubeHaus server"),
+    Cat("data", Sym.Database, "Your data", "History, what is learned about you, people on this device"),
     // the computer's own: only where TubeHaus has a tray icon (Windows)
     if (app.platform.hasTray) Cat("system", Sym.Tune, "System", if (app.platform.canAutostart) "Start with Windows, the tray, new video notifications" else "The tray, new video notifications")
     else if (app.platform.canStayOnTop) Cat("system", Sym.Tune, "System", "Always on top") else null,

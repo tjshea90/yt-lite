@@ -250,7 +250,7 @@ fun ManageSubsScreen(app: AppState) {
                 TextButton(onClick = { newGroup = true }) { Text(tr("New group")) }
             }
             if (lib.groups.isEmpty()) Text(
-                tr("Sort channels into groups and Subscriptions gets a tab for each. A PocketTube backup brings its groups along (Library → Import)."),
+                tr("Sort channels into groups and Subscriptions gets a tab for each."),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
@@ -322,7 +322,7 @@ fun ManageSubsScreen(app: AppState) {
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text(tr("Unsubscribe from all {n} channels?").replace("{n}", "${all.size}")) },
-        text = { Text(tr("Your history and playlists stay. You can import subscriptions again at any time.")) },
+        text = { Text(tr("Your history and playlists stay. You can subscribe again at any time.")) },
         confirmButton = {
             TextButton(onClick = { app.store.unsubscribeAll(); confirm = false }) { Text(tr("Unsubscribe from all"), color = MaterialTheme.colorScheme.error) }
         },
@@ -384,7 +384,7 @@ fun LibraryScreen(app: AppState) {
         item {
             RowGroup {
                 GroupRow(Sym.Psychology.outline, tr("What TubeHaus learned about you")) { app.go(Screen.Learned) }
-                GroupRow(Sym.SwapVert.outline, tr("Import and export")) { app.go(Screen.SettingsPage("data")) }
+                GroupRow(Sym.Database.outline, tr("History and privacy")) { app.go(Screen.SettingsPage("data")) }
             }
         }
     }
