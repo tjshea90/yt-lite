@@ -28,6 +28,8 @@ interface JsSolver {
     val name: String get() = "solver"
     /** how the last script was got ready ("kept copy", "first read of this player"), for the diagnostics */
     val detail: String get() = ""
+    /** true while a person is waiting for this solver (the account page's check): it runs at normal priority then, in the background otherwise */
+    fun interactive(on: Boolean) {}
 }
 
 /**
@@ -47,6 +49,7 @@ class SolverChain(private val make: () -> List<JsSolver>) : JsSolver {
     override suspend fun solve(n: List<String>, sig: List<String>): Map<String, String>? = active?.solve(n, sig)
     override fun holdsPlayer(): Boolean = active?.holdsPlayer() == true
     override fun trim() { made?.forEach { it.trim() } }
+    override fun interactive(on: Boolean) { made?.forEach { it.interactive(on) } }
     override val name: String get() = active?.name ?: "none"
     override val detail: String get() = active?.detail ?: ""
 }

@@ -3,18 +3,21 @@ package app.ytlite.engine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
 
 /** Where the sign-in is kept between starts. The platform encrypts it (Android Keystore). */
 interface TokenVault {
@@ -73,8 +76,37 @@ object Account {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val signedInFlow = MutableStateFlow(false)
 
-    /** for the screens: true while there is a sign-in */
-    val signedIn: StateFlow<Boolean> get() { ensureLoaded(); return signedInFlow }
+    /**
+     * How long a sign-in waits for the platform's vault to keep the tokens before it goes on in memory only. The vault is the
+     * Android Keystore, a slow and sometimes stuck part of a cheap tablet: it must not be able to hang the screen.
+     */
+    internal var vaultPatienceMs = 8_000L
+
+    // ------------------------------------------------------------------ what the sign-in did: a short log for the report, steps and times only
+
+    private val trail = ArrayDeque<String>()
+    private var trailT0 = 0L
+    private var lastNote = ""
+    @Volatile private var polls = 0
+
+    private fun trailStart() = synchronized(trail) { trail.clear(); trailT0 = Sys.nowMs(); lastNote = ""; polls = 0 }
+
+    private fun note(s: String) = synchronized(trail) {
+        if (trailT0 == 0L) trailT0 = Sys.nowMs()
+        if (trail.size >= 24) trail.removeFirst()
+        trail.addLast("+" + (Sys.nowMs() - trailT0) / 1000 + " s  " + s)
+    }
+
+    /** an answer that comes back every few seconds (the same "not yet") is noted once */
+    private fun noteChange(s: String) {
+        synchronized(trail) { if (s == lastNote) return; lastNote = s }
+        note(s)
+    }
+
+    internal fun trailText(): String = synchronized(trail) { trail.joinToString("\n") { "  $it" } }
+
+    /** for the screens: true while there is a sign-in. Never waits for the vault: it is read in the background (at [attach]) */
+    val signedIn: StateFlow<Boolean> get() { if (!loaded) scope.launch { ensureLoaded() }; return signedInFlow }
 
     /** set once Premium-only formats were seen in an answer to this account (kept with the tokens, until sign-out) */
     val premium: Boolean get() { ensureLoaded(); return premiumSeen }
@@ -83,10 +115,13 @@ object Account {
     private fun now() = Sys.nowMs() / 1000
 
     /** tests: back to a clean state with this vault */
-    internal fun resetForTest(v: TokenVault?) { vault = v; tokens = null; loaded = false; premiumSeen = false; kept = true; signedInFlow.value = false }
+    internal fun resetForTest(v: TokenVault?) {
+        vault = v; tokens = null; loaded = false; premiumSeen = false; kept = true; signedInFlow.value = false
+        vaultPatienceMs = 8_000L; trailStart()
+    }
 
-    /** the platform's vault; the tokens are read lazily, at first use */
-    fun attach(v: TokenVault) { vault = v }
+    /** the platform's vault; the tokens are read from it in the background, so no screen waits for the Keystore */
+    fun attach(v: TokenVault) { vault = v; scope.launch { ensureLoaded() } }
 
     @Synchronized private fun ensureLoaded() {
         if (loaded) return
@@ -116,11 +151,25 @@ object Account {
         )
     }.getOrNull()
 
-    private fun store(t: Tokens) {
+    /** the sign-in is kept by the platform's vault, within [vaultPatienceMs]; then (and only then) the screens see it */
+    private suspend fun store(t: Tokens) {
         tokens = t
         loaded = true
-        kept = vault?.save(encode(t)) ?: false
+        kept = keep(encode(t))
         signedInFlow.value = true
+    }
+
+    /** true when the vault kept [value]; false when it could not, or did not answer in time (the sign-in then lasts until the app closes) */
+    private suspend fun keep(value: String): Boolean {
+        val v = vault ?: return false
+        val job = scope.async { runCatching { v.save(value) }.getOrDefault(false) }
+        val done = withTimeoutOrNull(vaultPatienceMs) { job.await() }
+        if (done == null) {
+            note("the vault did not answer within $vaultPatienceMs ms: this sign-in lasts until the app closes")
+            // slow, not stuck: when it does finish, the flag follows
+            scope.launch { if (runCatching { job.await() }.getOrDefault(false)) kept = true }
+        }
+        return done ?: false
     }
 
     /** signs out of this device: the tokens are forgotten and, best effort, told to Google to be revoked */
@@ -155,48 +204,79 @@ object Account {
         return Oauth(m.groupValues[1], m.groupValues[2], m.groupValues[3])
     }
 
+    /** the app's client, with a limit on the whole call: a polling that waits half a minute on a dead connection looks like a freeze */
+    private val oauthClient by lazy { Net.client.newBuilder().callTimeout(20, TimeUnit.SECONDS).build() }
+
     /** one call to YouTube's OAuth server: its status and its JSON answer (an error answer too: the polling lives on those) */
     private suspend fun oauth(path: String, body: JsonObject): Pair<Int, JsonObject?> = withContext(Dispatchers.IO) {
         val req = Request.Builder().url("$oauthBase/$path")
             .post(body.toString().toRequestBody(JSON))
             .header("User-Agent", UA).header("Origin", "https://www.youtube.com").header("Referer", "https://www.youtube.com/tv").build()
-        Net.client.newCall(req).execute().use { r ->
-            r.code to runCatching { parse(r.body?.string().orEmpty()) as? JsonObject }.getOrNull()
+        try {
+            oauthClient.newCall(req).execute().use { r ->
+                r.code to runCatching { parse(r.body?.string().orEmpty()) as? JsonObject }.getOrNull()
+            }
+        } catch (e: java.io.IOException) {
+            // a connection the network dropped while the tablet idled: the next call starts a new one
+            Net.client.connectionPool.evictAll()
+            throw e
         }
     }
 
     // ------------------------------------------------------------------ signing in
 
-    /** asks YouTube for a code to show; the person approves it at [DeviceCode.url] */
-    suspend fun begin(): DeviceCode {
-        val c = scrapeClient()
-        val deviceId = java.util.UUID.randomUUID().toString().replace("-", "")
-        val (status, j) = oauth("device/code", buildJsonObject {
-            put("client_id", c.id); put("scope", c.scope); put("device_id", deviceId); put("model_name", "ytlr::")
-        })
-        val dc = j.at("device_code").str
-        val uc = j.at("user_code").str
-        if (status != 200 || dc == null || uc == null) throw YtError("YouTube would not give a sign-in code (HTTP $status)", YtError.Kind.OTHER)
-        return DeviceCode(
-            dc, uc, j.at("verification_url").str ?: "https://www.google.com/device",
-            Sys.nowMs() + (j.at("expires_in").long ?: 1800L) * 1000, (j.at("interval").int ?: 5).coerceAtLeast(3), c.id, c.secret,
-        )
+    /** asks YouTube for a code to show; the person approves it at [DeviceCode.url]. Off the main thread: reading YouTube's TV script is work */
+    suspend fun begin(): DeviceCode = withContext(Dispatchers.Default) {
+        trailStart()
+        note("asking YouTube for a sign-in code")
+        try {
+            val c = scrapeClient()
+            val deviceId = java.util.UUID.randomUUID().toString().replace("-", "")
+            val (status, j) = oauth("device/code", buildJsonObject {
+                put("client_id", c.id); put("scope", c.scope); put("device_id", deviceId); put("model_name", "ytlr::")
+            })
+            val dc = j.at("device_code").str
+            val uc = j.at("user_code").str
+            if (status != 200 || dc == null || uc == null) throw YtError("YouTube would not give a sign-in code (HTTP $status)", YtError.Kind.OTHER)
+            val interval = (j.at("interval").int ?: 5).coerceAtLeast(3)
+            note("code received (to be asked about every $interval s)")
+            DeviceCode(
+                dc, uc, j.at("verification_url").str ?: "https://www.google.com/device",
+                Sys.nowMs() + (j.at("expires_in").long ?: 1800L) * 1000, interval, c.id, c.secret,
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            note("no code: " + (e.message ?: e::class.simpleName))
+            throw e
+        }
     }
 
-    /** asks whether the code was approved; DONE means the tokens are in and kept */
-    suspend fun poll(d: DeviceCode): Poll {
-        if (Sys.nowMs() > d.expiresAtMs) return Poll.EXPIRED
-        val (_, j) = oauth("token", buildJsonObject {
+    /** the wait before the next [poll]: YouTube's "slow down" adds 5 s, up to 20 s (a wait that grows without end looks like a freeze) */
+    internal fun nextWaitMs(wait: Long, r: Poll): Long = if (r == Poll.SLOW_DOWN) (wait + 5_000).coerceAtMost(20_000) else wait
+
+    /**
+     * Asks whether the code was approved; DONE means the tokens are in and kept. All of it off the main thread, the keeping too
+     * (the Keystore and the disk): the person is looking at the screen while this runs.
+     */
+    suspend fun poll(d: DeviceCode): Poll = withContext(Dispatchers.IO) {
+        if (Sys.nowMs() > d.expiresAtMs) { noteChange("the code ran out"); return@withContext Poll.EXPIRED }
+        val n = ++polls
+        val (status, j) = oauth("token", buildJsonObject {
             put("client_id", d.clientId); put("client_secret", d.clientSecret); put("code", d.deviceCode); put("grant_type", GRANT_DEVICE)
         })
         val access = j.at("access_token").str
         val refresh = j.at("refresh_token").str
         if (access != null && refresh != null) {
             premiumSeen = false
+            val t0 = Sys.nowMs()
             store(Tokens(access, refresh, now() + (j.at("expires_in").long ?: 3600L), d.clientId, d.clientSecret, j.at("scope").str ?: "", now()))
-            return Poll.DONE
+            note("approved on try $n; the tokens were kept in ${Sys.nowMs() - t0} ms (in the vault: ${if (kept) "yes" else "no"})")
+            return@withContext Poll.DONE
         }
-        return when (j.at("error").str) {
+        val err = j.at("error").str
+        noteChange("try $n: HTTP $status, " + (if (access != null) "an access token without a refresh token" else "answer: " + (err ?: "none")))
+        when (err) {
             "authorization_pending" -> Poll.PENDING
             "slow_down" -> Poll.SLOW_DOWN
             "access_denied" -> Poll.DENIED
@@ -255,17 +335,30 @@ object Account {
      * itag 616), whether the start ad is in the answer, and whether the link solver the TV player needs works here. Nothing secret.
      * [extra] (facts about the device, from the platform) is appended.
      */
-    suspend fun probe(extra: String = ""): Probe {
+    suspend fun probe(extra: String = ""): Probe = withContext(Dispatchers.Default) { probeNow(extra) }
+
+    private suspend fun probeNow(extra: String): Probe {
         val sb = StringBuilder()
         sb.append("Signed in: ").append(if (isSignedIn) "yes" else "no").append('\n')
         sb.append("Token kept on this device: ").append(if (kept) "yes (encrypted)" else "no (memory only)").append('\n')
         var ok = false
         var prem = false      // Premium's formats in the adaptive list: this app plays those
         var hls616 = false    // itag 616 only in the HLS master: seen, not played yet
-        // the link solver first: the question below is then asked exactly as a play asks it (with the player's signature timestamp)
+        // the link solver first: the question below is then asked exactly as a play asks it (with the player's signature timestamp).
+        // A person waits for this one, so the solver runs at normal priority meanwhile (in the background it is slower, for a play's sake)
         val t0 = Sys.nowMs()
-        val sts = try { kotlinx.coroutines.withTimeoutOrNull(200_000) { Cipher.ready() } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+        Cipher.solver?.interactive(true)
+        val sts = try {
+            kotlinx.coroutines.withTimeoutOrNull(200_000) { Cipher.ready() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        } finally {
+            Cipher.solver?.interactive(false)
+        }
         val solverMs = Sys.nowMs() - t0
+        note("the check: the link solver " + (if (sts != null) "was ready after $solverMs ms" else "is not available (after $solverMs ms)"))
         val ctx = sts?.let {
             kotlinx.serialization.json.buildJsonObject {
                 put("contentPlaybackContext", kotlinx.serialization.json.buildJsonObject { put("signatureTimestamp", kotlinx.serialization.json.JsonPrimitive(it)) })
@@ -332,6 +425,8 @@ object Account {
         val solver = sts
         sb.append("Link solver for the TV player: ").append(if (solver != null) "ready in $solverMs ms (${Cipher.solver?.name}${Cipher.solver?.detail?.takeIf { it.isNotEmpty() }?.let { ", $it" } ?: ""})" else "NOT available").append('\n')
         sb.append("Play with the account: ").append(YouTube.accountMode).append(" (Premium formats seen before: ").append(if (premium) "yes" else "no").append(")\n")
+        // what the sign-in did and when: steps and times, never a token
+        trailText().takeIf { it.isNotEmpty() }?.let { sb.append("Sign-in log:\n").append(it).append('\n') }
         if (extra.isNotBlank()) sb.append('\n').append(extra.trimEnd())
         return Probe(ok, prem || hls616, sb.toString().trimEnd())
     }

@@ -40,12 +40,22 @@ import java.util.concurrent.Executors
 class QuickSolver(private val context: Context) : JsSolver {
     private val lock = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @Volatile private var tid = 0
+    @Volatile private var urgent = false
+    private fun priority(on: Boolean) = if (on) android.os.Process.THREAD_PRIORITY_DEFAULT else android.os.Process.THREAD_PRIORITY_BACKGROUND
     private val thread by lazy {
         // in the background group: reading a player takes seconds of one of four small cores, and the picture, the sound and scrolling come first
+        // (except while a person waits for the answer on the account page: [interactive])
         Executors.newSingleThreadExecutor { r ->
-            Thread(null, { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); r.run() }, "quick-solver", STACK_THREAD)
+            Thread(null, { tid = android.os.Process.myTid(); android.os.Process.setThreadPriority(priority(urgent)); r.run() }, "quick-solver", STACK_THREAD)
                 .apply { isDaemon = true }
         }.asCoroutineDispatcher()
+    }
+
+    override fun interactive(on: Boolean) {
+        urgent = on
+        val t = tid
+        if (t != 0) runCatching { android.os.Process.setThreadPriority(t, priority(on)) }
     }
     private var engine: QuickJs? = null
     private var idle: Job? = null
