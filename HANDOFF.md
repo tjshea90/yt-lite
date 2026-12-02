@@ -1,12 +1,18 @@
-# HANDOFF — tubehaus-go (source of truth for cold resume; keep it accurate)
+# HANDOFF — YT Lite (repo `yt-lite`, until the rename `tubehaus-go`) — source of truth for cold resume; keep it accurate
 
 ## Status
-- Phase: **M1 slim build DONE (milestone `m1-slim`, APK 6.83 MB). M2 YouTube sign-in BUILT + unit-tested (milestone `m2-signin`). M2c WebView-free solver
-  (QuickJS) BUILT (milestone `m2c-quickjs`, APK 7.55 MB); waiting for the user's on-tablet report. M3 "YT Lite" (quality setting, data-line purge, Wellbeing/Import/Export/Region
-  removal, audit trims, rename) IN PROGRESS — see NEXT STEPS.** `apicheck.py` 0 unreviewed (at M2c). NOT run on a device (no emulator): the user's tablet is the first real test of everything.
-- Repo: https://github.com/tjshea90/tubehaus-go (private), branch `main`. Local checkout `/home/user/tubehaus-go`.
-  New session: `add_repo` tjshea90/tubehaus-go (push) → `git clone --depth 1 https://github.com/tjshea90/tubehaus-go /home/user/tubehaus-go`
-  → `bash tools/resume.sh`.
+- Phase: **M1 slim build DONE (milestone `m1-slim`). M2 YouTube sign-in BUILT + unit-tested (`m2-signin`). M2c WebView-free solver (QuickJS) BUILT (`m2c-quickjs`, APK 7.55 MB);
+  waiting for the user's on-tablet report. M3 "YT Lite" (quality setting, data-line purge, Wellbeing/Import/Export/Region removal, audit trims, rename to YT Lite) is DONE IN CODE
+  and checkpointed; what is left is the final verification, the `milestone(m3-ytlite)` commit, sending the APK, and renaming/publishing the GitHub repo — see NEXT STEPS.**
+  NOT run on a device (no emulator in the container): the user's tablet is the first real test of everything.
+- Repo (until step 8 of NEXT STEPS is done): https://github.com/tjshea90/tubehaus-go, PRIVATE. Development branch of the cloud session: `ccr-08246583-9xx85y` (the only branch this
+  session may push to; `main` still holds M2c, so `clients.json`/CI on `main` only change when the user merges). Local checkout `/home/user/tubehaus-go`.
+  After the rename: https://github.com/tjshea90/yt-lite (GitHub redirects the old URL). New session: `add_repo` tjshea90/yt-lite (push) →
+  `git clone https://github.com/tjshea90/yt-lite /home/user/tubehaus-go` → `bash tools/resume.sh`.
+- NAMES CHANGED IN M3: Kotlin package `app.tubehaus` → `app.ytlite` (dirs `common/src/app/ytlite`, `common/jvm/app/ytlite`, `android/src/main/kotlin/app/ytlite`), applicationId
+  `io.github.tjshea90.ytlite` (namespace `app.ytlite.android`), label "YT Lite", keystore `signing/ytlite.keystore` (alias `ytlite`, pass `android`, committed on purpose, NOT secret),
+  Keystore alias `ytlite-account`, data dir `filesDir/ytlite`, theme `Theme.YtLite`. Text further down that says `tubehaus` (M1/M2 sections, "Baseline") is the historical record
+  of what was true at that milestone.
 - Upstream: biolend83/tubehaus branch `android-app` @ `e0d7d8c` (read-only clones may exist at `/home/user/biolend83/tubehaus-android`;
   re-clone with `GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 --branch android-app https://github.com/biolend83/tubehaus`).
   The upstream `main` branch is the *server/web* app — NOT what we want. Commit `a12f01c` = pristine import (diff against it = our changes).
@@ -19,8 +25,8 @@
 
 ## What the app is (upstream facts, so you don't have to re-read)
 - Kotlin 2.2, AGP 8.10.1, Compose BOM 2025.06.01, Media3 1.7.1, OkHttp 5.4, Coil 3.2, quickjs-kt 1.0.5. ~46K LOC Kotlin.
-- Own InnerTube engine: `common/src/app/tubehaus/engine/InnerTube.kt` (`Clients`, `InnerTube.headers/context/call` — auth headers go in `headers()`),
-  `common/jvm/app/tubehaus/engine/YouTube.kt` (search/channel/next/player; player order VISIONOS → IOS_PRODUCER → KIDS → SABR → TV(Cipher) → ANDROID_VR),
+- Own InnerTube engine: `common/src/app/ytlite/engine/InnerTube.kt` (`Clients`, `InnerTube.headers/context/call` — auth headers go in `headers()`),
+  `common/jvm/app/ytlite/engine/YouTube.kt` (search/channel/next/player; player order VISIONOS → IOS_PRODUCER → KIDS → SABR → TV(Cipher) → ANDROID_VR),
   `Net.kt` (single OkHttpClient, `Net.get/post`), `Cipher.kt` + `android/.../WebSolver.kt` (EJS solver for the TV client, hidden WebView),
   `Sabr*.kt`/`JsSabr.kt`/`WebSabr.kt` + `common/sabr/*.js` (SABR front door; a 10 MB JS bundle run in QuickJS or a WebView).
 - Playback = DASH manifest built on-device (`Dash.manifest`) → ExoPlayer (`android/.../AndroidPlayer.kt`). Quality/decoder filtering (`decodes()`) exists only on TV upstream.
@@ -43,14 +49,14 @@ APK size is NOT the main risk on this device (budget < 40 MB). The real risks: h
 allows 60 s–300 s and up to 400 MB!), SABR's JS engine memory, background work, startup, and decoder choice (MT8168 = H.264 hw; VP9/AV1 unconfirmed).
 **After M1 (measured):** APK **6,832,160 B** (−44 %), 392 entries; classes.dex 6.43 MB (stored uncompressed: minSdk ≥ 28), resources.arsc 63 KB (was 603 KB),
 yt.solver.lib 46 KB, PublicSuffixDatabase 42 KB, only `lib/armeabi-v7a/libandroidx.graphics.path.so` (7 KB) as native code; no font, no sabr, no quickjs.
-Signed with the committed key (SHA-256 `b8a75a97…4744d`); package `io.github.tjshea90.tubehaus.go`, versionName `2.5.0-go1`, minSdk 29, targetSdk 36.
+Signed with the committed key (SHA-256 `b8a75a97…4744d`; M3 re-generated it as `ytlite.keystore`); package `io.github.tjshea90.tubehaus.go` (M3: `io.github.tjshea90.ytlite`), versionName `2.5.0-go1` (M3: `1.0.0`), minSdk 29, targetSdk 36.
 **After M2c (measured):** release APK **7,548,883 B** (+667 KB: `libquickjs.so` 625 KB stored uncompressed + quickjs-kt classes), `apicheck.py` still 0 unreviewed, signature verified.
 **After M2 (measured):** release APK **6,881,312 B** (+49 KB for sign-in; same signature/package), `apicheck.py` 0 unreviewed (239 androidx version-gated refs), 19 unit tests green (`AccountTest` 10, `ServerAddressTest` 9).
 Debug APK (unminified) is 42.7 MB — that is NOT what ships. The dex (6.4 MB) is now the bulk: Compose + Media3 + app code; further cuts need R8 audits (M3).
 
 ## Decisions (M1)
 - Single module `:android` (drop `:desktop`, iOS, packaging, fastlane, docs, `common/fonts`). Keep `common/src` + `common/jvm` + `common/ejs`.
-- applicationId `io.github.tjshea90.tubehaus.go`, label "TubeHaus Go", minSdk 29, targetSdk 36, `abiFilters armeabi-v7a`, English-only resources
+- (M1 values, renamed in M3 — see Status) applicationId `io.github.tjshea90.tubehaus.go`, label "TubeHaus Go", minSdk 29, targetSdk 36, `abiFilters armeabi-v7a`, English-only resources
   (`Strings.kt`: `tr(s) = s`, translation tables deleted), system font (no Pretendard), signed with committed `signing/tubehaus-go.keystore`
   (storepass/keypass `android`, alias `tubehausgo`).
 - REMOVE: UploadAlerts (15-min JobScheduler = polling), self-updater/`installUpdate` + FileProvider + REQUEST_INSTALL_PACKAGES (would fetch upstream APKs),
@@ -81,11 +87,11 @@ Debug APK (unminified) is 42.7 MB — that is NOT what ships. The dex (6.4 MB) i
 - Security: tokens only encrypted (Android Keystore AES-GCM) in app-private storage, never logged/printed/committed/sent anywhere except youtube.com/google.com hosts;
   never ask the user to paste secrets in chat. Sign out = delete tokens (+ revoke).
 - **As built (M2):**
-  - `common/jvm/app/tubehaus/engine/Account.kt` — `object Account`: `begin()` (scrape TV client → device code), `poll(d)`, `bearer(force)` (refresh when <120 s left; lock;
+  - `common/jvm/app/ytlite/engine/Account.kt` — `object Account`: `begin()` (scrape TV client → device code), `poll(d)`, `bearer(force)` (refresh when <120 s left; lock;
     offline keeps a token that still has time; `invalid_grant` → signed out), `signOut(revoke)`, `probe(extra)` (diagnostics report, no secrets), `premium` (persisted with the
     tokens as `"prem"`; set when Premium-labelled adaptive formats are seen; reset by a new sign-in/sign-out), `kept` (false = vault failed, tokens in memory only).
     Tokens: JSON `{v,access,refresh,exp,cid,sec,scope,since,prem}` via `TokenVault`. The 401 path: `InnerTube.call` retries ONCE with `Account.bearer(force=true)`.
-  - `android/.../Vault.kt` — `TokenVault` on Android Keystore AES-256-GCM (`filesDir/account.bin`, alias `tubehaus-go-account`, atomic write). Attached in `TubeApp.init`.
+  - `android/.../Vault.kt` — `TokenVault` on Android Keystore AES-256-GCM (`filesDir/account.bin`, alias `ytlite-account` (was `tubehaus-go-account` before M3), atomic write). Attached in `TubeApp.init`.
   - `InnerTube.call`: `Authorization: Bearer …` ONLY for `Clients.TV`; test hook `InnerTube.baseUrl`.
   - `YouTube.kt`: `accountMode` ("auto"|"always"|"off", Settings → "Play with the account"); `accountFirst()` = signed in && Cipher.available && (always || premium) → TV player FIRST
     (no start ad; Premium formats if delivered); the TV fallback is also tried for age-restricted videos whenever signed in.
@@ -105,54 +111,58 @@ Debug APK (unminified) is 42.7 MB — that is NOT what ships. The dex (6.4 MB) i
 - M1 (`milestone(m1-slim)`): slim build, see Decisions (M1) and "After M1 (measured)".
 - M2 (`milestone(m2-signin)`): TV device-code sign-in, encrypted vault, Bearer on TV client, account settings + diagnostics, Premium-aware codec order, solver memory release.
 - M2c (`milestone(m2c-quickjs)`): QuickJS link solver + `SolverChain` (the sign-in no longer depends on the tablet's WebView version).
+- M3 (in code, branch `ccr-08246583-9xx85y`; milestone commit pending, see NEXT STEPS 7): YT Lite — quality setting, data-line purge, Wellbeing/Import/Export/Region removal, audit trims, rename, README/NOTICE/AUDIT.
 
 ## NEXT STEPS
-**M3 — "YT Lite" (session of 2026-12-02, second one) — IN PROGRESS.** The user's request (verbatim intent), then the plan. Tick each box only when it is in a commit.
+**M3 — "YT Lite" (session of 2026-12-02, second one) — CODE DONE, FINAL VERIFY + PUBLISH IN PROGRESS.** Tick each box only when it is in a commit.
 User asked for: (a) a default-video-quality setting (720p default for ALL network types, highest bitrate, Premium-aware, every new video starts at that
 quality or the next best available); (b) no trackers / data lines to tubehaus or to anything that is not Google/YouTube (except what the app needs);
 (c) no self-updater (already gone in M1) but KEEP the fix channel that keeps YouTube playback working (`clients.json` via `Remote.kt`) if it breaks nothing;
 (d) rename the app + every "tubehaus" reference to **YT Lite**, rename the GitHub repo to `yt-lite` and make it public (if possible);
 (e) remove: Settings → Your data → Import, Import from Google Takeout, Export; the whole Wellbeing category; Language/Region (always US + English);
 (f) a thorough speed/size/efficiency audit for the MT8168 (Android 10 Go, armeabi-v7a, 2 GB) and trim code/files that are unnecessary there without losing features.
-Decisions taken (so a cold session does not re-ask): new applicationId `io.github.tjshea90.ytlite` (installs NEXT TO the old "TubeHaus Go"; sign-in must be redone),
-Kotlin package `app.tubehaus` → `app.ytlite`, version `1.0.0`, versionCode = `git rev-list --count HEAD` (monotonic, so builds update over each other), keystore
-re-generated as `signing/ytlite.keystore` (still committed + non-secret: tell the user that a PUBLIC repo means anyone can sign an APK Android accepts as an update — fine for a
-personal sideloaded app, switch to a CI secret key if it is ever distributed). `Remote.kt` fetches `https://raw.githubusercontent.com/tjshea90/yt-lite/main/clients.json`
-(our own file; `.github/workflows/sync-clients.yml` copies upstream's weekly). AGPL: keep LICENSE + NOTICE.md + one attribution line in About (legal, not branding).
+Decisions taken (so a cold session does not re-ask): applicationId `io.github.tjshea90.ytlite` (installs NEXT TO the old "TubeHaus Go"; sign-in must be redone, data does not carry over),
+Kotlin package `app.ytlite`, version `1.0.0`, versionCode = `git rev-list --count HEAD` (monotonic, so builds update over each other; CI checks out with `fetch-depth: 0`; falls back to
+`app.versionCode` in `gradle.properties` when there is no git), keystore re-generated as `signing/ytlite.keystore` (still committed + non-secret: a PUBLIC repo means anyone can sign an
+APK Android accepts as an update, and such an "update" keeps access to the app's Keystore-encrypted tokens — fine for a personal sideloaded app, switch to a CI secret key if it is ever
+distributed; the user must be told). `Remote.kt` fetches `https://raw.githubusercontent.com/tjshea90/yt-lite/main/clients.json` (our own file; `.github/workflows/sync-clients.yml`
+copies upstream's weekly, validated with jq; it only exists on `main` once the branch is merged). LICENSE is **GPL-3.0** (upstream's — earlier notes saying AGPL were wrong): keep LICENSE +
+NOTICE.md + the attribution line in the in-app Disclaimer (legal, not branding).
 Third-party hosts REMOVED: sponsor.ajay.app (SponsorBlock), dearrow(-thumb).ajay.app (DeArrow), returnyoutubedislikeapi.com, lrclib.net (YouTube Music lyrics stay),
-the TubeHaus-server sync/"play through server", api.github.com release check + What's new, Discord link, upstream GitHub links. Kept: Google/YouTube hosts, GitHub raw for clients.json, LAN Cast.
-Plan / order (each = one checkpoint). ORDER CHANGED: audit/trims first (paths stable), the mechanical rename after it, repo rename + public last.
+the TubeHaus-server sync/"play through server", api.github.com release check + What's new, Discord link, upstream GitHub links. Kept: Google/YouTube hosts, GitHub raw for clients.json, LAN Cast, loopback.
+Plan / order (each = one checkpoint):
 0. [x] `tools/checkpoint.sh` trailer → this session (env `CLAUDE_SESSION_URL` overrides).
+1. [x] Rename (mechanical, done after the audit trims so paths were stable): package/dirs, applicationId, label, strings, theme, keystore, Vault alias, CastService actions, taste-profile JSON key
+       (`ytlite`), CI (`fetch-depth: 0`, artifact `yt-lite-release-apk`, asset `YTLite-<name>.apk`), `sync-clients.yml`, `settings.gradle.kts` (`yt-lite`), `tools/resume.sh`, baseline-profile rules
+       (`app/ytlite/**`), docs (`README.md` new, `NOTICE.md`, `CLAUDE.md`, this file). New logo/icon/notification mark (rounded screen + play triangle, teal on navy), no opening animation.
 2. [x] Third-party data lines removed (SponsorBlock, DeArrow, RYD, LRCLIB, server sync/"play through server", release check/What's new, Discord, custom-cert `Net.kt`);
        `Remote.kt` is now just the `clients.json` fix channel (daily, opt-out "Check for YouTube fixes", success-only timestamp; `RemoteTest` 3 tests).
 3. [x] Wellbeing removed (Watch time/Stats screen, break/bedtime/daily reminders, Kids mode and every `kids` guard, DayStats/WatchStats).
-4. [x] Import / Google Takeout / Export rows+dialogs + `Transfer.kt` removed; Region + Language removed (`InnerTube.hl="en"`, `gl="US"` constants; `L`/`LANGS`-driven UI gone,
-       `LANGS` kept for caption names); comment "Translate" (iOS-only) + `Platform.installUpdate/engineVersion/updateEngine/openTextFiles/deviceRegion/deviceLanguage` removed.
-       KEPT on purpose: the taste-profile export/import inside Settings → Your data → "What TubeHaus learned about you" (the user listed only 3 rows), "Import a playlist" (Music, a URL import).
-       (The downloads' "Save as one file" was desktop-only — hidden on Android — and went in WP5; downloads are always muxed into one file anyway.)
+4. [x] Import / Google Takeout / Export rows+dialogs + `Transfer.kt` removed; Region + Language removed (`InnerTube.hl="en"`, `gl="US"` constants; `LANGS` kept for caption names);
+       comment "Translate" (iOS-only) + `Platform.installUpdate/engineVersion/updateEngine/openTextFiles/deviceRegion/deviceLanguage` removed.
+       KEPT on purpose: the taste-profile export/import inside Settings → Your data → "What YT Lite learned about you" (the user listed only 3 rows), "Import a playlist" (Music, a URL import).
 5. [x] Quality: `engine/Quality.kt` (pure picker, `QualityTest` 16 tests) + Settings → Quality → "Default video quality" (720p default, ALL networks; 2160…144 + Best available);
        every video starts pinned at that height or the next best available, highest bitrate, Premium-labelled format leads at its tier unless a codec was picked by hand; player menu "Auto" = adaptive.
-6. [ ] Audit + trims (IN PROGRESS). Measured on the release APK after step 5 (7,303,011 B; dex 6.26 MB ≈ compose 1.54 MB, app 1.47 MB, media3 1.18 MB; no app baseline profile
-       existed: `assets/dexopt/baseline.prof` is only the libraries' 5.9 KB). Work packages, each = compile + checkpoint; tick when committed:
-       WP1 [x] SABR purge: `Sabr.host` is permanently null so every SABR branch is dead; keep only the loopback server LiveDvr needs (new tiny server inside `LiveDvr.kt`), delete
-               `Sabr.kt`/`SabrLive.kt`/`SabrHost.kt`/`SabrIndex.kt`/`SabrCheck.kt` + SABR branches in `YouTube.kt` (`stream`, `device`, `liveOr`, `sabr`, `prewarm`, `methods`), `Clients.WEB_SABR` if unused.
-       WP2 [x] Android Auto/Car removal (impossible without Google Play Services): `CarLibrary`+`ArtProvider`+manifest provider/meta-data/MediaBrowserService action/`automotive_app_desc.xml`;
-               KEEP `CarPlayer` (rename `SessionPlayer`: Next/Previous go through the app's queue for the notification and headset buttons); `PlaybackService` → `MediaSessionService`.
-       WP3 [x] Nearby devices (LAN UDP peers of other TubeHaus apps; a data line to non-Google/YouTube peers, pointless with one device): `Nearby.kt`, `cast/Lan.kt`, `NearbyHub/Banner/Ask`, settings fields + rows, `Platform.nearby`, TubeApp lock.
-       WP4 [x] TV UI removal: `TvApp/TvBrowse/TvWatch.kt`, `tvMode`, leanback manifest bits + `tv_banner`; `TV`/`TOUCH` are now top-level `const val`s in `ui/Platform.kt` (kotlinc inlines them, R8 folds
-               the leftover `if (TV)` branches; verify by dex inspection in WP7). `WhoIsWatching` moved to `People.kt`, `toggleCaptions` to `PlayerControls.kt`.
-       WP5 [x] Compose hot paths (as built: `Modifier.pressable` touch-only press/long-press; `Chip` simplified; desktop `Platform` flags + Settings rows + `Export as one file` removed (it was never shown on Android);
-               the dead Settings fields `closeToTray/uploadAlerts/onTop/winW/winH/winMax/bufferMb/audioDevice` removed (old settings files still load: `ignoreUnknownKeys`)). Original scope: `tvClickable` per-card middle-click `pointerInput` + `NewWindow` (desktop only), `hoverable`/`HoverPreview` per card, `Settings.ambient` default ON→OFF (its glow redraws a huge `saveLayer`
-               on the GPU ~60 fps during playback: the biggest measured-by-reading cost on a Mali-G52), leftover `uploadAlerts` field, desktop-only Settings "system" category/`Platform.hasTray/canAutostart/canStayOnTop/blankPointer`.
-       WP6 [x] Baseline profile `android/src/main/baseline-prof.txt` (wildcards over `app/tubehaus/**` + media3/okhttp/okio/coil/serialization/quickjs/kotlin/coroutines; unmeasured, cannot hurt;
-               AGP merges the libraries' own profiles beside it: confirm `assets/dexopt/baseline.prof` grew from 5.9 KB). NOTE the package name in it must follow the rename (`app/ytlite/**`).
-       WP7 [~] R8/packaging (in code, awaiting the release build to measure): `kotlin/**.kotlin_builtins` excluded, `coreLibraryDesugaring` removed (dex has no `j$` classes), unused `androidx.webkit` dependency removed,
-               Kotlin `-Xno-param-assertions -Xno-call-assertions -Xno-receiver-assertions`. TODO: dex inspection that TV/TOUCH branches are gone, `AUDIT.md` with the numbers and the NOT-verified list.
-       Not worth it (measured/decided, put in AUDIT.md): custom ExoPlayer extractor list (~100 KB), dropping `media3-ui` (recyclerview 90 KB is pulled by `PlayerView`), license files (30 KB).
-1. [ ] Rename (own commit, mechanical): package `app.tubehaus`→`app.ytlite`, applicationId, label "YT Lite", strings, keystore, CI (`fetch-depth: 0`, artifact/asset names), `sync-clients.yml`, docs.
-7. [ ] Verify: `assembleDebug`, `testDebugUnitTest`, `assembleRelease`, `python3 tools/apicheck.py`, APK size vs 7,548,883 B, `/code-review` of the diff; update README/CLAUDE.md/HANDOFF;
-       milestone commit `milestone(m3-ytlite): …`; send the APK; rename repo + make public LAST (scan for secrets first; if the cloud proxy refuses, tell the user the two clicks).
+6. [x] Audit + trims, all of WP1–WP7 (details and numbers in `AUDIT.md`): SABR purge, Android Auto/Car removal, Nearby removal, TV UI removal, Compose hot paths + desktop flags removed, ambient glow default OFF,
+       hand-written baseline profile (wildcards over `app/ytlite/**`, media3, okhttp, okio, coil3, serialization, quickjs, kotlin, coroutines, androidx core/activity/collection; AGP merged it with the libraries'
+       profiles: 110,110 expanded lines → 29,356 after R8; the compressed `baseline.prof` size is not a good indicator), `kotlin_builtins` excluded, `coreLibraryDesugaring` and `androidx.webkit` removed,
+       Kotlin no-assertion flags, EmojiCompat start-up task removed from the manifest, 104 unused imports removed. Measured on a release build: APK 6,983,586 B (M2c: 7,548,883), classes.dex 5.99 MB,
+       Kotlin source 87 files / 24.1K lines (upstream 103 / 42.2K). Dex by library ≈ compose 1.52 MB, app 1.28 MB, media3 1.17 MB. `TvSettingsScreen`/`tvKey` show up in R8's `usage.txt` (dead branches removed).
+       Decided NOT worth it: custom ExoPlayer extractor list (~100 KB), dropping `media3-ui`, license files (30 KB), `PublicSuffixDatabase`, MANAGE_EXTERNAL_STORAGE (no effect on API 29), taste-profile export.
+7. [ ] Final verify (run once, in this order, after the last code change): `./gradlew --console=plain :android:assembleDebug && python3 tools/apicheck.py` (0 unreviewed) · `:android:testDebugUnitTest`
+       (36 tests, 1 skipped = the live one) · `:android:assembleRelease` (check: size vs 6,983,586, `aapt2 dump badging` package/label/versionCode, `apksigner verify`, manifest still has no EmojiCompat initializer,
+       `assets/dexopt/baseline.prof` present) · secrets scan of the tree and history before the repo goes public (the keystore is the only intentional key; no token/cookie/API key anywhere) ·
+       update this file + AUDIT.md with the final numbers · `bash tools/checkpoint.sh --tag m3-ytlite "milestone(m3-ytlite): YT Lite — ..."` (the message MUST start with `milestone(m3-ytlite):`; CI only
+       publishes a Release for a push to `main`, i.e. after the user merges the branch — tag/branch pushes beyond `ccr-08246583-9xx85y` are not allowed here) · `SendUserFile` the release APK.
+8. [ ] Rename the repo + make it public LAST, only after 7: `gh api -X PATCH repos/tjshea90/tubehaus-go -f name=yt-lite -F private=false` (REST only; if the proxy refuses, give the user the two clicks:
+       Settings → Repository name → yt-lite, then Settings → Danger zone → Change visibility → Public). Then `git remote set-url origin https://github.com/tjshea90/yt-lite`, tick this box, update the
+       "Repo" line in Status, `bash tools/checkpoint.sh "docs: repo renamed to yt-lite"`. Do NOT open a pull request unless the user asks.
 **Resume rule:** the first unticked box above is where to continue; `git log --oneline | head` shows what landed.
+**Final report to the user (do not forget it, an interrupted session may not have sent it):** per request item what was done; the numbers (APK, dex, source lines); behaviour changes — ambient glow off by
+default, background play is sound-only (video stays off while the screen is off), no opening animation, Android Auto/voice browse and headset-resume removed, Nearby/TV UI/comment Translate removed, new package
+id installs beside "TubeHaus Go" (re-sign-in; data does not carry over and Export is gone), taste-profile files use the key `ytlite`, new icon; the PUBLIC-repo signing-key warning; the GPL-3.0 correction
+(not AGPL); `clients.json` only works from `main` after the merge and the sync workflow reads upstream's repo on CI; and what was NOT verified (everything on the device: start time, PSS, jank, ART using the
+profile, quality fallback on real videos, Premium formats / VP9 on the MT8168, sign-in token poll after approval, QuickJS solver on a real player script and `libquickjs.so` on armv7).
 
 **M1 — ALL DONE (commit `milestone(m1-slim)`); the list below is kept as the record of what changed. What was verified: compile, unit tests, apicheck, aapt2/apksigner
 inspection. What was NOT: anything on a device (startup, WebView solver, playback, memory).**
@@ -191,7 +201,7 @@ inspection. What was NOT: anything on a device (startup, WebView solver, playbac
    `libquickjs.so` load on the MT8168 (armv7), first-load time on a Cortex-A53 (preprocess of a 2.6 MB TV player; later app starts only compile the cached copy in `cacheDir/ejs`), QuickJS memory.
    To test it for real later: a `-Plive=true` unit test needs the quickjs-kt JVM artifact (not the Android AAR), or run `harness.cjs`-style code in WebAssembly QuickJS if the user allows executing the downloaded script.
 **M2b (if needed, after the report):** HLS Premium playback; `Account.sawPremium()` from the HLS probe once it is playable. Account feeds (subscriptions import) via `FEsubscriptions` with the TV Bearer.
-**M3 — polish:** baseline profile, R8 audit (dex is 6.4 MB), startup/PSS measurements on the tablet (`adb shell dumpsys meminfo io.github.tjshea90.tubehaus.go`), idle-memory review of the Compose UI.
+**Later (needs the tablet):** startup/PSS measurements (`adb shell dumpsys meminfo io.github.tjshea90.ytlite`, `adb shell cmd package compile -m speed-profile -f io.github.tjshea90.ytlite` to test the baseline profile), idle-memory review of the Compose UI, a recorded baseline profile (Macrobenchmark) to replace the hand-written one.
 
 ## Not verified (no emulator / no Premium account in the container)
 - Everything that runs on the tablet; Google sign-in flow; Premium/enhanced-bitrate format delivery; real memory/CPU numbers.
