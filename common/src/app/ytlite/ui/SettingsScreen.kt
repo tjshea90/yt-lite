@@ -370,8 +370,11 @@ private fun SettingsRows(
                 SItem(tr("YouTube account"), if (accountOn) tr("Signed in. Tap to check what it gets, or to sign out") else tr("Sign in with a code you approve on another device")) { dialog = "account" }
             }
             if (accountOn) r.row("account", tr("Play with the account") + " premium ads age restricted") {
-                Choice(tr("Play with the account"), when (s.accountPlay) { "always" -> tr("Always"); "off" -> tr("Off"); else -> tr("When Premium is found") },
-                    listOf("auto" to tr("When Premium is found"), "always" to tr("Always"), "off" to tr("Off"))) { c -> set { it.copy(accountPlay = c) } }
+                Column {
+                    Choice(tr("Play with the account"), when (s.accountPlay) { "always" -> tr("Always"); "off" -> tr("Off"); else -> tr("When Premium is found") },
+                        listOf("auto" to tr("When Premium is found"), "always" to tr("Always"), "off" to tr("Off"))) { c -> set { it.copy(accountPlay = c) } }
+                    Note(tr("While the link solver is still starting (a few seconds, or about 20 the first time after YouTube changes its player, on a small tablet), a video plays the usual way instead of waiting for it."))
+                }
             }
         }
         // ------------------------------------------------------------------ display

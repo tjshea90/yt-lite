@@ -1,9 +1,9 @@
 # HANDOFF — YT Lite (repo `yt-lite`, until the rename `tubehaus-go`) — source of truth for cold resume; keep it accurate
 
 ## Status
-- Phase: **M1 slim build DONE (milestone `m1-slim`). M2 YouTube sign-in BUILT + unit-tested (`m2-signin`). M2c WebView-free solver (QuickJS) BUILT (`m2c-quickjs`, APK 7.55 MB);
-  waiting for the user's on-tablet report. M3 "YT Lite" (quality setting, data-line purge, Wellbeing/Import/Export/Region removal, audit trims, rename to YT Lite) is DONE IN CODE
-  and checkpointed; what is left is the final verification, the `milestone(m3-ytlite)` commit, sending the APK, and renaming/publishing the GitHub repo — see NEXT STEPS.**
+- Phase: **M1 slim build, M2 sign-in, M2c QuickJS solver, M3 "YT Lite" (milestone `m3-ytlite`, APK 1.0.0 sent) and M4 (v1.1.0: restored SponsorBlock/DeArrow/RYD/LRCLIB behind switches + hardware pass
+  for the MT8168; milestone `m4-features-hw`) are DONE IN CODE, verified by build/tests/lint/apicheck only.** What is left is the user's: install 1.1.0 on the tablet and report (see "Not verified"),
+  and the repository's rename/publish (NEXT STEPS 8).
   NOT run on a device (no emulator in the container): the user's tablet is the first real test of everything.
 - Repo: https://github.com/tjshea90/tubehaus-go, PRIVATE — **the rename to `yt-lite` and the switch to public are NOT done: the cloud proxy refuses repository-settings writes (HTTP 403 "Repository settings
   writes are not permitted through this proxy"), so they are the user's two clicks (NEXT STEPS 8).** Once renamed GitHub redirects the old URL, so the existing `origin` keeps working.
@@ -107,10 +107,14 @@ Debug APK (unminified) is 42.7 MB — that is NOT what ships. The dex (6.4 MB) i
 - M1 (`milestone(m1-slim)`): slim build, see Decisions (M1) and "After M1 (measured)".
 - M2 (`milestone(m2-signin)`): TV device-code sign-in, encrypted vault, Bearer on TV client, account settings + diagnostics, Premium-aware codec order, solver memory release.
 - M2c (`milestone(m2c-quickjs)`): QuickJS link solver + `SolverChain` (the sign-in no longer depends on the tablet's WebView version).
-- M3 (in code, branch `ccr-08246583-9xx85y`; milestone commit pending, see NEXT STEPS 7): YT Lite — quality setting, data-line purge, Wellbeing/Import/Export/Region removal, audit trims, rename, README/NOTICE/AUDIT.
+- M3 (`milestone(m3-ytlite)`, v1.0.0): YT Lite — quality setting, data-line purge, Wellbeing/Import/Export/Region removal, audit trims, rename, README/NOTICE/AUDIT.
+- M4 (`milestone(m4-features-hw)`, v1.1.0, after the user's first on-tablet report): SponsorBlock, DeArrow, Return YouTube Dislike and LRCLIB lyrics restored behind one switch each (Settings → Integrations; lyrics also under
+  Music), all default ON, plain unauthenticated requests (`IntegrationsTest`, 16 tests); hardware pass (decoder fallback, RGB_565 pictures on weak devices, network wake mode while playing, `Cipher.readyWithin` so a cold
+  solver never makes an ordinary play wait, QuickJS thread at background priority, opt-in "Lighter video picture", richer diagnostics report); fixed an upstream bug where a lyrics lookup cancelled by skipping to the next
+  song was remembered as "no lyrics"; the lyrics screen cache is bounded; docs (README network table, AUDIT §3/§5/§6/§7, NOTICE).
 
 ## NEXT STEPS
-**M4 — user feedback after the first on-tablet report (2026-12-02, third session) — IN PROGRESS. Do this first; the M3 list below it is done except step 8 (the user's two clicks).**
+**M4 — user feedback after the first on-tablet report (2026-12-02, third session) — DONE in code (v1.1.0, build-verified; milestone `m4-features-hw`). Open: the user's on-tablet feedback on 1.1.0 (paste the account page's report, see AUDIT §7) and M3 step 8 (the user's two clicks).**
 The user installed it and sent the diagnostics report. What it says: device `alps 711` (MT8168), Android 10, 1954 MB RAM (828 free), app heap limit 128 MB, low-RAM true, WebView 74 (so the QuickJS solver runs: ready in
 **20.3 s** cold), screen 600x973 at 170 dpi, hardware decoders **H.264, VP9 and HEVC, each up to 1080p30** (`OMX.MTK.VIDEO.DECODER.*`); AV1 software only. Signed in OK, token kept encrypted; the TV client's answer for
 dQw4w9WgXcQ has 26 adaptive formats (2160p…144p, AVC/VP9/AV1), **"start ad in the answer: yes", "Premium formats: none seen", "HLS master: none"** (either the account is not Premium for this client, or YouTube hands Premium out another way).
@@ -123,7 +127,7 @@ notifications (15-min polling, removed in M1). Restored hosts must get NO Author
 Plan (each = one checkpoint, tick when committed):
 1. [x] (DONE, committed in the wip autosaves up to `fb646ef`; `IntegrationsTest` 16 tests; Settings → Integrations category + a LRCLIB switch under Music; UI wired as in the original incl. seek-bar part marks, player pill, dislike count, DeArrow titles/frames) Restore engine files `SponsorBlock.kt`, `DeArrow.kt`, `Dislikes.kt`, the LRCLIB half of `Lyrics.kt` (+ UA "YT Lite"), Settings fields + toggles; wire the UI exactly where the original had it (reverse-read `git diff bd4b9fe..db9a1af`,
        the removal; originals: `git show bd4b9fe:common/src/app/tubehaus/...`). Tests: sha256/prefix vector, DeArrow.pick/clean, SponsorBlock parse, Lyrics.lrc/queries.
-2. [ ] **IN PROGRESS** Hardware pass. Decided list (tick each in the commit that lands it; each one is small and compile/test-verified, none can be measured here):
+2. [x] (DONE; all of a–e below landed) Hardware pass. Decided list (tick each in the commit that lands it; each one is small and compile/test-verified, none can be measured here):
        a) `AndroidPlayer`: `DefaultRenderersFactory.setEnableDecoderFallback(true)` (MTK hw decoder fails to init → next decoder, not an error);
           playback stats (decoder name, size/fps, dropped frames, surface kind) for the diagnostics report; Settings → Player "Lighter video picture" (opt-in, default OFF): SurfaceView instead
           of the TextureView the app uses below Android 14 (cheaper on a weak GPU; the mini-player fold animation may jump) — takes effect on the next video page.
@@ -134,7 +138,7 @@ Plan (each = one checkpoint, tick when committed):
        e) AUDIT.md: GPU is probably PowerVR GE8300 (MT8168), not Mali-G52 (unmeasured either way).
        Original ideas, for reference: (see the numbers above): read `AndroidPlayer.decodes/familyOrder/fitsScreen`, Coil config (RGB_565, cache sizes, thumbnail sizes for a 600 px screen), solver warm-up so the 20 s never blocks a play,
        DeArrow request concurrency/payload, animations on a low-RAM device; add lines to the diagnostics report (account Premium evidence, solver cold/cached, codec the 720p plan picks) for the next round.
-3. [ ] Verify (assembleDebug + apicheck + tests + assembleRelease + lintRelease), docs (README network list, AUDIT §2/§5, NOTICE, this file), `milestone(m4-features-hw)` commit, `SendUserFile` the APK, final report.
+3. [x] Verify (assembleDebug + apicheck + tests + assembleRelease + lintRelease): done 2026-12-02, 57 tests 0 failed 1 skipped, lint 0 errors, apicheck 0 unreviewed, APK 7.02 MB; docs done; then `milestone(m4-features-hw)` commit, `SendUserFile` the APK, final report.
 **M3 — "YT Lite" (session of 2026-12-02, second one) — CODE DONE, FINAL VERIFY + PUBLISH IN PROGRESS.** Tick each box only when it is in a commit.
 User asked for: (a) a default-video-quality setting (720p default for ALL network types, highest bitrate, Premium-aware, every new video starts at that
 quality or the next best available); (b) no trackers / data lines to tubehaus or to anything that is not Google/YouTube (except what the app needs);
