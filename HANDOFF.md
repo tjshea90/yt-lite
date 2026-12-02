@@ -2,7 +2,8 @@
 
 ## Status
 - Phase: **M1 slim build DONE (milestone `m1-slim`, APK 6.83 MB). M2 YouTube sign-in BUILT + unit-tested (milestone `m2-signin`). M2c WebView-free solver
-  (QuickJS) BUILT (milestone `m2c-quickjs`, APK 7.55 MB); waiting for the user's on-tablet report.** `apicheck.py` 0 unreviewed. NOT run on a device (no emulator): the user's tablet is the first real test of everything.
+  (QuickJS) BUILT (milestone `m2c-quickjs`, APK 7.55 MB); waiting for the user's on-tablet report. M3 "YT Lite" (quality setting, data-line purge, Wellbeing/Import/Export/Region
+  removal, audit trims, rename) IN PROGRESS — see NEXT STEPS.** `apicheck.py` 0 unreviewed (at M2c). NOT run on a device (no emulator): the user's tablet is the first real test of everything.
 - Repo: https://github.com/tjshea90/tubehaus-go (private), branch `main`. Local checkout `/home/user/tubehaus-go`.
   New session: `add_repo` tjshea90/tubehaus-go (push) → `git clone --depth 1 https://github.com/tjshea90/tubehaus-go /home/user/tubehaus-go`
   → `bash tools/resume.sh`.
@@ -127,21 +128,26 @@ Plan / order (each = one checkpoint). ORDER CHANGED: audit/trims first (paths st
 3. [x] Wellbeing removed (Watch time/Stats screen, break/bedtime/daily reminders, Kids mode and every `kids` guard, DayStats/WatchStats).
 4. [x] Import / Google Takeout / Export rows+dialogs + `Transfer.kt` removed; Region + Language removed (`InnerTube.hl="en"`, `gl="US"` constants; `L`/`LANGS`-driven UI gone,
        `LANGS` kept for caption names); comment "Translate" (iOS-only) + `Platform.installUpdate/engineVersion/updateEngine/openTextFiles/deviceRegion/deviceLanguage` removed.
-       KEPT on purpose: the taste-profile export/import inside Settings → Your data → "What TubeHaus learned about you" (the user listed only 3 rows), "Import a playlist" (Music, a URL import), "Save to one file" (downloads).
+       KEPT on purpose: the taste-profile export/import inside Settings → Your data → "What TubeHaus learned about you" (the user listed only 3 rows), "Import a playlist" (Music, a URL import).
+       (The downloads' "Save as one file" was desktop-only — hidden on Android — and went in WP5; downloads are always muxed into one file anyway.)
 5. [x] Quality: `engine/Quality.kt` (pure picker, `QualityTest` 16 tests) + Settings → Quality → "Default video quality" (720p default, ALL networks; 2160…144 + Best available);
        every video starts pinned at that height or the next best available, highest bitrate, Premium-labelled format leads at its tier unless a codec was picked by hand; player menu "Auto" = adaptive.
 6. [ ] Audit + trims (IN PROGRESS). Measured on the release APK after step 5 (7,303,011 B; dex 6.26 MB ≈ compose 1.54 MB, app 1.47 MB, media3 1.18 MB; no app baseline profile
        existed: `assets/dexopt/baseline.prof` is only the libraries' 5.9 KB). Work packages, each = compile + checkpoint; tick when committed:
-       WP1 [ ] SABR purge: `Sabr.host` is permanently null so every SABR branch is dead; keep only the loopback server LiveDvr needs (new tiny server inside `LiveDvr.kt`), delete
+       WP1 [x] SABR purge: `Sabr.host` is permanently null so every SABR branch is dead; keep only the loopback server LiveDvr needs (new tiny server inside `LiveDvr.kt`), delete
                `Sabr.kt`/`SabrLive.kt`/`SabrHost.kt`/`SabrIndex.kt`/`SabrCheck.kt` + SABR branches in `YouTube.kt` (`stream`, `device`, `liveOr`, `sabr`, `prewarm`, `methods`), `Clients.WEB_SABR` if unused.
-       WP2 [ ] Android Auto/Car removal (impossible without Google Play Services): `CarLibrary`+`ArtProvider`+manifest provider/meta-data/MediaBrowserService action/`automotive_app_desc.xml`;
+       WP2 [x] Android Auto/Car removal (impossible without Google Play Services): `CarLibrary`+`ArtProvider`+manifest provider/meta-data/MediaBrowserService action/`automotive_app_desc.xml`;
                KEEP `CarPlayer` (rename `SessionPlayer`: Next/Previous go through the app's queue for the notification and headset buttons); `PlaybackService` → `MediaSessionService`.
-       WP3 [ ] Nearby devices (LAN UDP peers of other TubeHaus apps; a data line to non-Google/YouTube peers, pointless with one device): `Nearby.kt`, `cast/Lan.kt`, `NearbyHub/Banner/Ask`, settings fields + rows, `Platform.nearby`, TubeApp lock.
-       WP4 [ ] TV UI removal: `TvApp/TvBrowse/TvWatch.kt`, `tvMode`, leanback manifest bits + `tv_banner`; `Platform.tv` stays a constant false and R8 `-assumevalues` folds the leftover `if (tv)` branches.
-       WP5 [ ] Compose hot paths: `tvClickable` per-card middle-click `pointerInput` + `NewWindow` (desktop only), `hoverable`/`HoverPreview` per card, `Settings.ambient` default ON→OFF (its glow redraws a huge `saveLayer`
+       WP3 [x] Nearby devices (LAN UDP peers of other TubeHaus apps; a data line to non-Google/YouTube peers, pointless with one device): `Nearby.kt`, `cast/Lan.kt`, `NearbyHub/Banner/Ask`, settings fields + rows, `Platform.nearby`, TubeApp lock.
+       WP4 [x] TV UI removal: `TvApp/TvBrowse/TvWatch.kt`, `tvMode`, leanback manifest bits + `tv_banner`; `TV`/`TOUCH` are now top-level `const val`s in `ui/Platform.kt` (kotlinc inlines them, R8 folds
+               the leftover `if (TV)` branches; verify by dex inspection in WP7). `WhoIsWatching` moved to `People.kt`, `toggleCaptions` to `PlayerControls.kt`.
+       WP5 [x] Compose hot paths (as built: `Modifier.pressable` touch-only press/long-press; `Chip` simplified; desktop `Platform` flags + Settings rows + `Export as one file` removed (it was never shown on Android);
+               the dead Settings fields `closeToTray/uploadAlerts/onTop/winW/winH/winMax/bufferMb/audioDevice` removed (old settings files still load: `ignoreUnknownKeys`)). Original scope: `tvClickable` per-card middle-click `pointerInput` + `NewWindow` (desktop only), `hoverable`/`HoverPreview` per card, `Settings.ambient` default ON→OFF (its glow redraws a huge `saveLayer`
                on the GPU ~60 fps during playback: the biggest measured-by-reading cost on a Mali-G52), leftover `uploadAlerts` field, desktop-only Settings "system" category/`Platform.hasTray/canAutostart/canStayOnTop/blankPointer`.
-       WP6 [ ] Baseline profile `android/src/main/baseline-prof.txt` (wildcards over `app/tubehaus/**` + coil/okio/okhttp/serialization/media3 hot paths; unmeasured, cannot hurt).
-       WP7 [ ] R8/packaging: `-assumevalues` for `tv`, exclude `kotlin/**/*.kotlin_builtins`; `AUDIT.md` with the numbers and the NOT-verified list.
+       WP6 [x] Baseline profile `android/src/main/baseline-prof.txt` (wildcards over `app/tubehaus/**` + media3/okhttp/okio/coil/serialization/quickjs/kotlin/coroutines; unmeasured, cannot hurt;
+               AGP merges the libraries' own profiles beside it: confirm `assets/dexopt/baseline.prof` grew from 5.9 KB). NOTE the package name in it must follow the rename (`app/ytlite/**`).
+       WP7 [~] R8/packaging (in code, awaiting the release build to measure): `kotlin/**.kotlin_builtins` excluded, `coreLibraryDesugaring` removed (dex has no `j$` classes), unused `androidx.webkit` dependency removed,
+               Kotlin `-Xno-param-assertions -Xno-call-assertions -Xno-receiver-assertions`. TODO: dex inspection that TV/TOUCH branches are gone, `AUDIT.md` with the numbers and the NOT-verified list.
        Not worth it (measured/decided, put in AUDIT.md): custom ExoPlayer extractor list (~100 KB), dropping `media3-ui` (recyclerview 90 KB is pulled by `PlayerView`), license files (30 KB).
 1. [ ] Rename (own commit, mechanical): package `app.tubehaus`→`app.ytlite`, applicationId, label "YT Lite", strings, keystore, CI (`fetch-depth: 0`, artifact/asset names), `sync-clients.yml`, docs.
 7. [ ] Verify: `assembleDebug`, `testDebugUnitTest`, `assembleRelease`, `python3 tools/apicheck.py`, APK size vs 7,548,883 B, `/code-review` of the diff; update README/CLAUDE.md/HANDOFF;
