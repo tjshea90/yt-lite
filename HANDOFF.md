@@ -125,6 +125,13 @@ inspection. What was NOT: anything on a device (startup, WebView solver, playbac
    - `Video …: LOGIN_REQUIRED`/HTTP 401/403 → Bearer rejected: check refresh path, client id/scopes scraped (`youtube-paid-content`), TV UA.
    - `Link solver for the TV player: NOT available` → the tablet's WebView is too old/missing: **M2c** restore the QuickJS solver (git `a12f01c` `common/jvm/.../JsRuntime.kt` + `quickjs-kt` dep + `libquickjs.so` armv7 625 KB) as the `JsSolver` fallback.
    - sign-in itself fails ("YouTube's TV script has changed") → the regex in `Account.scrapeClient` needs the new shape of the client block; fetch `https://www.youtube.com/tv` and its `base-js` again.
+**M2c — IN PROGRESS (started after `milestone(m2-signin)`): WebView-free link solver.** Why: `common/ejs/yt.solver.lib.min.js` needs Chrome/WebView ≥ 93 (`?.` `??` `||=` `Object.hasOwn`, found by an
+   acorn scan: parses only at ecmaVersion 2022); the tablet has no Play Services so its WebView is probably the ROM's (Android 10 era) → solver would not even load → TV/Bearer path dead.
+   Plan: `QuickSolver` (quickjs-kt 1.0.5, own 24 MB-stack thread, lib + astring-list glue + core + `fastpre.js` + a small driver; preprocessed player cached in `cacheDir/ejs`, compiled ONCE
+   (`Function("_result", pre)`), answers = `_result.n(c)`/`_result.sig(c)`), `SolverChain` (WebView first when its major ≥ 93, QuickJS otherwise / on failure), `JsSolver.trim()` + idle release,
+   solver name in the probe report. Files: `android/.../QuickSolver.kt`, `Cipher.kt`, `TubeApp.kt`, `WebSolver.kt`, `android/build.gradle.kts`.
+   NOT verifiable here: running it against a REAL YouTube player (the permission classifier blocked executing the downloaded player script, even inside a QuickJS-WASM sandbox) —
+   so the JS pipeline is the upstream-proven one (JsSabr.kt/page-src.mjs at `a12f01c`) ported literally; first real run = the user's tablet. A live test (`-Plive=true`) would need the quickjs-kt JVM artifact.
 **M2b (if needed, after the report):** HLS Premium playback; `Account.sawPremium()` from the HLS probe once it is playable. Account feeds (subscriptions import) via `FEsubscriptions` with the TV Bearer.
 **M3 — polish:** baseline profile, R8 audit (dex is 6.4 MB), startup/PSS measurements on the tablet (`adb shell dumpsys meminfo io.github.tjshea90.tubehaus.go`), idle-memory review of the Compose UI.
 
