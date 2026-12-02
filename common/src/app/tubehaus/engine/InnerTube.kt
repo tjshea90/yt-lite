@@ -194,13 +194,18 @@ object InnerTube {
                 else -> put(k, JsonPrimitive(v.toString()))
             }
         }
-        val headers = headers(client, visitor)
+        // tubehaus-go: the signed-in account's token goes with the TV client only, and (the client's host being www.youtube.com) only to youtube.com
+        var auth = if (client.name == Clients.TV.name) Account.bearer() else null
+        var authRetried = false
         // an answer now and then arrives cut off (unreadable JSON): asked once more, then an error the callers
         // handle (the player tries its next client) instead of the parser's message on the screen
         for (attempt in 0..1) {
+            val headers = headers(client, visitor).let { h -> if (auth != null) h + ("Authorization" to "Bearer $auth") else h }
             val text = try {
                 Backoff.retry { Net.post("https://${client.host}/youtubei/v1/$endpoint?prettyPrint=false", payload.toString(), headers) }
             } catch (e: HttpError) {
+                // the token was refused (ran out early, or was revoked): one fresh one, then the same request again
+                if (e.code == 401 && auth != null && !authRetried) { authRetried = true; auth = Account.bearer(force = true); continue }
                 throw YtError("YouTube answered ${e.code}", YtError.Kind.NETWORK)
             } catch (e: okio.IOException) {
                 throw YtError("No connection to YouTube", YtError.Kind.NETWORK)

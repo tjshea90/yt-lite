@@ -61,6 +61,11 @@ object YouTube {
      */
     @Volatile var force: String = ""
 
+    /** Settings → Play with the account: "auto" (the account's own player first once Premium's formats were seen), "always", "off" */
+    @Volatile var accountMode = "auto"
+    private fun accountOn() = accountMode != "off" && Account.isSignedIn
+    private fun accountFirst() = accountOn() && Cipher.available && (accountMode == "always" || Account.premium)
+
     /** the ways this device can play a video, for the player's menu */
     val methods: List<String> get() = listOfNotNull("VISIONOS", "IOS_PRODUCER", "ANDROID_VR", "KIDS",
         if (Sabr.available) "SABR" else null, if (Cipher.available) "TV" else null)
@@ -101,6 +106,11 @@ object YouTube {
 
     /** From this device. Tries each player client until one gives playable URLs. */
     private suspend fun device(id: String): Stream {
+        // signed in with Premium (or "always"): the account's own player first, the TV client with its token: no start ad, and
+        // the formats Premium gets. Any trouble and the usual clients below take over.
+        if (accountFirst()) {
+            try { return tv(id) } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+        }
         // the front door first: the web player's own way (SABR, a real browser's token) once its page is up; it
         // starts in the background after the first video, so that one never waits for it
         if (Sabr.first && Sabr.warm) {
@@ -134,7 +144,7 @@ object YouTube {
             if (attempt == 0 && first?.kind != YtError.Kind.AGE && Sabr.available) {
                 try { return sabr(id) } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
             }
-            if (attempt == 0 && first?.kind != YtError.Kind.AGE && Cipher.available) {
+            if (attempt == 0 && (first?.kind != YtError.Kind.AGE || accountOn()) && Cipher.available) {
                 try { return tv(id) } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
             }
             for (c in cutShort) {
@@ -160,6 +170,7 @@ object YouTube {
         val d = InnerTube.call("player", mapOf("videoId" to id, "contentCheckOk" to true, "racyCheckOk" to true, "playbackContext" to ctx), Clients.TV)
         val answeredAt = Sys.nowMs()
         val raw = d.at("streamingData.adaptiveFormats").arr
+        if (Account.isSignedIn && raw.any { (it.at("qualityLabel").str ?: "").contains("Premium", true) }) Account.sawPremium()
         val urls = Cipher.urls(raw)
         val s = parse(id, d, Clients.TV) { i -> urls[i] }
         if (s.video.isEmpty() || s.audio.isEmpty()) throw YtError("No playable streams", YtError.Kind.UNAVAILABLE)

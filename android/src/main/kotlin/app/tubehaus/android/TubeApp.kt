@@ -1,5 +1,6 @@
 package app.tubehaus.android
 
+import app.tubehaus.engine.Account
 import coil3.request.allowHardware
 import app.tubehaus.cast.Lan as NearLan
 import android.os.Build
@@ -62,6 +63,8 @@ class AndroidPlatform(private val app: Application) : Platform {
     // SABR branch of YouTube.kt is skipped; the player clients and the TV client (with the account's token) do the work.
     init {
         Cipher.solver = WebSolver(app)
+        // the YouTube account's tokens: encrypted with a key in the Android Keystore, in the app's private files
+        Account.attach(Vault(File(app.filesDir, "account.bin")))
     }
 
     override val dataDir: Path = File(app.filesDir, "tubehaus").toOkioPath()
@@ -246,4 +249,32 @@ class AndroidPlatform(private val app: Application) : Platform {
 
     override fun metered(): Boolean =
         (app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).isActiveNetworkMetered
+
+    /** what the engine needs to know about this device when playback goes wrong: no personal data */
+    override fun diagnostics(): String = runCatching {
+        val sb = StringBuilder()
+        sb.append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append(", Android ").append(Build.VERSION.RELEASE)
+            .append(" (API ").append(Build.VERSION.SDK_INT).append("), ABI ").append(Build.SUPPORTED_ABIS.joinToString("/")).append('\n')
+        val am = app.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val mi = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        sb.append("RAM: ").append(mi.totalMem shr 20).append(" MB total, ").append(mi.availMem shr 20).append(" MB free; app heap limit ")
+            .append(Runtime.getRuntime().maxMemory() shr 20).append(" MB; low-RAM device: ").append(am.isLowRamDevice).append('\n')
+        val wv = runCatching { android.webkit.WebView.getCurrentWebViewPackage() }.getOrNull()
+        sb.append("WebView: ").append(if (wv != null) wv.packageName + " " + wv.versionName else "none").append('\n')
+        val dm = app.resources.displayMetrics
+        sb.append("Screen: ").append(dm.widthPixels).append('x').append(dm.heightPixels).append(" at ").append(dm.densityDpi).append(" dpi\n")
+        val decoders = android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos.filter { !it.isEncoder }
+        for ((label, type) in listOf("H.264" to "video/avc", "VP9" to "video/x-vnd.on2.vp9", "AV1" to "video/av01", "HEVC" to "video/hevc")) {
+            val of = decoders.filter { c -> c.supportedTypes.any { it.equals(type, true) } }
+            sb.append(label).append(" decoders: ")
+            if (of.isEmpty()) sb.append("none")
+            else sb.append(of.joinToString("; ") { c ->
+                val v = runCatching { c.getCapabilitiesForType(type).videoCapabilities }.getOrNull()
+                val p1080 = v != null && runCatching { v.areSizeAndRateSupported(1920, 1080, 30.0) }.getOrDefault(false)
+                (if (c.isHardwareAccelerated) "hw " else "sw ") + c.name + (if (p1080) " 1080p30" else " below 1080p30")
+            })
+            sb.append('\n')
+        }
+        sb.toString()
+    }.getOrDefault("")
 }

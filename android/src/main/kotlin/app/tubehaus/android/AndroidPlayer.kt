@@ -240,7 +240,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         val type = when (f.codecFamily) { "av1" -> "video/av01"; "vp9" -> "video/x-vnd.on2.vp9"; "h264" -> "video/avc"; else -> return true }
         if (f.width <= 0 || f.height <= 0) return true
         // the short sides: a 4096x2160 film still counts as 4K, a vertical video by its width
-        if (screen.x > 0 && screen.y > 0 && minOf(f.width, f.height) > minOf(screen.x, screen.y)) return false
+        // tubehaus-go: a "Premium" format (enhanced bitrate) is taken even on a screen smaller than it: the extra bitrate shows scaled down too
+        val premium = f.qualityLabel.contains("Premium", true)
+        if (!premium && screen.x > 0 && screen.y > 0 && minOf(f.width, f.height) > minOf(screen.x, screen.y)) return false
         return decoders.any { c ->
             isHardware(c) && type in c.supportedTypes.map { it.lowercase() } &&
                 runCatching {
@@ -453,7 +455,10 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             }
         } else {
             // the codec chosen in Settings first, then the best this phone decodes
-            val order = if (opts.codec.isNotEmpty()) listOf(opts.codec) + codecs else codecs
+            // signed in: the family of a "1080p Premium" format first when this phone decodes it in hardware (unless a codec was picked in Settings)
+            val premiumFamily = if (opts.codec.isEmpty() && app.tubehaus.engine.Account.isSignedIn)
+                s.video.firstOrNull { f -> f.qualityLabel.contains("Premium", true) && f.indexRange != null && decodes(f) }?.codecFamily else null
+            val order = (listOfNotNull(premiumFamily) + (if (opts.codec.isNotEmpty()) listOf(opts.codec) + codecs else codecs)).distinct()
             val s = s.copy(audio = Dash.audioFor(s.audio, opts.audioQuality).ifEmpty { s.audio })
             // tubehaus-go: the hardware-decoder filter (decodes) applies on every device here, not only on a TV
             val mpd = run {

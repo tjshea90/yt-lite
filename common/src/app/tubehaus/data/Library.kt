@@ -151,6 +151,8 @@ data class Settings(
     val resumeHidden: String = "",
     /** the computer: a system notification when a subscription uploads, while the window is hidden or in the background */
     val uploadAlerts: Boolean = true,
+    /** tubehaus-go: Play with the account: "auto", "always" or "off" (see YouTube.accountMode) */
+    val accountPlay: String = "auto",
     /** videos watched to the end are left out of Home, Subscriptions, search and related videos */
     val hideWatched: Boolean = false,
     /** the computer: the window stays over the other windows, not only in picture in picture */

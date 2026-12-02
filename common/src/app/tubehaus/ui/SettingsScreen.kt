@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import app.tubehaus.engine.Account
 import app.tubehaus.engine.Net
 import app.tubehaus.data.Store
 import androidx.compose.foundation.selection.toggleable
@@ -102,8 +103,9 @@ const val VERSION = "2.5.0"
 private class Cat(val key: String, val icon: Symbol, val title: String, val sub: String)
 
 private fun cats(app: AppState) = listOfNotNull(
+    Cat("account", Sym.Person, "YouTube account", "Sign in for Premium formats and age-restricted videos"),
     Cat("display", Sym.Palette, "Display & theme", "Theme, text size, tabs"),
-    Cat("language", Sym.Language, "Language & region", "The app's language, the region of videos"),
+    Cat("language", Sym.Language, "Region", "The region of videos"),
     Cat("player", Sym.PlayCircle, "Player & playback", "Speed, autoplay, captions, background play"),
     Cat("quality", Sym.HighQuality, "Quality", "Resolution, mobile data, video codec"),
     Cat("music", Sym.Music, "Music", "Sound only, lyrics"),
@@ -121,13 +123,13 @@ private fun cats(app: AppState) = listOfNotNull(
 fun catTitleOf(key: String) = catTitle(key)
 
 private fun catIcon(key: String): Symbol = when (key) {
-    "display" -> Sym.Palette; "language" -> Sym.Language; "player" -> Sym.PlayCircle; "quality" -> Sym.HighQuality
+    "account" -> Sym.Person; "display" -> Sym.Palette; "language" -> Sym.Language; "player" -> Sym.PlayCircle; "quality" -> Sym.HighQuality
     "music" -> Sym.Music; "focus" -> Sym.Feed; "integrations" -> Sym.Extension; "wellbeing" -> Sym.Wellbeing
     "data" -> Sym.Database; "home" -> Sym.Home; "system" -> Sym.Tune; else -> Sym.Info
 }
 
 private fun catTitle(key: String): String = when (key) {
-    "display" -> tr("Display & theme"); "language" -> tr("Language & region"); "player" -> tr("Player & playback")
+    "account" -> tr("YouTube account"); "display" -> tr("Display & theme"); "language" -> tr("Region"); "player" -> tr("Player & playback")
     "quality" -> tr("Quality"); "music" -> tr("Music"); "focus" -> tr("Feeds & focus"); "home" -> tr("Home page"); "integrations" -> tr("Integrations")
     "wellbeing" -> tr("Wellbeing"); "data" -> tr("Your data"); "system" -> tr("System"); "about" -> tr("About"); else -> tr("Settings")
 }
@@ -378,6 +380,7 @@ private fun SettingsRows(
     val s by app.store.settings.state.collectAsState()
     fun set(f: (Settings) -> Settings) = app.store.settings.update(f)
     var dialog by remember { mutableStateOf<String?>(null) }
+    val accountOn by Account.signedIn.collectAsState()
     val heights = listOf(0, 2160, 1440, 1080, 720, 480, 360, 240, 144)
     fun hLabel(h: Int) = if (h == 0) tr("Best available") else "${h}p"
     val android = app.platform.name == "android"
@@ -389,6 +392,16 @@ private fun SettingsRows(
     LazyColumn(modifier, state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
         head()
         val r = Rows(this, cat, q, app.platform.tv, top, starts)
+        // ------------------------------------------------------------------ account (tubehaus-go)
+        run {
+            r.row("account", tr("YouTube account") + " sign in login google premium") {
+                SItem(tr("YouTube account"), if (accountOn) tr("Signed in. Tap to check what it gets, or to sign out") else tr("Sign in with a code you approve on another device")) { dialog = "account" }
+            }
+            if (accountOn) r.row("account", tr("Play with the account") + " premium ads age restricted") {
+                Choice(tr("Play with the account"), when (s.accountPlay) { "always" -> tr("Always"); "off" -> tr("Off"); else -> tr("When Premium is found") },
+                    listOf("auto" to tr("When Premium is found"), "always" to tr("Always"), "off" to tr("Off"))) { c -> set { it.copy(accountPlay = c) } }
+            }
+        }
         // ------------------------------------------------------------------ display
         run {
             val themes = listOf("0" to tr("Follow the system"), "1" to tr("Light"), "2" to tr("Dark"), "3" to tr("Black (AMOLED)")) +
@@ -780,7 +793,7 @@ private fun SettingsRows(
             }
         }
         r.row("about", "TubeHaus version") {
-            SItem("TubeHaus $VERSION", tr("Everything happens on this device: it talks to YouTube directly, with no TubeHaus server, no account and no tracking. Your library and recommendations never leave it.")) {
+            SItem("TubeHaus $VERSION", tr("Everything happens on this device: it talks to YouTube directly, with no TubeHaus server and no tracking. An optional YouTube sign-in stays encrypted on this device. Your library and recommendations never leave it.")) {
                 app.platform.openExternal("https://github.com/biolend83/tubehaus/tree/android-app")
             }
         }
@@ -790,6 +803,7 @@ private fun SettingsRows(
         if (q.isNotEmpty() && r.count == 0) item { Empty(tr("No setting matches \"{q}\"").replace("{q}", q)) }
     }
     when (dialog) {
+        "account" -> AccountDialog(app) { dialog = null }
         "kids" -> KidsSetupDialog(app) { dialog = null }
         "region" -> {
             var code by remember { mutableStateOf(s.region) }
