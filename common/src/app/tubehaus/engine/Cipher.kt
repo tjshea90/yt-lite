@@ -61,6 +61,9 @@ object Cipher {
     private var failedAt = 0L
     private const val RECHECK_S = 6 * 3600L
     private const val RETRY_S = 20 * 60L
+    /** where the player's id and script come from; the tests point it at a local server */
+    internal var origin = "https://www.youtube.com"
+    internal fun resetForTest(s: JsSolver?) { solver = s; player = null; sts = 0; checkedAt = 0; failedAt = 0 }
     private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
 
     val available: Boolean get() = solver != null
@@ -74,15 +77,15 @@ object Cipher {
         if (!s.holdsPlayer()) player = null     // the solver gave its memory back: the script is read again
         if (player != null && now - checkedAt < RECHECK_S) return@withLock sts
         val id = runCatching {
-            val api = Net.get("https://www.youtube.com/iframe_api", mapOf("User-Agent" to UA))
+            val api = Net.get("$origin/iframe_api", mapOf("User-Agent" to UA))
             Regex("""player\\?/([0-9a-f]{8})""").find(api)?.groupValues?.get(1)
         }.getOrNull()
         if (id == null) return@withLock if (player != null) sts else null
         checkedAt = now
         if (id == player) return@withLock sts
         // the TV player: since 2026-11 the main web player can't be solved outside a browser (yt-dlp moved the same way)
-        val js = runCatching { Net.get("https://www.youtube.com/s/player/$id/tv-player-ias.vflset/tv-player-ias.js", mapOf("User-Agent" to UA)) }.getOrNull()
-            ?: runCatching { Net.get("https://www.youtube.com/s/player/$id/player_ias.vflset/en_US/base.js", mapOf("User-Agent" to UA)) }.getOrNull()
+        val js = runCatching { Net.get("$origin/s/player/$id/tv-player-ias.vflset/tv-player-ias.js", mapOf("User-Agent" to UA)) }.getOrNull()
+            ?: runCatching { Net.get("$origin/s/player/$id/player_ias.vflset/en_US/base.js", mapOf("User-Agent" to UA)) }.getOrNull()
             ?: return@withLock if (player != null) sts else null
         // more than 5 digits (YouTube's "tcl" player, late 2026) is cut to the first 5, as yt-dlp does (#18126)
         val t = Regex("""signatureTimestamp[=:](\d+)""").find(js)?.groupValues?.get(1)?.take(5)?.toIntOrNull()
