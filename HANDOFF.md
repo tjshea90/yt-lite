@@ -60,6 +60,14 @@ Expected after M1: ≈ 12.2 − 2.6 (3 ABIs) − 3.0 (font) − 1.2 (sabr-lite) 
   the tablet) → poll `…/o/oauth2/token` (grant `urn:ietf:params:oauth:grant-type:device_code`) → refresh token. Bearer is accepted by the **TVHTML5** InnerTube
   client only (`Authorization: Bearer …` in `InnerTube.headers` when `client == TV`). Premium ⇒ no start-ad wait on TV; "1080p Premium"/enhanced bitrate
   (itag 616, VP9, HLS with audio 235) appears in the TV `player` response for Premium accounts. Premium status check: WEB `next` topbar logo `YOUTUBE_PREMIUM_LOGO`.
+  **LIVE-VERIFIED from the container (2026-12-02), no account involved:** `GET https://www.youtube.com/tv` (UA `Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version`)
+  → `<script id="base-js" src="/s/_/kabuki/_/js/k=kabuki.base_cr…/m=base">` (1.1 MB) contains exactly one block
+  `{clientId:"<id>.apps.googleusercontent.com",<minified key>:"<24-char secret>",scopes:"http://gdata.youtube.com https://www.googleapis.com/auth/youtube-paid-content"}`
+  (regex `\{clientId:"([-\w]+\.apps\.googleusercontent\.com)",\w+:"([-\w]+)",scopes:"([^"]*)"`; the old MediaServiceCore pattern with `clientSecret:` no longer matches).
+  `POST https://www.youtube.com/o/oauth2/device/code` JSON `{client_id, scope, device_id:<random hex>, model_name:"ytlr::"}` → HTTP 200
+  `{device_code, user_code (12 chars), verification_url:"https://www.google.com/device", expires_in:1800, interval:5}`.
+  NOT verified (needs the user's account): the token poll after approval (`POST /o/oauth2/token`, `grant_type=http://oauth.net/grant_type/device/1.0`,
+  refresh with `grant_type=refresh_token`), Bearer on TVHTML5 `/player`, whether Premium formats then appear.
 - **Option B (optional, later) — WebView Google login** capturing cookies → SAPISIDHASH headers for WEB clients. Depends on the tablet's WebView version.
 - Security: tokens only encrypted (Android Keystore AES-GCM) in app-private storage, never logged/printed/committed/sent anywhere except youtube.com/google.com hosts;
   never ask the user to paste secrets in chat. Sign out = delete tokens (+ revoke).
