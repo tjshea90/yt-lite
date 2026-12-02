@@ -159,8 +159,11 @@ interface VideoPlayer {
     fun setLoop(on: Boolean)
     /** full screen on a phone: the picture fills the screen, its edges cut (a pinch out), or fits whole (a pinch in) */
     fun setZoom(on: Boolean) {}
-    /** read about 20 minutes ahead instead of 5 */
+    /** read up to 3 minutes ahead instead of 45 seconds (still in a small, fixed memory budget) */
     fun setReadAhead(long: Boolean) {}
+    /** the lighter video surface (a SurfaceView) where the usual one is a TextureView: [canLightSurface] says where that is */
+    val canLightSurface: Boolean get() = false
+    fun setLightSurface(on: Boolean) {}
     /** Settings → captions: text size in %, the box behind them in % opacity (0 = an outline instead), 0 bottom / 1 higher / 2 top */
     fun setCaptionStyle(size: Int, bg: Int, pos: Int) {}
     /** the player's controls are up: captions at the bottom move above them instead of under the buttons (YouTube's) */

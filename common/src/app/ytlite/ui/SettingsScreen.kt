@@ -493,8 +493,12 @@ private fun SettingsRows(
             Toggle(tr("Keep playing after swiping the app away"), tr("Off: swiping YT Lite away from recent apps stops the video and closes it"), s.playAfterSwipe) { b -> set { it.copy(playAfterSwipe = b) } }
         }
         r.row("player", tr("Read further ahead") + " buffer") {
-            Toggle(tr("Read further ahead"), tr("About 20 minutes of the video instead of 5, for fewer stops on a fast connection. Uses more memory") +
+            Toggle(tr("Read further ahead"), tr("Up to 3 minutes of the video instead of 45 seconds, for fewer stops on a patchy connection. Uses more memory") +
                 if (android) " " + tr("(from the next start)") else "", s.longBuffer) { b -> set { it.copy(longBuffer = b) } }
+        }
+        if (app.player.canLightSurface) r.row("player", tr("Lighter video picture") + " surface texture gpu dropped frames stutter") {
+            Toggle(tr("Lighter video picture"), tr("Draws the video the cheaper way, which can help a slow tablet that drops frames. The page may jump while the video folds into the mini player") +
+                " " + tr("(from the next video page)"), s.lightSurface) { b -> set { it.copy(lightSurface = b) } }
         }
         // the computer: more buttons on the video's bar, left of Cast, each one switched on here
         val pl = app.platform.player

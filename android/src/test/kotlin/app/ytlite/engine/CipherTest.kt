@@ -1,5 +1,6 @@
 package app.ytlite.engine
 
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -23,6 +24,15 @@ class CipherTest {
         override suspend fun solve(n: List<String>, sig: List<String>): Map<String, String>? = if (held) n.associate { "n:$it" to it.reversed() } else null
         override fun holdsPlayer() = held
         override fun trim() { trimmed++; held = false }
+    }
+
+    /** a solver that takes [ms] to read a script, as an interpreter on a small core does with a new player */
+    private class Slow(val ms: Long, val fails: Boolean = false) : JsSolver {
+        var loaded = 0
+        @Volatile var held = false
+        override suspend fun load(playerJs: String): Boolean { loaded++; delay(ms); if (fails) error("boom"); held = true; return true }
+        override suspend fun solve(n: List<String>, sig: List<String>): Map<String, String>? = null
+        override fun holdsPlayer() = held
     }
 
     @Before fun setUp() {
@@ -123,6 +133,49 @@ class CipherTest {
             assertFalse(Cipher.available)
             assertNull(Cipher.ready())
             assertEquals(0, server.requestCount)
+        }
+    }
+
+    @Test fun a_play_does_not_wait_for_a_cold_solver_which_keeps_reading_in_the_background() {
+        runBlocking {
+            val f = Slow(700)
+            Cipher.resetForTest(f)
+            answerPlayer()
+            val t0 = System.nanoTime()
+            assertNull(Cipher.readyWithin(100))
+            assertTrue("gave up at once, not after the load", (System.nanoTime() - t0) / 1_000_000 < 500)
+            // the read goes on: asked again it is the same job (one download, one load), and it is ready when that ends
+            assertEquals(20400, Cipher.readyWithin(5_000))
+            assertEquals(1, f.loaded)
+            assertEquals(2, server.requestCount)
+            // from then on it is at once
+            assertEquals(20400, Cipher.readyWithin(50))
+            assertEquals(1, f.loaded)
+            assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test fun a_warm_solver_answers_within_the_wait_and_none_means_no_wait_at_all() {
+        runBlocking {
+            val f = Fake("A")
+            Cipher.resetForTest(f)
+            answerPlayer()
+            assertEquals(20400, Cipher.readyWithin(2_000))
+            assertEquals(1, f.loaded)
+            Cipher.resetForTest(null)
+            assertNull(Cipher.readyWithin(2_000))
+        }
+    }
+
+    @Test fun a_solver_that_throws_is_no_crash_and_is_asked_again_by_the_next_play() {
+        runBlocking {
+            val f = Slow(10, fails = true)
+            Cipher.resetForTest(f)
+            answerPlayer()
+            assertNull(Cipher.readyWithin(2_000))
+            answerPlayer()
+            assertNull(Cipher.readyWithin(2_000))
+            assertEquals(2, f.loaded)
         }
     }
 }

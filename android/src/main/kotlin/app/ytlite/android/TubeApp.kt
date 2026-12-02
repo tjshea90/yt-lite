@@ -239,6 +239,13 @@ class AndroidPlatform(private val app: Application) : Platform {
         sb.append("WebView: ").append(if (wv != null) wv.packageName + " " + wv.versionName else "none").append('\n')
         val dm = app.resources.displayMetrics
         sb.append("Screen: ").append(dm.widthPixels).append('x').append(dm.heightPixels).append(" at ").append(dm.densityDpi).append(" dpi\n")
+        // this app's own memory (proportional set size): what the system counts against it, native engines and pictures included
+        runCatching {
+            val pm = am.getProcessMemoryInfo(intArrayOf(android.os.Process.myPid())).firstOrNull()
+            if (pm != null) sb.append("App memory now: ").append(pm.totalPss / 1024).append(" MB (java heap ").append(pm.dalvikPss / 1024).append(", native ")
+                .append(pm.nativePss / 1024).append(", graphics ").append(pm.getMemoryStat("summary.graphics")?.toIntOrNull()?.div(1024) ?: 0).append(")\n")
+        }
+        if (playerLazy.isInitialized()) sb.append(androidPlayer.stats())
         val decoders = android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos.filter { !it.isEncoder }
         for ((label, type) in listOf("H.264" to "video/avc", "VP9" to "video/x-vnd.on2.vp9", "AV1" to "video/av01", "HEVC" to "video/hevc")) {
             val of = decoders.filter { c -> c.supportedTypes.any { it.equals(type, true) } }

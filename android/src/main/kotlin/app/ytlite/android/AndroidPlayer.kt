@@ -84,9 +84,28 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     companion object {
         /** Settings → Read further ahead, set before the player is first made */
         @Volatile var longBuffer = false
+        /** Settings → Lighter video picture: a SurfaceView below Android 14 too (read when a video page makes its view) */
+        @Volatile var lightSurface = false
     }
 
     override fun setReadAhead(long: Boolean) { longBuffer = long }
+    override val canLightSurface get() = Build.VERSION.SDK_INT < 34
+    override fun setLightSurface(on: Boolean) { lightSurface = on }
+
+    // what the last video played on, for the diagnostics report (set on the main thread, read from any)
+    @Volatile private var statDecoder = ""
+    @Volatile private var statFormat = ""
+    @Volatile private var statDropped = 0
+    @Volatile private var statSurface = ""
+
+    /** the facts about the last video's decoding, one line each, for the report the account page makes (no personal data) */
+    fun stats(): String = buildString {
+        append("Video picture: ").append(statSurface.ifEmpty { "not shown yet" }).append('\n')
+        if (statFormat.isNotEmpty()) {
+            append("Last video: ").append(statFormat).append(", decoder ").append(statDecoder.ifEmpty { "?" })
+                .append(", dropped frames ").append(statDropped).append('\n')
+        }
+    }
 
     private val st = MutableStateFlow(PlayerState())
     override val state: StateFlow<PlayerState> = st
@@ -149,6 +168,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     }
 
     val exo: ExoPlayer = ExoPlayer.Builder(ctx, object : androidx.media3.exoplayer.DefaultRenderersFactory(ctx) {
+        // a hardware decoder that won't start (a MediaTek one that is still held by something, say) hands over to the next decoder
+        // for the format, the software one, in place of ending the video with an error
+        init { setEnableDecoderFallback(true) }
         override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink =
             androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
                 .setEnableFloatOutput(enableFloatOutput)
@@ -346,6 +368,14 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             }
         })
         exo.addAnalyticsListener(object : AnalyticsListener {
+            override fun onVideoDecoderInitialized(t: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+                statDecoder = "$decoderName (started in $initializationDurationMs ms)"
+            }
+            override fun onVideoInputFormatChanged(t: AnalyticsListener.EventTime, format: androidx.media3.common.Format, decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?) {
+                statFormat = (format.sampleMimeType?.substringAfter('/') ?: "?") + " " + format.width + "x" + format.height +
+                    (if (format.frameRate > 0f) " at " + format.frameRate.toInt() + " fps" else "") + (if (format.bitrate > 0) ", " + format.bitrate / 1000 + " kbit/s" else "")
+            }
+            override fun onDroppedVideoFrames(t: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) { statDropped += droppedFrames }
             // YouTube often turns down its machine translations (HTTP 429): then the track as it is
             override fun onLoadError(t: AnalyticsListener.EventTime, info: LoadEventInfo, data: MediaLoadData, error: IOException, wasCanceled: Boolean) {
                 // side-loaded subtitles load as a plain file (track type unknown): tell them by the address
@@ -401,6 +431,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         val audioLang = exo.trackSelectionParameters.preferredAudioLanguages.firstOrNull()?.takeIf { stream?.id == s.id }
         stream = s
         opts = o
+        statDropped = 0; statDecoder = ""; statFormat = ""
         caption = o.captions
         translateTo = if (o.captions != null && o.captionLang != null && o.captions.lang.substringBefore('-') != o.captionLang) o.captionLang else null
         loadedCaption = caption ?: o.standbyCaption
@@ -637,7 +668,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 // Android 14+: a SurfaceView, which follows the page's moves and scale there (and is
                 // the lighter one); older: a TextureView, as a SurfaceView would stay put while the
                 // player folds into the mini player
-                val made = if (android.os.Build.VERSION.SDK_INT >= 34) PlayerView(c)
+                // (Settings → Lighter video picture: the SurfaceView below 14 as well, for a GPU that drops frames on the TextureView's extra copy)
+                val made = if (android.os.Build.VERSION.SDK_INT >= 34 || lightSurface) PlayerView(c)
                     else android.view.LayoutInflater.from(c).inflate(R.layout.player_texture, null) as PlayerView
                 made.apply {
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -655,7 +687,10 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     }
                     overlayFrameLayout?.addView(subs)
                     captions = subs
-                }.also { view = it; views += it }
+                }.also {
+                    view = it; views += it
+                    statSurface = if (it.videoSurfaceView is TextureView) "TextureView (the page and the mini player move it as one)" else "SurfaceView (lighter)"
+                }
             },
             update = { v ->
                 // the controls are drawn in Compose (PlayerControls.kt), the same on every screen

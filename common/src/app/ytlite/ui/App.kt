@@ -114,6 +114,7 @@ import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.disk.DiskCache
+import coil3.request.allowRgb565
 import coil3.request.crossfade
 
 /** true on a phone-sized touch screen: the bottom bar, edge-to-edge cards; false on tablets and desktops */
@@ -133,6 +134,8 @@ fun App(app: AppState) {
             // a small TV stick: a smaller picture memory and no fades, so scrolling a row doesn't stall
             .memoryCache { coil3.memory.MemoryCache.Builder().maxSizePercent(ctx, if (app.platform.weak) 0.12 else 0.25).build() }
             .crossfade(!app.platform.weak)
+            // a thumbnail has no transparency: 2 bytes a pixel instead of 4 where memory is short (half the cache, half the upload to the GPU)
+            .allowRgb565(app.platform.weak)
             .build()
     }
     TubeTheme(settings.dark, app.platform::wallpaperColors, app.platform.font, look = if (TV) 0 else when (settings.look) { 0 -> 0; 4 -> 4; else -> 3 }, night = settings.nightTheme) {
@@ -193,6 +196,7 @@ fun App(app: AppState) {
                 }
                 LaunchedEffect(settings.hideBars) { app.platform.setImmersive(settings.hideBars) }
                 LaunchedEffect(settings.longBuffer) { app.player.setReadAhead(settings.longBuffer) }
+                LaunchedEffect(settings.lightSurface) { app.player.setLightSurface(settings.lightSurface) }
                 LaunchedEffect(settings.captionSize, settings.captionBg, settings.captionPos) {
                     app.player.setCaptionStyle(settings.captionSize, settings.captionBg, settings.captionPos)
                 }

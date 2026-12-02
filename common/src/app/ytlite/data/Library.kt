@@ -187,6 +187,8 @@ data class Settings(
     val tapToPause: Boolean = false,
     /** read about 20 minutes ahead instead of 5 (more memory) */
     val longBuffer: Boolean = false,
+    /** the video on a SurfaceView (lighter on a weak GPU) where Android would use a TextureView; off: as before */
+    val lightSurface: Boolean = false,
     /** what the panel beside the video shows first on wide screens: "next" or "comments" */
     val sideTab: String = "next",
     /** phones: the search box at the bottom, within reach of a thumb */
