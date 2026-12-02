@@ -1589,3 +1589,15 @@ fun autoLabel(app: AppState): String {
     val cap = app.store.settings.value.quality
     return if (cap > 0) tr("Auto") + " · " + tr("up to {q}").replace("{q}", "${cap}p") else tr("Auto")
 }
+
+/** captions on or off: the track in your language, or YouTube's translation of one */
+fun toggleCaptions(app: AppState, st: PlayerState) {
+    val player = app.player
+    if (st.captions != null) {
+        player.setCaptions(null, null); app.store.settings.update { it.copy(captions = false) }
+    } else {
+        val (c, translate) = app.playback.captionChoice() ?: return
+        player.setCaptions(c, translate)
+        app.store.settings.update { it.copy(captions = true) }
+    }
+}

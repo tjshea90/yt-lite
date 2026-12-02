@@ -1,6 +1,29 @@
 // The people on one device: adding someone, and the PIN asked before switching to a person who set one
 package app.tubehaus.ui
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.background
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import app.tubehaus.data.People
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -133,4 +156,51 @@ fun AddPersonDialog(app: AppState, close: () -> Unit) {
         },
         dismissButton = { TextButton(onClick = close) { Text(tr("Cancel")) } },
     )
+}
+
+/** "Who's watching?": everyone on this device as a big round letter, and "Add a person"; OK picks (their PIN first,
+ *  if they set one); the one who used it last has the focus */
+@Composable
+internal fun WhoIsWatching(app: AppState, people: People) {
+    val first = remember { FocusRequester() }
+    var adding by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf<String?>(null) }
+    val names = people.names.ifEmpty { listOf("") }
+    Column(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        Text(tr("Who's watching?"), fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(40.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+            for (e in names) {
+                val id = Store.personId(e)
+                WhoTile(personLabel(app, e).take(1).uppercase(), personLabel(app, e), people.pins[id] != null,
+                    if (id == people.current) Modifier.focusRequester(first) else Modifier) { picking = id }
+            }
+            WhoTile("+", tr("Add a person"), false, Modifier) { adding = true }
+        }
+    }
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    if (adding) AddPersonDialog(app) { adding = false; if (app.store.people.value.names.isNotEmpty()) app.whoAsked = true }
+    PersonSwitch(app, picking, cancel = { picking = null }) { picking = null; app.whoAsked = true }
+}
+
+@Composable
+private fun WhoTile(letter: String, name: String, locked: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val focused by src.collectIsFocusedAsState()
+    Column(
+        modifier.width(150.dp).clip(RoundedCornerShape(20.dp)).clickable(src, indication = null, onClick = onClick).padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.size(110.dp).clip(CircleShape).background(if (focused) Color.White else MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(letter, fontSize = 44.sp, fontWeight = FontWeight.Bold, color = if (focused) Color.Black else Teal)
+        }
+        Text(if (locked) "$name 🔒" else name, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 12.dp), fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal)
+    }
 }
