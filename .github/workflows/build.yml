@@ -1,0 +1,41 @@
+name: build
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    # WIP autosave commits are for backup only; skip CI for them.
+    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'wip:')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Unit tests + release APK (R8 + resource shrink, armeabi-v7a)
+        run: ./gradlew --no-daemon :android:testDebugUnitTest :android:assembleRelease
+      - name: APK size report
+        run: ls -l android/build/outputs/apk/release/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tubehaus-go-release-apk
+          path: android/build/outputs/apk/release/*.apk
+      - name: Publish GitHub Release for milestone commits
+        # Commit message "milestone(NAME): ..." => release NAME (the tag is created server-side by gh; the cloud
+        # sandbox cannot push tags). Re-runs just replace the APK.
+        if: github.event_name == 'push' && startsWith(github.event.head_commit.message, 'milestone(')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          NAME=$(printf '%s' "$MSG" | head -1 | sed -E 's/^milestone\(([^)]+)\).*/\1/')
+          cp android/build/outputs/apk/release/*.apk "TubeHausGo-${NAME}.apk"
+          gh release create "$NAME" "TubeHausGo-${NAME}.apk" --target "$GITHUB_SHA" --title "$NAME" \
+            --notes "Sideload-ready release APK (armeabi-v7a, Android 10+). See HANDOFF.md." \
+            || gh release upload "$NAME" "TubeHausGo-${NAME}.apk" --clobber
