@@ -112,6 +112,10 @@ Debug APK (unminified) is 42.7 MB — that is NOT what ships. The dex (6.4 MB) i
   Music), all default ON, plain unauthenticated requests (`IntegrationsTest`, 16 tests); hardware pass (decoder fallback, RGB_565 pictures on weak devices, network wake mode while playing, `Cipher.readyWithin` so a cold
   solver never makes an ordinary play wait, QuickJS thread at background priority, opt-in "Lighter video picture", richer diagnostics report); fixed an upstream bug where a lyrics lookup cancelled by skipping to the next
   song was remembered as "no lyrics"; the lyrics screen cache is bounded; docs (README network table, AUDIT §3/§5/§6/§7, NOTICE).
+  Final verification (2026-12-02, on commit `7b60181`): `assembleDebug` + `testDebugUnitTest` 57 tests, 0 failed, 1 skipped (live) + `assembleRelease` + `lintRelease` 0 errors (57 warnings, 27 hints) + `apicheck.py` 0 unreviewed;
+  APK `YT-Lite-1.1.0.apk` 7,016,218 B (1.0.0: 6,967,066; +49 KB for the four restored features), sha256 `f2ff9734…d5e5`, versionCode 60560822, same signing cert as 1.0.0 (`f56b84ed…c6289`: installs over it), package
+  `io.github.tjshea90.ytlite`, armeabi-v7a, `libquickjs.so` present. Every host literal in the dex was listed: YouTube/Google, the four integration hosts, raw.githubusercontent.com, plus namespace/doc strings of libraries (no requests).
+  Sent to the user with `SendUserFile` in the session of 2026-12-02. NOT verified on a device: everything in AUDIT §6.
 
 ## NEXT STEPS
 **M4 — user feedback after the first on-tablet report (2026-12-02, third session) — DONE in code (v1.1.0, build-verified; milestone `m4-features-hw`). Open: the user's on-tablet feedback on 1.1.0 (paste the account page's report, see AUDIT §7) and M3 step 8 (the user's two clicks).**
