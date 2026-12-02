@@ -1,14 +1,14 @@
-# HANDOFF — YT Lite (repo `yt-lite`, until the rename `tubehaus-go`) — source of truth for cold resume; keep it accurate
+# HANDOFF — YT Lite (repo `tjshea90/yt-lite`, public) — source of truth for cold resume; keep it accurate
 
 ## Status
 - Phase: **M1 slim build, M2 sign-in, M2c QuickJS solver, M3 "YT Lite" (milestone `m3-ytlite`, APK 1.0.0 sent) and M4 (v1.1.0: restored SponsorBlock/DeArrow/RYD/LRCLIB behind switches + hardware pass
   for the MT8168; milestone `m4-features-hw`) are DONE IN CODE, verified by build/tests/lint/apicheck only.** What is left is the user's: install 1.1.0 on the tablet and report (see "Not verified"),
   and the repository's rename/publish (NEXT STEPS 8).
   NOT run on a device (no emulator in the container): the user's tablet is the first real test of everything.
-- Repo: https://github.com/tjshea90/tubehaus-go, PRIVATE — **the rename to `yt-lite` and the switch to public are NOT done: the cloud proxy refuses repository-settings writes (HTTP 403 "Repository settings
-  writes are not permitted through this proxy"), so they are the user's two clicks (NEXT STEPS 8).** Once renamed GitHub redirects the old URL, so the existing `origin` keeps working.
-  Development branch of the cloud session: `ccr-08246583-9xx85y` (the only branch this session may push to; `main` still holds M2c — the user merges; nothing here opens a PR unasked). Local checkout `/home/user/tubehaus-go`.
-  New session: `add_repo` tjshea90/yt-lite (or tubehaus-go while the rename is pending; push) → `git clone https://github.com/tjshea90/yt-lite /home/user/tubehaus-go` → `bash tools/resume.sh`.
+- Repo: https://github.com/tjshea90/yt-lite — **the user renamed it from `tubehaus-go` and made it PUBLIC on 2026-12-02** (`gh api repos/tjshea90/yt-lite`: `private:false`, default branch `main`, no pull request exists). `origin` points at it.
+  The branch `ccr-08246583-9xx85y` is NOT merged: `main` still holds M2c (CI Releases exist only for m1-slim, m2-signin, m2c-quickjs). It is the only branch this session may push to; the user merges; nothing here opens a PR unasked.
+  Local checkout in the first cloud session: `/home/user/tubehaus-go`. New session: `add_repo` tjshea90/yt-lite (push) → `git clone https://github.com/tjshea90/yt-lite /home/user/yt-lite` → `bash tools/resume.sh`.
+  The repo being public: a scan of the whole history (2026-12-02) found no token, cookie, private key or personal address; all 75+ commits are authored `Claude <noreply@anthropic.com>`; the only key-shaped literal is YouTube's public InnerTube web key inside the old SABR bundle (history only, deleted in M1); the committed `signing/ytlite.keystore` (password `android`) is public BY DESIGN, see README "Build" for what that means (anyone can sign an APK that installs over yours: install only from your own build/Releases).
 - Upstream: biolend83/tubehaus branch `android-app` @ `e0d7d8c` (read-only clones may exist at `/home/user/biolend83/tubehaus-android`;
   re-clone with `GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 --branch android-app https://github.com/biolend83/tubehaus`).
   The upstream `main` branch is the *server/web* app — NOT what we want. Commit `a12f01c` = pristine import (diff against it = our changes).
@@ -196,11 +196,10 @@ Plan / order (each = one checkpoint):
        `GOOG_API_KEY` in third-party library code, package authors' e-mail addresses in licence text), not in the tree or the APK; all commits are authored `Claude <noreply@anthropic.com>` (no personal address).
 7b. [x] (milestone commit `m3-ytlite` made; APK `YT-Lite-1.0.0.apk` 6,967,066 B, sha256 `ad30cb27…b3c5`, sent to the user in the session of 2026-12-02) Milestone commit `bash tools/checkpoint.sh --tag m3-ytlite "milestone(m3-ytlite): YT Lite — ..."` (the message MUST start with `milestone(m3-ytlite):`; CI only publishes a Release for a push to `main`, i.e. after
        the user merges the branch — branch pushes beyond `ccr-08246583-9xx85y` are not allowed from here, and tag pushes are refused by the proxy) · `SendUserFile` the release APK (copy it as `YT-Lite-1.0.0.apk`).
-8. [ ] **Waiting for the user** (checked 2026-12-02: `gh api -X PATCH repos/tjshea90/tubehaus-go -f name=yt-lite` → HTTP 403 from the proxy, and the rest of the settings API is refused the same way). The two clicks, on GitHub:
-       Settings → General → Repository name `yt-lite` → Rename; then the same page, Danger Zone → Change visibility → Make public. THEN: merge `ccr-08246583-9xx85y` into `main` (a squash-merge titled
-       `milestone(m3-ytlite): YT Lite 1.0.0` makes CI publish a Release with the APK; versionCode is the commit time, so any merge style is safe). Until then: the in-app fix check
-       (`raw.githubusercontent.com/tjshea90/yt-lite/main/clients.json`) gets a 404 and quietly keeps the built-in client list (tried at most once an hour); the weekly `sync-clients` job and CI only exist on `main` after the merge.
-       If a later session finds GitHub already showing `yt-lite` and public: `git remote set-url origin https://github.com/tjshea90/yt-lite`, tick this box, update the Repo line in Status, checkpoint. Do NOT open a pull request unless the user asks.
+8. [~] **Rename + public: DONE by the user on 2026-12-02. The MERGE is still open (the user's click).** Merge `ccr-08246583-9xx85y` into `main`. CI (`build.yml`) builds + tests every push to `main` and every pull request, but publishes a Release only for a PUSH whose head commit message starts with
+       `milestone(`: so a *squash-merge* titled `milestone(m4b-signin): YT Lite 1.1.1 ...` publishes the Release with the APK; a plain merge commit or a rebase-merge (head = a `docs:`/`wip:` commit) does not (then: Actions → build → Run workflow only builds an artifact).
+       Until the merge: the in-app fix check (`raw.githubusercontent.com/tjshea90/yt-lite/main/clients.json`) gets a 404 and quietly keeps the built-in client list (tried at most once an hour); `sync-clients.yml` exists only on the branch.
+       Do NOT open a pull request unless the user asks (a PR also runs CI on a clean Linux runner: a free second check of the tests and the release build).
 **Resume rule:** the first unticked box above is where to continue; `git log --oneline | head` shows what landed.
 **Final report to the user (do not forget it, an interrupted session may not have sent it):** per request item what was done; the numbers (APK, dex, source lines); behaviour changes — ambient glow off by
 default, background play is sound-only (video stays off while the screen is off), no opening animation, Android Auto/voice browse and headset-resume removed, Nearby/TV UI/comment Translate removed, new package

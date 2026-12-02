@@ -8,7 +8,7 @@ YouTube account so Premium benefits (no start-ad wait, "1080p Premium"/enhanced-
 1. `bash tools/resume.sh` (also runs via the SessionStart hook; it starts the background autosaver) — git/remote state + NEXT STEPS.
 2. Read `HANDOFF.md` fully. It is the source of truth for what is done / in progress / next.
 3. If the report says **NO GIT REMOTE** or **Unpushed commits > 0**: fix that before anything else
-   (`add_repo` tjshea90/yt-lite — tjshea90/tubehaus-go until the user has renamed it on GitHub; try yt-lite first — with push access, `git remote add origin ...`, then `bash tools/checkpoint.sh "sync"`).
+   (`add_repo` tjshea90/yt-lite with push access — the repo is public since 2026-12-02 —, `git remote add origin https://github.com/tjshea90/yt-lite`, then `bash tools/checkpoint.sh "sync"`).
 4. Continue from `## NEXT STEPS` in HANDOFF.md. Do not redo anything under `## Done`.
 
 ## Interruption protocol (the user's usage limit can cut a session at any moment)
