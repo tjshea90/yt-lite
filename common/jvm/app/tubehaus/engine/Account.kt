@@ -76,7 +76,7 @@ object Account {
     /** for the screens: true while there is a sign-in */
     val signedIn: StateFlow<Boolean> get() { ensureLoaded(); return signedInFlow }
 
-    /** set once Premium-only formats were seen in an answer to this account (sticky until sign-out) */
+    /** set once Premium-only formats were seen in an answer to this account (kept with the tokens, until sign-out) */
     @Volatile var premium = false
         private set
 
@@ -91,9 +91,11 @@ object Account {
     @Synchronized private fun ensureLoaded() {
         if (loaded) return
         loaded = true
-        val t = vault?.load()?.let(::decode)
+        val raw = vault?.load()
+        val t = raw?.let(::decode)
         tokens = t
-        if (t != null) { premium = false; signedInFlow.value = true }
+        premium = raw != null && t != null && runCatching { parse(raw).at("prem").bool }.getOrDefault(false)
+        if (t != null) signedInFlow.value = true
     }
 
     val isSignedIn: Boolean get() { ensureLoaded(); return tokens != null }
@@ -103,7 +105,7 @@ object Account {
 
     private fun encode(t: Tokens): String = buildJsonObject {
         put("v", 1); put("access", t.access); put("refresh", t.refresh); put("exp", t.expSec)
-        put("cid", t.clientId); put("sec", t.clientSecret); put("scope", t.scope); put("since", t.sinceSec)
+        put("cid", t.clientId); put("sec", t.clientSecret); put("scope", t.scope); put("since", t.sinceSec); put("prem", premium)
     }.toString()
 
     private fun decode(s: String): Tokens? = runCatching {
@@ -190,6 +192,7 @@ object Account {
         val access = j.at("access_token").str
         val refresh = j.at("refresh_token").str
         if (access != null && refresh != null) {
+            premium = false
             store(Tokens(access, refresh, now() + (j.at("expires_in").long ?: 3600L), d.clientId, d.clientSecret, j.at("scope").str ?: "", now()))
             return Poll.DONE
         }
@@ -239,7 +242,11 @@ object Account {
     }
 
     /** noted by the player code when an answer carried formats only Premium gets */
-    internal fun sawPremium() { if (!premium) premium = true }
+    internal fun sawPremium() {
+        if (premium) return
+        premium = true
+        tokens?.let { kept = vault?.save(encode(it)) ?: false }   // kept across restarts: "auto" plays with the account from the first video on
+    }
 
     /**
      * Asks the TV client, with the account, about a well-known video, and says what came back: playable or not, the quality labels
@@ -252,7 +259,8 @@ object Account {
         sb.append("Signed in: ").append(if (isSignedIn) "yes" else "no").append('\n')
         sb.append("Token kept on this device: ").append(if (kept) "yes (encrypted)" else "no (memory only)").append('\n')
         var ok = false
-        var prem = false
+        var prem = false      // Premium's formats in the adaptive list: this app plays those
+        var hls616 = false    // itag 616 only in the HLS master: seen, not played yet
         for (id in listOf("dQw4w9WgXcQ", "9bZkp7q19f0")) {
             try {
                 val d = InnerTube.call("player", mapOf("videoId" to id, "contentCheckOk" to true, "racyCheckOk" to true), Clients.TV)
@@ -285,7 +293,7 @@ object Account {
                         val hlsItags = Regex("""/itag/(\d+)/""").findAll(m).map { it.groupValues[1].toInt() }.distinct().sorted().toList()
                         sb.append(rows.joinToString(", ")).append('\n')
                         sb.append("  HLS itags: ").append(hlsItags.joinToString(",")).append('\n')
-                        if (616 in hlsItags) { prem = true; sb.append("  HLS has itag 616 (1080p Premium)\n") }
+                        if (616 in hlsItags) { hls616 = true; sb.append("  HLS has itag 616 (1080p Premium)\n") }
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -305,6 +313,6 @@ object Account {
         val solver = try { kotlinx.coroutines.withTimeoutOrNull(90_000) { Cipher.ready() } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
         sb.append("Link solver for the TV player: ").append(if (solver != null) "ready in ${Sys.nowMs() - t0} ms" else "NOT available").append('\n')
         if (extra.isNotBlank()) sb.append('\n').append(extra.trimEnd())
-        return Probe(ok, prem, sb.toString().trimEnd())
+        return Probe(ok, prem || hls616, sb.toString().trimEnd())
     }
 }

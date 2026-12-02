@@ -184,4 +184,36 @@ class AccountTest {
             assertNull(server.takeRequest().getHeader("Authorization"))
         }
     }
+
+    @Test fun premium_is_remembered_with_the_sign_in_and_forgotten_with_it() {
+        runBlocking {
+            seed("AT", "RT1", now() + 3600)
+            assertFalse(Account.premium)
+            Account.sawPremium()
+            assertTrue(Account.premium)
+            assertTrue(vault.data!!.contains("\"prem\":true"))
+            // the app starts again: the sign-in and what it learned come back from the vault
+            Account.resetForTest(vault)
+            assertTrue(Account.isSignedIn)
+            assertTrue(Account.premium)
+            // a renewal of the token keeps it
+            vault.data = vault.data!!.replace(Regex("\"exp\":\\d+"), "\"exp\":${now() - 10}")
+            Account.resetForTest(vault)
+            server.enqueue(MockResponse().setBody("""{"access_token":"NEW","expires_in":3600,"token_type":"Bearer"}"""))
+            assertEquals("NEW", Account.bearer())
+            assertTrue(Account.premium)
+            assertTrue(vault.data!!.contains("\"prem\":true"))
+            // another account signing in starts without it
+            val d = DeviceCode("DC", "CODE", "u", Sys.nowMs() + 60_000, 5, "cid.apps.googleusercontent.com", "sec")
+            server.enqueue(MockResponse().setBody("""{"access_token":"AT9","refresh_token":"RT9","expires_in":3600,"scope":"s"}"""))
+            assertEquals(Poll.DONE, Account.poll(d))
+            assertFalse(Account.premium)
+            assertTrue(vault.data!!.contains("\"prem\":false"))
+            // signing out forgets everything
+            Account.sawPremium()
+            Account.signOut(revoke = false)
+            assertFalse(Account.premium)
+            assertNull(vault.data)
+        }
+    }
 }

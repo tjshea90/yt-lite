@@ -13,6 +13,8 @@ interface JsSolver {
     suspend fun load(playerJs: String): Boolean
     /** each challenge's answer, keyed "n:<challenge>" and "sig:<challenge>"; null when it failed */
     suspend fun solve(n: List<String>, sig: List<String>): Map<String, String>?
+    /** true while a player script is loaded; asking counts as use, so an idle solver that frees its memory waits a little longer */
+    fun holdsPlayer(): Boolean = true
 }
 
 /**
@@ -41,6 +43,7 @@ object Cipher {
     suspend fun ready(): Int? = lock.withLock {
         val s = solver ?: return@withLock null
         val now = Sys.nowMs() / 1000
+        if (!s.holdsPlayer()) player = null     // the solver gave its memory back: the script is read again
         if (player != null && now - checkedAt < RECHECK_S) return@withLock sts
         val id = runCatching {
             val api = Net.get("https://www.youtube.com/iframe_api", mapOf("User-Agent" to UA))

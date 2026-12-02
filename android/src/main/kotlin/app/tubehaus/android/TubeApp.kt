@@ -47,8 +47,10 @@ class TubeApp : Application() {
     /** 2 GB tablet: hand memory back as soon as the system asks (decoded images are the biggest thing that can be dropped) */
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             runCatching { coil3.SingletonImageLoader.get(this).memoryCache?.clear() }
+            (Cipher.solver as? WebSolver)?.trim()
+        }
     }
 }
 

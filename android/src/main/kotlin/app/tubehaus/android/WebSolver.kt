@@ -6,7 +6,12 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import app.tubehaus.engine.JsSolver
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -24,13 +29,29 @@ import kotlin.coroutines.resume
  * yt-dlp's EJS solver (assets yt.solver.*.min.js, see common/ejs) in a WebView that is never shown
  * and loads nothing from the network: the phone's own JavaScript engine reads YouTube's player
  * script once (a second or two) and then answers its challenges in a fraction of one. Made only
- * when a video needs it (the TV client), and dropped when the solver fails, so a broken WebView
- * never keeps the other videos from playing.
+ * when a video needs it (the TV client), dropped when the solver fails (so a broken WebView
+ * never keeps the other videos from playing) and given back after a few idle minutes or when the
+ * system is short of memory: on a 2 GB tablet a parked WebView costs more than reading the script
+ * again (a few seconds, only for the next video that needs it).
  */
 class WebSolver(private val context: Context) : JsSolver {
     private var web: WebView? = null
     private var libLoaded = false
+    @Volatile private var playerLoaded = false
     private val lock = Mutex()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var idle: Job? = null
+
+    /** counts as use: the WebView is given back when nothing asks for it for [IDLE_MS] */
+    @Synchronized private fun touch() {
+        idle?.cancel()
+        idle = scope.launch { delay(IDLE_MS); lock.withLock { drop() } }
+    }
+
+    /** the system is short of memory (or the app left the screen): give the WebView back now; the next video that needs it loads it again */
+    fun trim() { scope.launch { lock.withLock { idle?.cancel(); drop() } } }
+
+    override fun holdsPlayer(): Boolean { val v = playerLoaded; if (v) touch(); return v }
 
     @SuppressLint("SetJavaScriptEnabled")
     private suspend fun view(): WebView? {
@@ -64,7 +85,7 @@ class WebSolver(private val context: Context) : JsSolver {
 
     private fun asset(name: String) = context.assets.open(name).use { it.readBytes().decodeToString() }
 
-    private suspend fun drop() = withContext(Dispatchers.Main) { web?.destroy(); web = null; libLoaded = false }
+    private suspend fun drop() = withContext(Dispatchers.Main) { web?.destroy(); web = null; libLoaded = false; playerLoaded = false }
 
     override suspend fun load(playerJs: String): Boolean = lock.withLock {
         if (!libLoaded) {
@@ -78,6 +99,8 @@ class WebSolver(private val context: Context) : JsSolver {
                 "window.__thPre=o.preprocessed_player;return 'ok'}catch(e){return 'error: '+e}})()",
         ))
         if (r != "ok") { drop(); return@withLock false }
+        playerLoaded = true
+        touch()
         true
     }
 
@@ -88,6 +111,7 @@ class WebSolver(private val context: Context) : JsSolver {
             if (sig.isNotEmpty()) add("{\"type\":\"sig\",\"challenges\":" + sig.map { JsonPrimitive(it) }.let { kotlinx.serialization.json.JsonArray(it) } + "}")
         }
         if (reqs.isEmpty()) return@withLock emptyMap()
+        touch()
         val r = unquote(eval(
             "(function(){try{return JSON.stringify(jsc({type:'preprocessed',preprocessed_player:window.__thPre,requests:[${reqs.joinToString(",")}]}))}catch(e){return ''}})()",
         ))?.takeIf { it.isNotEmpty() } ?: return@withLock null
@@ -103,4 +127,6 @@ class WebSolver(private val context: Context) : JsSolver {
             out
         }.getOrNull()
     }
+
+    private companion object { const val IDLE_MS = 4 * 60_000L }
 }
