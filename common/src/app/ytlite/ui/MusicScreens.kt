@@ -649,7 +649,7 @@ fun ArtistScreen(app: AppState, id: String, name: String) {
 
 // ---------------------------------------------------------------------------------------------- now playing
 
-/** the lyrics of the songs heard this session (YouTube Music is asked once per song) */
+/** the lyrics of the songs heard this session (LRCLIB is asked once per song) */
 private val lyricsCache = HashMap<String, Lyrics.Found?>()
 /** lyrics were opened this session: from then on the next songs' are looked up too, for the mini player's line */
 private var lyricsWanted by mutableStateOf(false)
@@ -1343,13 +1343,13 @@ private fun LyricsPanel(app: AppState, s: Song, tone: Color? = null) {
         !done -> Busy(Modifier.fillMaxWidth().padding(32.dp))
         f == null || f.lines.isEmpty() -> Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(tr("No lyrics found for this song"), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-            Text(tr("Lyrics come from YouTube Music"), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("Lyrics come from LRCLIB"), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         else -> {
             val st by app.player.state.collectAsState()
             if (f.synced) {
                 val clock = rememberSongClock(st.positionMs, st.playing, st.speed)
-                SyncedLyrics(f.lines, clock, { app.player.seekTo(it) }, tr("Lyrics from YouTube Music"), Modifier.fillMaxSize(), app.store.settings.value.lyricsAt,
+                SyncedLyrics(f.lines, clock, { app.player.seekTo(it) }, tr(if (f.youTube) "Lyrics from YouTube Music" else "Lyrics come from LRCLIB"), Modifier.fillMaxSize(), app.store.settings.value.lyricsAt,
                     flat = tone?.let { androidx.compose.ui.graphics.lerp(it, Color.White, 0.62f) })
                 return
             }
@@ -1386,7 +1386,7 @@ private fun LyricsPanel(app: AppState, s: Song, tone: Color? = null) {
                     )
                 }
                 item {
-                    Text(tr("Lyrics from YouTube Music"), Modifier.padding(top = 20.dp),
+                    Text(tr(if (f.youTube) "Lyrics from YouTube Music" else "Lyrics come from LRCLIB"), Modifier.padding(top = 20.dp),
                         style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                 }
             }

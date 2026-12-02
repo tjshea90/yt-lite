@@ -208,6 +208,16 @@ data class Settings(
     val ambient: Boolean = false,
     /** the "Most replayed" wave over the seek bar */
     val heatmap: Boolean = true,
+    /** DeArrow: titles (and with [dearrowThumbs] thumbnails) people chose instead of clickbait */
+    val dearrow: Boolean = true,
+    val dearrowThumbs: Boolean = true,
+    /** the dislike count under a video (Return YouTube Dislike's estimate) */
+    val showDislikes: Boolean = true,
+    /** SponsorBlock: the parts people marked in videos; the kinds in [sponsorCats] are skipped by themselves */
+    val sponsor: Boolean = true,
+    val sponsorCats: List<String> = listOf("sponsor", "selfpromo", "interaction"),
+    /** lyrics of songs the app can't get from YouTube Music itself are looked up at LRCLIB (lrclib.net), only when lyrics are opened */
+    val lyricsLrclib: Boolean = true,
     /** when the YouTube fixes were last fetched (epoch ms) */
     val checkedAt: Long = 0,
     /** the speed you chose for a channel (id -> speed): its videos start at it */

@@ -2,6 +2,7 @@ package app.ytlite.ui
 
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBarsPadding
+import app.ytlite.engine.Dislikes
 import app.ytlite.engine.Details
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.ModalBottomSheet
@@ -148,7 +149,7 @@ fun WatchScreen(app: AppState) {
                     // the description, buttons and channel move into the panel (Details)
                     Column(Modifier.weight(1f).fillMaxHeight().padding(12.dp), verticalArrangement = Arrangement.Center) {
                         PlayerBox(app, sideGestures = true)
-                        if (set.underVideo != 2) Text(v.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        if (set.underVideo != 2) Text(titleOf(v, app), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(top = 10.dp))
                     }
                 } else {
@@ -419,13 +420,13 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
     Column(Modifier.padding(horizontal = if (flush) 0.dp else 12.dp, vertical = 10.dp)) {
         if (desk) {
             if (has("title")) SelectionContainer {
-                Text(v.title, fontSize = 21.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp,
+                Text(titleOf(v, app), fontSize = 21.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp,
                     maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             }
         } else {
             // the title and one quiet line under it; either opens the description
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { if (openDescription != null) openDescription() else sheet = true }) {
-                if (has("title")) Text(v.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (has("title")) Text(titleOf(v, app), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -590,6 +591,10 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
     val saved = lib.wl.any { it.id == v.id }
     var pick by remember { mutableStateOf(false) }
     val calm = app.store.settings.value.calm
+    // the dislike count YouTube hides: Return YouTube Dislike's estimate
+    var votes by remember(v.id) { mutableStateOf<Dislikes.Votes?>(null) }
+    val showVotes = app.store.settings.value.showDislikes && !calm
+    if (showVotes) LaunchedEffect(v.id) { votes = Dislikes.votes(v.id) }
     // the thumb pops when you press it, as on YouTube: squeezed, then springing past its size and back
     val scope = rememberCoroutineScope()
     val upPop = remember { Animatable(1f) }
@@ -608,8 +613,9 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
                     if (!liked) { Learn.nudgeChannel(app.store, v.channelId, v.author, 1.0); pop(upPop) }
                 }.padding(start = 12.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (liked) Sym.ThumbUp.fill else Sym.ThumbUp.outline, tr("Like"), Modifier.size(20.dp).graphicsLayer { scaleX = upPop.value; scaleY = upPop.value; rotationZ = (1f - upPop.value) * -40f })
-                    // YouTube's own count
-                    val n = pb.details?.likesText?.takeIf { !calm } ?: ""
+                    // YouTube's count; where the channel hides it, the estimate
+                    val n = pb.details?.likesText?.takeIf { !calm && it.any(Char::isDigit) }
+                        ?: votes?.likes?.takeIf { showVotes && it > 0 }?.let(::compact) ?: pb.details?.likesText?.takeIf { !calm } ?: ""
                     if (n.isNotEmpty()) Text(n, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
                 }
                 Box(Modifier.width(1.dp).height(20.dp).background(MaterialTheme.colorScheme.outline))
@@ -617,7 +623,11 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
                     app.store.setInList("dislikes", v, !disliked)
                     if (!disliked) { Learn.nudgeChannel(app.store, v.channelId, v.author, -1.5); pop(downPop) }
                 }.padding(start = 10.dp, end = 12.dp), contentAlignment = Alignment.Center) {
-                    Icon(if (disliked) Sym.ThumbDown.fill else Sym.ThumbDown.outline, tr("Dislike"), Modifier.size(20.dp).graphicsLayer { scaleX = downPop.value; scaleY = downPop.value })
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(if (disliked) Sym.ThumbDown.fill else Sym.ThumbDown.outline, tr("Dislike"), Modifier.size(20.dp).graphicsLayer { scaleX = downPop.value; scaleY = downPop.value })
+                        val d = votes?.dislikes?.takeIf { showVotes }
+                        if (d != null) Text(compact(d), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
+                    }
                 }
             }
           }
@@ -661,7 +671,7 @@ private fun LazyListScope.under(app: AppState, v: Video, flush: Boolean = false,
     when (app.store.settings.value.underVideo) {
         0 -> { item { Info(app, v, flush, openDescription) }; item { SmartCard(app, v) } }
         1 -> item {
-            Text(v.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2,
+            Text(titleOf(v, app), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
         }
     }

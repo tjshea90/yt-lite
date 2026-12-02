@@ -376,6 +376,9 @@ fun PerksScreen(app: AppState) {
                 Perk(Sym.BarChart.outline, tr("Most replayed"), tr("The graph over the seek bar of the parts watched most"), on = s.heatmap) { b -> set { it.copy(heatmap = b) } }
             }
             item {
+                Perk(Sym.Bolt.outline, tr("Skip sponsors"), tr("Sponsored parts are skipped (SponsorBlock)"), on = s.sponsor) { b -> set { it.copy(sponsor = b) } }
+            }
+            item {
                 Perk(Sym.VolumeUp.outline, tr("Loudness matching"), tr("Loud videos and songs are turned down so everything plays at a similar level"), on = s.soundNorm) { b -> set { it.copy(soundNorm = b) } }
             }
             item { Perk(Sym.Speed.outline, tr("Up to 4x speed"), tr("In the player's settings: Speed. Hold the video for 2x")) }
