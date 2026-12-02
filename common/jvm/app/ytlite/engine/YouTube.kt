@@ -80,7 +80,8 @@ object YouTube {
         // signed in with Premium (or "always"): the account's own player first, the TV client with its token: no start ad, and
         // the formats Premium gets. Any trouble and the usual clients below take over.
         if (accountFirst()) {
-            try { return tv(id) } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+            // not waiting long for the solver: cold, it is read in the background and this video goes the usual way (see Cipher.readyWithin)
+            try { return tv(id, patient = false) } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
         }
         var first: YtError? = null
         for (attempt in 0..1) {
@@ -118,9 +119,12 @@ object YouTube {
         throw first ?: YtError("This video can't be played")
     }
 
-    /** the TV client's answer, its locked links opened by [Cipher] */
-    private suspend fun tv(id: String): Stream {
-        val sts = Cipher.ready() ?: throw YtError("No player script", YtError.Kind.UNAVAILABLE)
+    /** how long a video that could go the usual way waits for the account's solver to be ready */
+    private const val SOLVER_PATIENCE_MS = 8_000L
+
+    /** the TV client's answer, its locked links opened by [Cipher]; [patient]: nothing else can play this video, so wait for the solver as long as it takes */
+    private suspend fun tv(id: String, patient: Boolean = true): Stream {
+        val sts = (if (patient) Cipher.ready() else Cipher.readyWithin(SOLVER_PATIENCE_MS)) ?: throw YtError("No player script", YtError.Kind.UNAVAILABLE)
         val ctx = kotlinx.serialization.json.buildJsonObject {
             put("contentPlaybackContext", kotlinx.serialization.json.buildJsonObject { put("signatureTimestamp", kotlinx.serialization.json.JsonPrimitive(sts)) })
         }

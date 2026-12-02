@@ -312,7 +312,8 @@ object Account {
         // the TV player's links come locked: a script is run (in a hidden WebView, or in QuickJS where the WebView is too old) to open them
         val t0 = Sys.nowMs()
         val solver = try { kotlinx.coroutines.withTimeoutOrNull(200_000) { Cipher.ready() } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
-        sb.append("Link solver for the TV player: ").append(if (solver != null) "ready in ${Sys.nowMs() - t0} ms (${Cipher.solver?.name})" else "NOT available").append('\n')
+        sb.append("Link solver for the TV player: ").append(if (solver != null) "ready in ${Sys.nowMs() - t0} ms (${Cipher.solver?.name}${Cipher.solver?.detail?.takeIf { it.isNotEmpty() }?.let { ", $it" } ?: ""})" else "NOT available").append('\n')
+        sb.append("Play with the account: ").append(YouTube.accountMode).append(" (Premium formats seen before: ").append(if (premium) "yes" else "no").append(")\n")
         if (extra.isNotBlank()) sb.append('\n').append(extra.trimEnd())
         return Probe(ok, prem || hls616, sb.toString().trimEnd())
     }

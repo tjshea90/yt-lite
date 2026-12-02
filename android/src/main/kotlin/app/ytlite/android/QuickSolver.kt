@@ -41,7 +41,11 @@ class QuickSolver(private val context: Context) : JsSolver {
     private val lock = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val thread by lazy {
-        Executors.newSingleThreadExecutor { r -> Thread(null, r, "quick-solver", STACK_THREAD).apply { isDaemon = true } }.asCoroutineDispatcher()
+        // in the background group: reading a player takes seconds of one of four small cores, and the picture, the sound and scrolling come first
+        Executors.newSingleThreadExecutor { r ->
+            Thread(null, { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); r.run() }, "quick-solver", STACK_THREAD)
+                .apply { isDaemon = true }
+        }.asCoroutineDispatcher()
     }
     private var engine: QuickJs? = null
     private var idle: Job? = null
@@ -49,6 +53,8 @@ class QuickSolver(private val context: Context) : JsSolver {
     @Volatile private var cacheKey: String? = null
 
     override val name: String get() = "QuickJS"
+    @Volatile private var how = ""
+    override val detail: String get() = how
 
     // ------------------------------------------------------------------ the kept preprocessed player
 
@@ -139,7 +145,8 @@ class QuickSolver(private val context: Context) : JsSolver {
     }
 
     override suspend fun load(playerJs: String): Boolean = lock.withLock {
-        val q = engine() ?: return@withLock false
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        val q = engine() ?: run { how = "QuickJS did not start"; return@withLock false }
         playerLoaded = false
         val k = withContext(Dispatchers.Default) { key(playerJs) }
         cacheKey = k
@@ -150,7 +157,10 @@ class QuickSolver(private val context: Context) : JsSolver {
             // a cut or stale copy: forget it and start from the script
             if (!ok) withContext(Dispatchers.IO) { cacheFile(k).delete() }
         }
+        val fromKept = ok
         if (!ok) ok = attempt(q, playerJs, null)
+        how = (if (!ok) "failed" else if (fromKept) "kept copy" else "first read of this player (kept for the next start)") +
+            ", " + (android.os.SystemClock.elapsedRealtime() - t0) + " ms"
         if (!ok) { drop(); return@withLock false }
         playerLoaded = true
         touch()

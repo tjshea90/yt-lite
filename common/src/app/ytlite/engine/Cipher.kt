@@ -1,7 +1,14 @@
 package app.ytlite.engine
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.Volatile
 
 /**
@@ -19,6 +26,8 @@ interface JsSolver {
     fun trim() {}
     /** what runs the script, for the diagnostics ("WebView", "QuickJS") */
     val name: String get() = "solver"
+    /** how the last script was got ready ("kept copy", "first read of this player"), for the diagnostics */
+    val detail: String get() = ""
 }
 
 /**
@@ -39,6 +48,7 @@ class SolverChain(private val make: () -> List<JsSolver>) : JsSolver {
     override fun holdsPlayer(): Boolean = active?.holdsPlayer() == true
     override fun trim() { made?.forEach { it.trim() } }
     override val name: String get() = active?.name ?: "none"
+    override val detail: String get() = active?.detail ?: ""
 }
 
 /**
@@ -67,6 +77,25 @@ object Cipher {
     private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
 
     val available: Boolean get() = solver != null
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var warming: Deferred<Int?>? = null
+
+    /**
+     * [ready], without making a play wait for a cold solver: reading a player for the first time takes 20 s on a Go tablet's small cores
+     * (a kept copy a few seconds). It is asked in a job of its own, and null comes back when it isn't ready within [ms]; the job goes on,
+     * so the next video finds it ready. Asked again while it runs, it is the same job (never a second read).
+     */
+    suspend fun readyWithin(ms: Long): Int? {
+        val job = synchronized(this) { warming?.takeIf { it.isActive } ?: scope.async { ready() }.also { warming = it } }
+        return try {
+            withTimeoutOrNull(ms) { job.await() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     /** the player's signature timestamp, with its script loaded in the solver; null when there is none */
     suspend fun ready(): Int? = lock.withLock {
