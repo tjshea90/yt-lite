@@ -181,6 +181,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         .setHandleAudioBecomingNoisy(true)
+        // while it plays (and only then): the CPU stays awake and the Wi-Fi at full power, so background play with the screen off doesn't run dry
+        // when a small tablet naps between two reads of the network (the lock is let go on pause, and WAKE_LOCK is in the manifest)
+        .setWakeMode(C.WAKE_MODE_NETWORK)
         .setSeekBackIncrementMs(10_000)
         .setSeekForwardIncrementMs(10_000)
         // yt-lite (2 GB tablet): a short read-ahead in a small fixed budget (upstream: 1 to 5 minutes, up to 400 MB of the app's heap).
