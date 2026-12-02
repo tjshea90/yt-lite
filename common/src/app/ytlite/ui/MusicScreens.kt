@@ -649,8 +649,15 @@ fun ArtistScreen(app: AppState, id: String, name: String) {
 
 // ---------------------------------------------------------------------------------------------- now playing
 
-/** the lyrics of the songs heard this session (LRCLIB is asked once per song) */
-private val lyricsCache = HashMap<String, Lyrics.Found?>()
+/** the lyrics of the songs heard this session (asked once per song; bounded, so hours of radio don't grow it) */
+private val lyricsCache = object : LinkedHashMap<String, Lyrics.Found?>(16, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Lyrics.Found?>?): Boolean = size > 60
+}
+/** switching LRCLIB on or off asks again, so the switch shows at once */
+private fun lyricsKey(app: AppState, s: Song) = if (app.store.settings.value.lyricsLrclib) s.id + "+" else s.id
+/** one lookup; a cancelled one (the song changed meanwhile) is not "none there", so it isn't remembered as that */
+private suspend fun lyricsOf(app: AppState, s: Song): Lyrics.Found? =
+    try { Lyrics.find(s, app.store.settings.value.lyricsLrclib) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
 /** lyrics were opened this session: from then on the next songs' are looked up too, for the mini player's line */
 private var lyricsWanted by mutableStateOf(false)
 private var lyricsCached by mutableStateOf(0)
@@ -664,10 +671,10 @@ private var lyricsCached by mutableStateOf(0)
 fun MiniLyricLine(app: AppState, s: Song, fallback: String, modifier: Modifier = Modifier,
                   style: androidx.compose.ui.text.TextStyle? = null, color: Color = Color.Unspecified, lines: Int = 1) {
     LaunchedEffect(s.id, lyricsWanted) {
-        if (!lyricsWanted || lyricsCache.containsKey(s.id)) return@LaunchedEffect
-        lyricsCache[s.id] = runCatching { Lyrics.find(s) }.getOrNull(); lyricsCached++
+        if (!lyricsWanted || lyricsCache.containsKey(lyricsKey(app, s))) return@LaunchedEffect
+        lyricsCache[lyricsKey(app, s)] = lyricsOf(app, s); lyricsCached++
     }
-    val f = remember(s.id, lyricsCached) { lyricsCache[s.id]?.takeIf { it.synced } }
+    val f = remember(s.id, lyricsCached, lrclibOn) { lyricsCache[lyricsKey(app, s)]?.takeIf { it.synced } }
     val st by app.player.state.collectAsState()
     val clock = rememberSongClock(st.positionMs, st.playing, st.speed)
     val line by remember(f) { androidx.compose.runtime.derivedStateOf {
@@ -946,10 +953,10 @@ private fun NowCards(app: AppState, s: Song, tone: Color, onLyrics: () -> Unit, 
 private fun LyricsCard(app: AppState, s: Song, tone: Color, open: () -> Unit) {
     LaunchedEffect(s.id) {
         lyricsWanted = true
-        if (lyricsCache.containsKey(s.id)) return@LaunchedEffect
-        lyricsCache[s.id] = runCatching { Lyrics.find(s) }.getOrNull(); lyricsCached++
+        if (lyricsCache.containsKey(lyricsKey(app, s))) return@LaunchedEffect
+        lyricsCache[lyricsKey(app, s)] = lyricsOf(app, s); lyricsCached++
     }
-    val f = remember(s.id, lyricsCached) { lyricsCache[s.id] }
+    val f = remember(s.id, lyricsCached, lrclibOn) { lyricsCache[lyricsKey(app, s)] }
     if (f == null || f.lines.isEmpty()) return
     val st by app.player.state.collectAsState()
     val clock = rememberSongClock(st.positionMs, st.playing, st.speed)
@@ -1329,13 +1336,14 @@ private fun BigPlay(app: AppState, size: androidx.compose.ui.unit.Dp) {
 
 @Composable
 private fun LyricsPanel(app: AppState, s: Song, tone: Color? = null) {
-    var found by remember(s.id) { mutableStateOf(lyricsCache[s.id]) }
-    var done by remember(s.id) { mutableStateOf(lyricsCache.containsKey(s.id)) }
-    LaunchedEffect(s.id) {
+    val lrclibOn = app.store.settings.collectAsState().value.lyricsLrclib
+    var found by remember(s.id, lrclibOn) { mutableStateOf(lyricsCache[lyricsKey(app, s)]) }
+    var done by remember(s.id, lrclibOn) { mutableStateOf(lyricsCache.containsKey(lyricsKey(app, s))) }
+    LaunchedEffect(s.id, lrclibOn) {
         lyricsWanted = true
         if (done) return@LaunchedEffect
-        val f = runCatching { Lyrics.find(s) }.getOrNull()
-        lyricsCache[s.id] = f; lyricsCached++
+        val f = lyricsOf(app, s)
+        lyricsCache[lyricsKey(app, s)] = f; lyricsCached++
         found = f; done = true
     }
     val f = found
@@ -1343,7 +1351,8 @@ private fun LyricsPanel(app: AppState, s: Song, tone: Color? = null) {
         !done -> Busy(Modifier.fillMaxWidth().padding(32.dp))
         f == null || f.lines.isEmpty() -> Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(tr("No lyrics found for this song"), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-            Text(tr("Lyrics come from LRCLIB"), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr(if (lrclibOn) "Lyrics come from YouTube Music and LRCLIB" else "Lyrics come from YouTube Music"), Modifier.padding(top = 6.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         else -> {
             val st by app.player.state.collectAsState()
