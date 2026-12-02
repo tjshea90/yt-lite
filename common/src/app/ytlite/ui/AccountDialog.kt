@@ -40,7 +40,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * Settings → YouTube account. Signing in is the TV way: a code is shown here, the person approves it at google.com/device on any
  * other device (or this one) and picks the Google account; this tablet never sees the password. Signed in, it offers a check
- * of what the account's playback gets (Premium formats, start ad) and signing out.
+ * of what the account's playback gets (ads, Premium formats; told apart for Premium and Premium Lite) and signing out.
  *
  * Nothing here waits on the main thread: the asking, the keeping of the tokens and the check all run elsewhere, and the page says
  * at every step what it is doing (a page that only shows the code looks frozen when something takes long).
@@ -64,8 +64,9 @@ fun AccountDialog(app: AppState, onClose: () -> Unit) {
         checking = true; error = null      // before the launch: a second tap in the same moment finds it set
         scope.launch {
             try {
-                val extra = withContext(Dispatchers.Default) { app.platform.diagnostics() }
-                report = Account.probe(extra).report
+                // what the account gets shows as soon as YouTube has answered (seconds); the link solver's first read follows (a minute or two)
+                // and the device facts come last. The partial report is written from the engine's thread: Compose state allows that.
+                report = Account.probe(extra = { app.platform.diagnostics() }, onPartial = { report = it }).report
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -153,23 +154,26 @@ fun AccountDialog(app: AppState, onClose: () -> Unit) {
                         TextButton(onClick = { nudge.trySend(Unit) }) { Text(tr("I approved it: check now")) }
                     }
                     signedIn -> {
-                        Text(tr("This tablet is signed in. Playback uses the account where that helps: the TV player with your token (no start ad and Premium's formats with Premium), and age-restricted videos."))
+                        Text(tr("This tablet is signed in. Playback uses the account where that helps: the TV player with your token (age-restricted videos; no start ad on the videos your membership makes ad-free; Premium's own formats with full Premium)."))
                         if (!Account.kept) Text(tr("The sign-in could not be stored securely here, so it lasts only until the app closes."), color = MaterialTheme.colorScheme.error)
                         if (checking) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                            Text(tr("Checking what the account gets… the first time can take a minute or two. The sign-in itself is done."))
+                            Text(
+                                if (report == null) tr("Asking YouTube what the account gets… The sign-in itself is done.")
+                                else tr("Reading the link solver… the first time takes a minute or two. What the account gets is below already."),
+                            )
                         }
                         report?.let { r ->
                             Text(tr("Signed in. What the account gets:"), fontWeight = FontWeight.Bold)
                             SelectionContainer { Text(r, fontFamily = FontFamily.Monospace, fontSize = 12.sp) }
                             Text(
-                                tr("\"Premium formats: none seen\" can also mean this account has no Premium, or YouTube hands them out another way. The tablet can only play what its video chip decodes."),
+                                tr("\"Premium formats: none seen\" is the normal result with YouTube Premium Lite, which does not include higher-quality video or audio; with full Premium they are listed on the videos that have them. The tablet plays only what its video chip decodes."),
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
                     }
                     else -> Text(
-                        tr("Sign in to play age-restricted videos and, with YouTube Premium, to get the Premium formats and no start ad. You get a code to approve on another device, so no password is typed on this tablet. The sign-in stays encrypted on this tablet and goes only to YouTube."),
+                        tr("Sign in to play age-restricted videos and to let your YouTube membership count: no start ad on the videos it makes ad-free (Premium and Premium Lite), and Premium's own higher-quality formats with full Premium (Premium Lite does not include them). You get a code to approve on another device, so no password is typed on this tablet. The sign-in stays encrypted on this tablet and goes only to YouTube."),
                     )
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -183,8 +187,11 @@ fun AccountDialog(app: AppState, onClose: () -> Unit) {
                     TextButton(onClick = { app.platform.openExternal(d.url) }) { Text(tr("Open the page")) }
                 }
                 signedIn -> Row {
-                    if (report != null) TextButton(onClick = { clipboard.setText(AnnotatedString(report ?: "")); app.toast(tr("Report copied")) }) { Text(tr("Copy report")) }
-                    else if (!checking) TextButton(onClick = { check() }) { Text(tr("Check what it gets")) }
+                    // while the check runs the report is only part of it (the link solver follows): nothing to copy yet
+                    if (!checking) {
+                        if (report != null) TextButton(onClick = { clipboard.setText(AnnotatedString(report ?: "")); app.toast(tr("Report copied")) }) { Text(tr("Copy report")) }
+                        else TextButton(onClick = { check() }) { Text(tr("Check what it gets")) }
+                    }
                     // the tokens are forgotten off the main thread: the vault is the Keystore and the disk
                     TextButton(onClick = {
                         scope.launch { withContext(Dispatchers.IO) { Account.signOut() }; report = null; app.toast(tr("Signed out")) }

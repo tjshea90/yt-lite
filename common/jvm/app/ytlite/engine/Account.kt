@@ -333,70 +333,134 @@ object Account {
     }
 
     /**
-     * Asks the TV client, with the account, about a well-known video, and says what came back: playable or not, the quality labels
-     * (Premium's "1080p Premium" among them when the account has it), its HLS variants (where YouTube keeps the enhanced-bitrate
-     * itag 616), whether the start ad is in the answer, and whether the link solver the TV player needs works here. Nothing secret.
-     * [extra] (facts about the device, from the platform) is appended.
+     * The TV client's answer about one video, as far as the report needs it. [error] is set when no answer came (the other fields are
+     * empty then); [answered] is false for an answer that carried no formats at all (a video the TV client calls unavailable).
      */
-    suspend fun probe(extra: String = ""): Probe = withContext(Dispatchers.Default) { probeNow(extra) }
+    private class Seen(
+        val id: String,
+        val music: Boolean,
+        val error: String? = null,
+        val status: String? = null,
+        val reason: String? = null,
+        val formats: Int = 0,
+        val hls: String? = null,
+        val labels: List<String> = emptyList(),
+        val itags: List<Int> = emptyList(),
+        val ads: List<String> = emptyList(),      // the kinds of the ad placements in the answer; empty: no ads
+        val flags: List<String> = emptyList(),
+    ) {
+        val answered: Boolean get() = error == null && (formats > 0 || hls != null)
+        val premiumLabels: List<String> get() = labels.filter { it.contains("Premium", true) }
+    }
 
-    private suspend fun probeNow(extra: String): Probe {
+    /**
+     * Long-lived, monetized videos to ask about: a music one (an official music video: its ads stay with Premium Lite) and normal ones
+     * (a programming course, a physics channel, an explainer channel: Premium Lite takes their ads out). Several normal ones, so that a
+     * video that has no ads of its own is not taken for the membership's doing.
+     */
+    private val MUSIC_TESTS = listOf("dQw4w9WgXcQ", "9bZkp7q19f0")
+    private val PLAIN_TESTS = listOf("rfscVS0vtbw", "42QuXLucH3Q", "h6fcK_fRYaI")
+
+    /**
+     * What the ads in the answers say about the membership. YouTube Premium takes them out of every video, Premium Lite out of most
+     * (music content, Shorts, search and browsing keep theirs), no membership out of none. [music] and [plain]: for each video that
+     * answered, whether its answer carried ads.
+     */
+    internal fun adPattern(music: List<Boolean>, plain: List<Boolean>): String = when {
+        plain.isEmpty() -> "could not tell (no answer about a normal video)"
+        plain.any { it } -> "ads on a normal video too: YouTube does not treat this sign-in as ad-free (no Premium or Premium Lite on this account, or the TV player does not see it)"
+        music.isEmpty() -> "none on the normal videos (no answer about a music video to compare with)"
+        music.any { it } -> "none on normal videos, still on music: how YouTube Premium Lite behaves (full Premium has none on music either)"
+        else -> "none on normal videos or on music: how YouTube Premium behaves"
+    }
+
+    private suspend fun ask(id: String, music: Boolean, ctx: JsonObject?): Seen = try {
+        val d = InnerTube.call("player", buildMap { put("videoId", id); put("contentCheckOk", true); put("racyCheckOk", true); if (ctx != null) put("playbackContext", ctx) }, Clients.TV)
+        val af = d.at("streamingData.adaptiveFormats").arr
+        // what the answer itself says about who asked: a yes/no flag each, nothing about the account
+        val flags = d.at("responseContext.serviceTrackingParams").arr.flatMap { sp ->
+            sp.at("params").arr.mapNotNull { p ->
+                val k = p.at("key").str ?: return@mapNotNull null
+                if (k.contains("logged_in") || k.contains("premium", true)) k + "=" + (p.at("value").str ?: "") else null
+            }
+        }.distinct()
+        Seen(
+            id, music, status = d.at("playabilityStatus.status").str, reason = d.at("playabilityStatus.reason").str,
+            formats = af.size, hls = d.at("streamingData.hlsManifestUrl").str,
+            labels = af.mapNotNull { it.at("qualityLabel").str }.distinct(), itags = af.mapNotNull { it.at("itag").int }.distinct().sorted(),
+            ads = d.at("adPlacements").arr.map { it.at("adPlacementRenderer.config.adPlacementConfig.kind").str?.removePrefix("AD_PLACEMENT_KIND_") ?: "?" },
+            flags = flags,
+        )
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Seen(id, music, error = e.message ?: e::class.simpleName ?: "error")
+    }
+
+    /** one video's lines of the report: all of them for the first that answered, the ones that matter for the others */
+    private fun describe(v: Seen, full: Boolean, sb: StringBuilder) {
+        sb.append("Video ").append(v.id).append(if (v.music) " (music)" else " (not music)").append(": ")
+        if (v.error != null) { sb.append(v.error).append('\n'); return }
+        sb.append(v.status)
+        v.reason?.let { sb.append(" (").append(it).append(')') }
+        sb.append('\n')
+        if (!v.answered) return
+        if (full) {
+            sb.append("  adaptive formats: ").append(v.formats).append('\n')
+            sb.append("  quality labels: ").append(v.labels.joinToString(", ")).append('\n')
+            sb.append("  itags: ").append(v.itags.joinToString(",")).append('\n')
+        }
+        sb.append("  ads in the answer: ").append(if (v.ads.isEmpty()) "no" else "yes (" + v.ads.distinct().joinToString(", ") + ")").append('\n')
+        if (full) sb.append("  login flags in the answer: ").append(if (v.flags.isEmpty()) "none" else v.flags.joinToString(", ")).append('\n')
+        sb.append("  Premium formats in the adaptive list: ").append(if (v.premiumLabels.isEmpty()) "none seen" else v.premiumLabels.joinToString(", ")).append('\n')
+    }
+
+    /**
+     * Asks the TV client, with the account, about well-known videos, and says what came back: what the ads in the answers say about the
+     * membership (Premium takes them out of every video, Premium Lite out of most), whether the Premium-only formats ("1080p Premium")
+     * are there, the first answer's quality labels, itags and HLS variants (where YouTube keeps the enhanced-bitrate itag 616), and
+     * whether the link solver the TV player needs works here. Nothing secret. [extra] (facts about the device, from the platform) is
+     * appended. [onPartial] gets the report as far as the account's own facts go, as soon as they are in: the link solver's first read
+     * of a player takes a minute on a Go tablet, and nobody should wait for it to see what the account gets.
+     */
+    suspend fun probe(extra: () -> String = { "" }, onPartial: ((String) -> Unit)? = null): Probe =
+        withContext(Dispatchers.Default) { probeNow(extra, onPartial) }
+
+    private suspend fun probeNow(extra: () -> String, onPartial: ((String) -> Unit)?): Probe {
         val sb = StringBuilder()
         sb.append("Signed in: ").append(if (isSignedIn) "yes" else "no").append('\n')
         sb.append("Token kept on this device: ").append(if (kept) "yes (encrypted)" else "no (memory only)").append('\n')
-        var ok = false
-        var prem = false      // Premium's formats in the adaptive list: this app plays those
-        var hls616 = false    // itag 616 only in the HLS master: seen, not played yet
-        // the link solver first: the question below is then asked exactly as a play asks it (with the player's signature timestamp).
-        // A person waits for this one, so the solver runs at normal priority meanwhile (in the background it is slower, for a play's sake)
-        val t0 = Sys.nowMs()
-        Cipher.solver?.interactive(true)
+        // the number a TV question carries, got without the solver reading the whole script: the account's facts come first
         val sts = try {
-            kotlinx.coroutines.withTimeoutOrNull(200_000) { Cipher.ready() }
+            Cipher.timestamp()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             null
-        } finally {
-            Cipher.solver?.interactive(false)
         }
-        val solverMs = Sys.nowMs() - t0
-        note("the check: the link solver " + (if (sts != null) "was ready after $solverMs ms" else "is not available (after $solverMs ms)"))
         val ctx = sts?.let {
             kotlinx.serialization.json.buildJsonObject {
                 put("contentPlaybackContext", kotlinx.serialization.json.buildJsonObject { put("signatureTimestamp", kotlinx.serialization.json.JsonPrimitive(it)) })
             }
         }
-        for (id in listOf("dQw4w9WgXcQ", "9bZkp7q19f0")) {
-            try {
-                val d = InnerTube.call("player", buildMap { put("videoId", id); put("contentCheckOk", true); put("racyCheckOk", true); if (ctx != null) put("playbackContext", ctx) }, Clients.TV)
-                val status = d.at("playabilityStatus.status").str
-                sb.append("Video ").append(id).append(": ").append(status)
-                d.at("playabilityStatus.reason").str?.let { sb.append(" (").append(it).append(')') }
-                sb.append('\n')
-                val af = d.at("streamingData.adaptiveFormats").arr
-                val hls = d.at("streamingData.hlsManifestUrl").str
-                if (af.isEmpty() && hls == null) continue
-                ok = status == "OK"
-                val labels = af.mapNotNull { it.at("qualityLabel").str }.distinct()
-                val itags = af.mapNotNull { it.at("itag").int }.distinct().sorted()
-                val premiumLabels = labels.filter { it.contains("Premium", true) }
-                prem = premiumLabels.isNotEmpty()
-                sb.append("  adaptive formats: ").append(af.size).append('\n')
-                sb.append("  quality labels: ").append(labels.joinToString(", ")).append('\n')
-                sb.append("  itags: ").append(itags.joinToString(",")).append('\n')
-                sb.append("  start ad in the answer: ").append(if (d.at("adPlacements").arr.isNotEmpty()) "yes" else "no").append('\n')
-                // what the answer itself says about who asked: a yes/no flag each, nothing about the account
-                val kinds = d.at("adPlacements").arr.mapNotNull { it.at("adPlacementRenderer.config.adPlacementConfig.kind").str?.removePrefix("AD_PLACEMENT_KIND_") }.distinct()
-                if (kinds.isNotEmpty()) sb.append("  ad placement kinds: ").append(kinds.joinToString(", ")).append('\n')
-                val flags = d.at("responseContext.serviceTrackingParams").arr.flatMap { sp ->
-                    sp.at("params").arr.mapNotNull { p ->
-                        val k = p.at("key").str ?: return@mapNotNull null
-                        if (k.contains("logged_in") || k.contains("premium", true)) k + "=" + (p.at("value").str ?: "") else null
-                    }
-                }.distinct()
-                sb.append("  login flags in the answer: ").append(if (flags.isEmpty()) "none" else flags.joinToString(", ")).append('\n')
-                sb.append("  Premium formats in the adaptive list: ").append(if (prem) premiumLabels.joinToString(", ") else "none seen").append('\n')
+        note("the check: the signature timestamp " + (if (sts != null) "is in" else "is not available"))
+        val all = ArrayList<Seen>()
+        for (id in MUSIC_TESTS) { val v = ask(id, true, ctx); all += v; if (v.answered) break }
+        // one normal video with ads settles it; with none in all of them (or all that answer) it is the ad-free pattern
+        for (id in PLAIN_TESTS) { val v = ask(id, false, ctx); all += v; if (v.answered && v.ads.isNotEmpty()) break }
+        val answered = all.filter { it.answered }
+        val first = answered.firstOrNull()
+        val premiumLabels = answered.flatMap { it.premiumLabels }.distinct()
+        val prem = premiumLabels.isNotEmpty()      // Premium's formats in an adaptive list: this app plays those
+        var hls616 = false                          // itag 616 only in the HLS master: seen, not played yet
+        sb.append("Ads: ").append(adPattern(answered.filter { it.music }.map { it.ads.isNotEmpty() }, answered.filter { !it.music }.map { it.ads.isNotEmpty() })).append('\n')
+        sb.append("Premium formats (\"1080p Premium\", the higher-bitrate ones): ").append(if (prem) premiumLabels.joinToString(", ") else "none seen").append('\n')
+        if (!prem) sb.append("  Nothing wrong for YouTube Premium Lite: it does not include higher-quality video or audio (Google's Premium Lite page). Full Premium lists them here, on the videos that have them.\n")
+        sb.append('\n')
+        for (v in all) {
+            describe(v, full = v === first, sb = sb)
+            if (v === first) {
+                val hls = v.hls
                 if (hls != null) {
                     sb.append("  HLS master: ")
                     try {
@@ -416,21 +480,34 @@ object Account {
                         sb.append("could not be read (").append(e.message).append(")\n")
                     }
                 } else sb.append("  HLS master: none\n")
-                break
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                sb.append("Video ").append(id).append(": ").append(e.message ?: e::class.simpleName).append('\n')
             }
         }
         if (prem) sawPremium()
-        // the TV player's links come locked: a script is run (in a hidden WebView, or in QuickJS where the WebView is too old) to open them
-        val solver = sts
-        sb.append("Link solver for the TV player: ").append(if (solver != null) "ready in $solverMs ms (${Cipher.solver?.name}${Cipher.solver?.detail?.takeIf { it.isNotEmpty() }?.let { ", $it" } ?: ""})" else "NOT available").append('\n')
+        note("the check: " + answered.size + " of " + all.size + " answers had formats; Premium formats " + (if (prem) "seen" else "not seen"))
+        // the account's facts are all in: shown now, the slow part follows
+        val partial = sb.toString().trimEnd() + "\n\nLink solver for the TV player: reading the player script… (the first read takes a minute or two on this tablet)"
+        runCatching { onPartial?.invoke(partial) }
+        // the TV player's links come locked: a script is run (in a hidden WebView, or in QuickJS where the WebView is too old) to open them.
+        // A person waits for this one, so the solver runs at normal priority meanwhile (in the background it is slower, for a play's sake)
+        val t0 = Sys.nowMs()
+        Cipher.solver?.interactive(true)
+        val ready = try {
+            kotlinx.coroutines.withTimeoutOrNull(200_000) { Cipher.ready() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        } finally {
+            Cipher.solver?.interactive(false)
+        }
+        val solverMs = Sys.nowMs() - t0
+        note("the check: the link solver " + (if (ready != null) "was ready after $solverMs ms" else "is not available (after $solverMs ms)"))
+        sb.append('\n').append("Link solver for the TV player: ").append(if (ready != null) "ready in $solverMs ms (${Cipher.solver?.name}${Cipher.solver?.detail?.takeIf { it.isNotEmpty() }?.let { ", $it" } ?: ""})" else "NOT available").append('\n')
         sb.append("Play with the account: ").append(YouTube.accountMode).append(" (Premium formats seen before: ").append(if (premium) "yes" else "no").append(")\n")
         // what the sign-in did and when: steps and times, never a token
         trailText().takeIf { it.isNotEmpty() }?.let { sb.append("Sign-in log:\n").append(it).append('\n') }
-        if (extra.isNotBlank()) sb.append('\n').append(extra.trimEnd())
-        return Probe(ok, prem || hls616, sb.toString().trimEnd())
+        val device = try { extra() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { "" }
+        if (device.isNotBlank()) sb.append('\n').append(device.trimEnd())
+        return Probe(first?.status == "OK", prem || hls616, sb.toString().trimEnd())
     }
 }

@@ -93,7 +93,7 @@ val UNDER_PARTS = listOf(
 private class Cat(val key: String, val icon: Symbol, val title: String, val sub: String)
 
 private fun cats(app: AppState) = listOfNotNull(
-    Cat("account", Sym.Person, "YouTube account", "Sign in for Premium formats and age-restricted videos"),
+    Cat("account", Sym.Person, "YouTube account", "Sign in for age-restricted videos and your Premium or Premium Lite"),
     Cat("display", Sym.Palette, "Display & theme", "Theme, text size, tabs"),
     Cat("player", Sym.PlayCircle, "Player & playback", "Speed, autoplay, captions, background play"),
     Cat("quality", Sym.HighQuality, "Quality", "Default video quality, video codec, sound quality"),
