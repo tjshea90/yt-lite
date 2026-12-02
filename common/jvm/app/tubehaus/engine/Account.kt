@@ -52,6 +52,12 @@ object Account {
     private const val GRANT_DEVICE = "http://oauth.net/grant_type/device/1.0"
     private val JSON = "application/json".toMediaType()
 
+    // where the sign-in talks to; the tests point these at a local server
+    internal var tvPageUrl = "https://www.youtube.com/tv"
+    internal var originBase = "https://www.youtube.com"
+    internal var oauthBase = "https://www.youtube.com/o/oauth2"
+    internal var revokeUrl = "https://oauth2.googleapis.com/revoke"
+
     private class Tokens(
         val access: String, val refresh: String, val expSec: Long,
         val clientId: String, val clientSecret: String, val scope: String, val sinceSec: Long,
@@ -75,6 +81,9 @@ object Account {
         private set
 
     private fun now() = Sys.nowMs() / 1000
+
+    /** tests: back to a clean state with this vault */
+    internal fun resetForTest(v: TokenVault?) { vault = v; tokens = null; loaded = false; premium = false; kept = true; signedInFlow.value = false }
 
     /** the platform's vault; the tokens are read lazily, at first use */
     fun attach(v: TokenVault) { vault = v }
@@ -113,16 +122,16 @@ object Account {
     }
 
     /** signs out of this device: the tokens are forgotten and, best effort, told to Google to be revoked */
-    fun signOut() {
+    fun signOut(revoke: Boolean = true) {
         ensureLoaded()
         val t = tokens
         tokens = null
         premium = false
         signedInFlow.value = false
         vault?.save(null)
-        if (t != null) scope.launch {
+        if (t != null && revoke) scope.launch {
             runCatching {
-                val req = Request.Builder().url("https://oauth2.googleapis.com/revoke")
+                val req = Request.Builder().url(revokeUrl)
                     .post("token=${java.net.URLEncoder.encode(t.refresh, "UTF-8")}".toRequestBody("application/x-www-form-urlencoded".toMediaType())).build()
                 Net.client.newCall(req).execute().close()
             }
@@ -134,11 +143,11 @@ object Account {
     private class Oauth(val id: String, val secret: String, val scope: String)
 
     private suspend fun scrapeClient(): Oauth {
-        val page = Net.get("https://www.youtube.com/tv", mapOf("User-Agent" to UA, "Accept-Language" to "en-US"))
+        val page = Net.get(tvPageUrl, mapOf("User-Agent" to UA, "Accept-Language" to "en-US"))
         val src = Regex("""id="base-js"[^>]*\ssrc="([^"]+)"""").find(page)?.groupValues?.get(1)
             ?: Regex("""src="(/s/_/kabuki/[^"]+)"""").find(page)?.groupValues?.get(1)
             ?: throw YtError("YouTube's TV page has changed (no script found)", YtError.Kind.OTHER)
-        val js = Net.get(if (src.startsWith("http")) src else "https://www.youtube.com$src", mapOf("User-Agent" to UA))
+        val js = Net.get(if (src.startsWith("http")) src else originBase + src, mapOf("User-Agent" to UA))
         val m = Regex("""\{clientId:"([-\w]+\.apps\.googleusercontent\.com)",\w+:"([-\w]+)",scopes:"([^"]*)"""").find(js)
             ?: throw YtError("YouTube's TV script has changed (no sign-in client found)", YtError.Kind.OTHER)
         return Oauth(m.groupValues[1], m.groupValues[2], m.groupValues[3])
@@ -146,7 +155,7 @@ object Account {
 
     /** one call to YouTube's OAuth server: its status and its JSON answer (an error answer too: the polling lives on those) */
     private suspend fun oauth(path: String, body: JsonObject): Pair<Int, JsonObject?> = withContext(Dispatchers.IO) {
-        val req = Request.Builder().url("https://www.youtube.com/o/oauth2/$path")
+        val req = Request.Builder().url("$oauthBase/$path")
             .post(body.toString().toRequestBody(JSON))
             .header("User-Agent", UA).header("Origin", "https://www.youtube.com").header("Referer", "https://www.youtube.com/tv").build()
         Net.client.newCall(req).execute().use { r ->
@@ -218,7 +227,7 @@ object Account {
                     access
                 } else {
                     // the grant is gone (access removed on the Google account, or its password changed): signed out for good
-                    if (j.at("error").str == "invalid_grant") signOut()
+                    if (j.at("error").str == "invalid_grant") signOut(revoke = false)
                     null
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {

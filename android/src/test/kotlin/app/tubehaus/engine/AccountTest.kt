@@ -1,0 +1,187 @@
+package app.tubehaus.engine
+
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okio.Path.Companion.toOkioPath
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/**
+ * The sign-in against a local server that answers the way YouTube's TV sign-in did when this was written (checked live, without
+ * an account, on 2026-12-02): the TV page and its script, the device code, the token polling and refresh. What this cannot show is
+ * how YouTube answers an approved code and a Premium account: that needs the real tablet and account.
+ */
+class AccountTest {
+    @get:Rule val tmp = TemporaryFolder()
+    private lateinit var server: MockWebServer
+    private val vault = MemVault()
+
+    private class MemVault : TokenVault {
+        var data: String? = null
+        override fun load(): String? = data
+        override fun save(value: String?): Boolean { data = value; return true }
+    }
+
+    private fun now() = System.currentTimeMillis() / 1000
+
+    @Before fun setUp() {
+        server = MockWebServer().also { it.start() }
+        val base = server.url("/").toString().trimEnd('/')
+        Account.resetForTest(vault)
+        Account.tvPageUrl = "$base/tv"
+        Account.originBase = base
+        Account.oauthBase = "$base/o/oauth2"
+        Account.revokeUrl = "$base/revoke"
+        InnerTube.baseUrl = base
+        // a saved visitor identity, so InnerTube doesn't go and ask for one
+        val f = tmp.newFile("identity.json")
+        f.writeText("""{"visitorData":"VISITOR","at":${now()}}""")
+        InnerTube.identityFile = f.toOkioPath()
+        vault.data = null
+    }
+
+    @After fun tearDown() {
+        InnerTube.baseUrl = null
+        runCatching { server.shutdown() }
+    }
+
+    private fun seed(access: String, refresh: String, expSec: Long) {
+        vault.data = """{"v":1,"access":"$access","refresh":"$refresh","exp":$expSec,"cid":"cid.apps.googleusercontent.com","sec":"sec","scope":"s","since":${now()}}"""
+        Account.resetForTest(vault)
+    }
+
+    @Test fun reads_the_TV_client_from_the_page_and_asks_for_a_code() {
+        runBlocking {
+            server.enqueue(MockResponse().setBody("""<html><script id="base-js" src="/s/_/kabuki/_/js/k=x/m=base"></script></html>"""))
+            server.enqueue(MockResponse().setBody("""var a={clientId:"123-abc.apps.googleusercontent.com",Tq:"SECRETSECRETSECRET1234",scopes:"http://gdata.youtube.com https://www.googleapis.com/auth/youtube-paid-content"};"""))
+            server.enqueue(MockResponse().setBody("""{"device_code":"DC","user_code":"ABCD-EFGH-IJKL","verification_url":"https://www.google.com/device","expires_in":1800,"interval":5}"""))
+            val d = Account.begin()
+            assertEquals("ABCD-EFGH-IJKL", d.userCode)
+            assertEquals("https://www.google.com/device", d.url)
+            assertEquals(5, d.intervalSec)
+            assertEquals("/tv", server.takeRequest().path)
+            assertEquals("/s/_/kabuki/_/js/k=x/m=base", server.takeRequest().path)
+            val req = server.takeRequest()
+            assertEquals("/o/oauth2/device/code", req.path)
+            val body = parse(req.body.readUtf8())
+            assertEquals("123-abc.apps.googleusercontent.com", body.at("client_id").str)
+            assertTrue(body.at("scope").str!!.contains("youtube-paid-content"))
+            assertEquals("ytlr::", body.at("model_name").str)
+            assertNotNull(body.at("device_id").str)
+        }
+    }
+
+    @Test fun a_changed_TV_script_is_an_error_not_a_crash() {
+        runBlocking {
+            server.enqueue(MockResponse().setBody("""<script id="base-js" src="/s/x/m=base"></script>"""))
+            server.enqueue(MockResponse().setBody("""var nothing="here";"""))
+            val e = assertThrows(YtError::class.java) { runBlocking { Account.begin() } }
+            assertTrue(e.message!!.contains("changed"))
+        }
+    }
+
+    @Test fun polling_waits_then_keeps_the_tokens_in_the_vault() {
+        runBlocking {
+            val d = DeviceCode("DC", "CODE", "https://www.google.com/device", Sys.nowMs() + 60_000, 5, "cid.apps.googleusercontent.com", "sec")
+            server.enqueue(MockResponse().setBody("""{"error":"authorization_pending","error_description":"Precondition Required"}"""))
+            server.enqueue(MockResponse().setBody("""{"error":"slow_down"}"""))
+            server.enqueue(MockResponse().setBody("""{"access_token":"AT1","refresh_token":"RT1","expires_in":3600,"scope":"s","token_type":"Bearer"}"""))
+            assertEquals(Poll.PENDING, Account.poll(d))
+            assertFalse(Account.isSignedIn)
+            assertEquals(Poll.SLOW_DOWN, Account.poll(d))
+            assertEquals(Poll.DONE, Account.poll(d))
+            assertTrue(Account.isSignedIn)
+            assertEquals("AT1", Account.bearer())
+            assertTrue(vault.data!!.contains("RT1"))
+            val b = parse(server.takeRequest().body.readUtf8())
+            assertEquals("DC", b.at("code").str)
+            assertEquals("http://oauth.net/grant_type/device/1.0", b.at("grant_type").str)
+        }
+    }
+
+    @Test fun a_declined_or_expired_code_is_told_apart() {
+        runBlocking {
+            val d = DeviceCode("DC", "CODE", "u", Sys.nowMs() + 60_000, 5, "cid", "sec")
+            server.enqueue(MockResponse().setBody("""{"error":"access_denied"}"""))
+            server.enqueue(MockResponse().setBody("""{"error":"expired_token"}"""))
+            assertEquals(Poll.DENIED, Account.poll(d))
+            assertEquals(Poll.EXPIRED, Account.poll(d))
+            assertEquals(Poll.EXPIRED, Account.poll(DeviceCode("DC", "CODE", "u", Sys.nowMs() - 1, 5, "cid", "sec")))
+            assertFalse(Account.isSignedIn)
+        }
+    }
+
+    @Test fun an_expired_token_is_renewed_once_and_kept() {
+        runBlocking {
+            seed("OLD", "RT1", now() - 10)
+            server.enqueue(MockResponse().setBody("""{"access_token":"NEW","expires_in":3600,"token_type":"Bearer"}"""))
+            assertEquals("NEW", Account.bearer())
+            val b = parse(server.takeRequest().body.readUtf8())
+            assertEquals("refresh_token", b.at("grant_type").str)
+            assertEquals("RT1", b.at("refresh_token").str)
+            // the answer had no new refresh token: the old one stays
+            assertTrue(vault.data!!.contains("NEW") && vault.data!!.contains("RT1"))
+            assertEquals("NEW", Account.bearer())
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    @Test fun a_revoked_grant_signs_out_for_good() {
+        runBlocking {
+            seed("OLD", "RT1", now() - 10)
+            server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":"invalid_grant","error_description":"Bad Request"}"""))
+            assertNull(Account.bearer())
+            assertFalse(Account.isSignedIn)
+            assertNull(vault.data)
+        }
+    }
+
+    @Test fun no_network_keeps_using_a_token_that_still_has_time() {
+        runBlocking {
+            seed("STILL-GOOD", "RT1", now() + 60)   // inside the 2 minutes where a renewal is tried
+            server.shutdown()
+            assertEquals("STILL-GOOD", Account.bearer())
+            assertTrue(Account.isSignedIn)
+        }
+    }
+
+    @Test fun the_token_goes_with_the_TV_client_only_and_a_401_gets_one_fresh_token() {
+        runBlocking {
+            seed("AT", "RT1", now() + 3600)
+            server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":{"code":401}}"""))
+            server.enqueue(MockResponse().setBody("""{"access_token":"AT2","expires_in":3600}"""))
+            server.enqueue(MockResponse().setBody("""{"playabilityStatus":{"status":"OK"}}"""))
+            val d = InnerTube.call("player", mapOf("videoId" to "abc"), Clients.TV)
+            assertEquals("OK", d.at("playabilityStatus.status").str)
+            val r1 = server.takeRequest()
+            val r2 = server.takeRequest()
+            val r3 = server.takeRequest()
+            assertTrue(r1.path!!.startsWith("/youtubei/v1/player"))
+            assertEquals("Bearer AT", r1.getHeader("Authorization"))
+            assertEquals("/o/oauth2/token", r2.path)
+            assertEquals("Bearer AT2", r3.getHeader("Authorization"))
+            // any other client never gets it
+            server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+            InnerTube.call("player", mapOf("videoId" to "abc"), Clients.WEB)
+            assertNull(server.takeRequest().getHeader("Authorization"))
+        }
+    }
+
+    @Test fun signed_out_the_TV_client_sends_no_token() {
+        runBlocking {
+            server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+            InnerTube.call("player", mapOf("videoId" to "abc"), Clients.TV)
+            assertNull(server.takeRequest().getHeader("Authorization"))
+        }
+    }
+}

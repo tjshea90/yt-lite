@@ -106,6 +106,9 @@ object InnerTube {
     @Volatile var hl = "en"
     @Volatile var gl = "US"
 
+    /** tests: where the requests go in place of the client's own host */
+    @Volatile internal var baseUrl: String? = null
+
     /** where the visitor identity is kept between starts; set by the app */
     @Volatile var identityFile: okio.Path? = null
     @Volatile private var visitorData: String? = null
@@ -196,13 +199,14 @@ object InnerTube {
         }
         // tubehaus-go: the signed-in account's token goes with the TV client only, and (the client's host being www.youtube.com) only to youtube.com
         var auth = if (client.name == Clients.TV.name) Account.bearer() else null
+        val origin = baseUrl ?: "https://${client.host}"
         var authRetried = false
         // an answer now and then arrives cut off (unreadable JSON): asked once more, then an error the callers
         // handle (the player tries its next client) instead of the parser's message on the screen
         for (attempt in 0..1) {
             val headers = headers(client, visitor).let { h -> if (auth != null) h + ("Authorization" to "Bearer $auth") else h }
             val text = try {
-                Backoff.retry { Net.post("https://${client.host}/youtubei/v1/$endpoint?prettyPrint=false", payload.toString(), headers) }
+                Backoff.retry { Net.post("$origin/youtubei/v1/$endpoint?prettyPrint=false", payload.toString(), headers) }
             } catch (e: HttpError) {
                 // the token was refused (ran out early, or was revoked): one fresh one, then the same request again
                 if (e.code == 401 && auth != null && !authRetried) { authRetried = true; auth = Account.bearer(force = true); continue }
