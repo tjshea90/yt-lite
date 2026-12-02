@@ -72,6 +72,8 @@ Debug APK (unminified) is 42.7 MB — that is NOT what ships. The dex (6.4 MB) i
   (regex `\{clientId:"([-\w]+\.apps\.googleusercontent\.com)",\w+:"([-\w]+)",scopes:"([^"]*)"`; the old MediaServiceCore pattern with `clientSecret:` no longer matches).
   `POST https://www.youtube.com/o/oauth2/device/code` JSON `{client_id, scope, device_id:<random hex>, model_name:"ytlr::"}` → HTTP 200
   `{device_code, user_code (12 chars), verification_url:"https://www.google.com/device", expires_in:1800, interval:5}`.
+  **Also verified live through the app's own code (2026-12-02, `TUBEHAUS_LIVE=1 ./gradlew :android:testDebugUnitTest --tests '*LiveAccountTest*' -i`):** `Account.begin()` scraped the TV client and got a real 12-character
+  device code (page google.com/device, interval 5 s) and `Account.poll()` got `authorization_pending` → `PENDING`. (The "Log.isLoggable not mocked" stack trace in that log is OkHttp probing for Android under a JVM test: harmless.)
   NOT verified (needs the user's account): the token poll after approval (`POST /o/oauth2/token`, `grant_type=http://oauth.net/grant_type/device/1.0`,
   refresh with `grant_type=refresh_token`), Bearer on TVHTML5 `/player`, whether Premium formats then appear.
 - **Option B (optional, later) — WebView Google login** capturing cookies → SAPISIDHASH headers for WEB clients. Depends on the tablet's WebView version.
