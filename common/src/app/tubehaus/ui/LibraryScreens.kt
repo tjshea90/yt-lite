@@ -354,7 +354,6 @@ fun LibraryScreen(app: AppState) {
     }
     // as music apps lay it out: the recap first, then what you watched, then rounded boxes of lists
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { RecapCard(app) }
         item {
             ShelfTitle(tr("History"), Sym.History.outline, onMore = { app.go(Screen.History) })
             if (lib.hist.isEmpty()) Text(tr("Videos you watch show up here"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
@@ -483,10 +482,8 @@ private fun YouPage(app: AppState, lib: app.tubehaus.data.Library, downloads: St
         // the rest as a plain list, as YouTube's
         item {
             if (app.platform.canDownload) YouRow(Sym.DownloadForOffline.outline, tr("Downloads"), downloads) { app.go(Screen.Downloads) }
-            YouRow(Sym.BarChart.outline, tr("Recap"), monthName(Sys.today().take(7))) { app.go(Screen.Stats) }
             YouRow(Sym.Psychology.outline, tr("What TubeHaus learned about you")) { app.go(Screen.Learned) }
             YouRow(Sym.Bolt.outline, tr("Your benefits"), tr("No ads, background play, downloads and more")) { app.go(Screen.Perks) }
-            YouRow(Sym.SwapVert.outline, tr("Import and export")) { app.go(Screen.SettingsPage("data")) }
         }
     }
 }
@@ -511,37 +508,6 @@ private fun YouRow(icon: ImageVector, label: String, sub: String = "", onClick: 
             Text(label, style = MaterialTheme.typography.bodyLarge)
             if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-    }
-}
-
-/** this month's watch time and who it went to; opens the whole recap */
-@Composable
-private fun RecapCard(app: AppState) {
-    val st by app.store.stats.state.collectAsState()
-    val m = monthSums(st).firstOrNull { it.month == Sys.today().take(7) }
-    val c = MaterialTheme.colorScheme
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
-    Row(
-        Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp).fillMaxWidth().clip(shape)
-            .background(c.surfaceContainer)
-            .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Red.copy(alpha = 0.16f), Teal.copy(alpha = 0.16f))))
-            .tvClickable(shape) { app.go(Screen.Stats) }.padding(18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape)
-            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Red, Teal))), contentAlignment = Alignment.Center) {
-            Icon(Sym.Insights.outline, null, Modifier.size(28.dp), tint = androidx.compose.ui.graphics.Color.White)
-        }
-        Column(Modifier.weight(1f).padding(start = 16.dp)) {
-            Text(tr("Recap") + " · " + monthName(Sys.today().take(7)), style = MaterialTheme.typography.titleMedium)
-            Text(
-                if (m == null || m.video + m.music < 60) tr("What you watched and listened to, month by month")
-                else tr("{t} in all · {v} videos, {m} music").replace("{t}", minutesText((m.video + m.music) / 60))
-                    .replace("{v}", minutesText(m.video / 60)).replace("{m}", minutesText(m.music / 60)),
-                style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp),
-            )
-        }
-        Icon(Sym.ChevronRight.outline, null, tint = c.onSurfaceVariant)
     }
 }
 

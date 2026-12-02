@@ -224,7 +224,6 @@ fun App(app: AppState) {
                     LaunchedEffect(settings.audioDevice) { app.player.setAudioDevice(settings.audioDevice) }
                     if (app.chaptersOpen) ChaptersSheet(app) { app.chaptersOpen = false }
                     if (app.casting.picking) CastDialog(app)
-                    app.reminder?.let { ReminderDialog(app, it) }
                     if (!app.extra) SmartDownloads(app)
                     if (!app.extra) SleepWatch(app)
                     app.offline.asking?.let { OfflineDialog(app, it) }
@@ -251,7 +250,7 @@ private fun tvKey(app: AppState, e: KeyEvent): Boolean {
 internal data class Tab(val screen: Screen, val label: String, val on: ImageVector, val off: ImageVector, val short: String = label)
 
 /** the pages that can be added to the side menu (the computer: Settings → Display) */
-internal val RAIL_EXTRAS = listOf("wl", "history", "likes", "downloads", "channels", "stats")
+internal val RAIL_EXTRAS = listOf("wl", "history", "likes", "downloads", "channels")
 
 internal fun railExtra(key: String): Tab? = when (key) {
     "wl" -> Tab(Screen.Local("wl"), tr("Watch later"), Sym.WatchLater.fill, Sym.WatchLater.outline)
@@ -259,7 +258,6 @@ internal fun railExtra(key: String): Tab? = when (key) {
     "likes" -> Tab(Screen.Local("likes"), tr("Liked videos"), Sym.ThumbUp.fill, Sym.ThumbUp.outline, short = tr("Likes"))
     "downloads" -> Tab(Screen.Downloads, tr("Downloads"), Sym.DownloadDone.fill, Sym.DownloadDone.outline)
     "channels" -> Tab(Screen.ManageSubs, tr("Channels"), Sym.Person.fill, Sym.Person.outline)
-    "stats" -> Tab(Screen.Stats, tr("Watch time"), Sym.BarChart.fill, Sym.BarChart.outline)
     else -> null
 }
 
@@ -499,7 +497,6 @@ private fun Shell(app: AppState) {
                         is Screen.Album -> AlbumScreen(app, cur.id, cur.title)
                         is Screen.Artist -> ArtistScreen(app, cur.id, cur.name)
                         is Screen.SettingsPage -> SettingsPageScreen(app, cur.key)
-                        Screen.Stats -> StatsScreen(app)
                         Screen.Recommended -> HomeScreen(app)
                         Screen.Notifications -> NotificationsScreen(app)
                         Screen.Perks -> PerksScreen(app)
@@ -878,19 +875,6 @@ private fun FloatingPlayer(app: AppState, move: (Offset, IntSize) -> Unit) {
             }
         }
     }
-}
-
-/** Settings → Wellbeing: time for a break, or today's amount reached */
-@Composable
-private fun ReminderDialog(app: AppState, msg: String) {
-    AlertDialog(
-        onDismissRequest = { app.reminder = null },
-        icon = { Icon(Sym.Wellbeing.outline, null) },
-        title = { Text(tr("Wellbeing")) },
-        text = { Text(msg) },
-        confirmButton = { TextButton(onClick = { app.reminder = null }) { Text(tr("OK")) } },
-        dismissButton = { TextButton(onClick = { app.reminder = null; app.go(Screen.Stats) }) { Text(tr("Watch time")) } },
-    )
 }
 
 @Composable

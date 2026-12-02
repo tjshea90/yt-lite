@@ -111,7 +111,6 @@ private fun cats(app: AppState) = listOfNotNull(
     Cat("music", Sym.Music, "Music", "Sound only, lyrics"),
     Cat("focus", Sym.Feed, "Feeds & focus", "Home, Shorts, thumbnails, what's under the video"),
     Cat("home", Sym.Home, "Home page", "Continue watching, Shorts, your interests, its rows"),
-    Cat("wellbeing", Sym.Wellbeing, "Wellbeing", "Watch time and break reminders"),
     Cat("data", Sym.Database, "Your data", "History, import and export, TubeHaus server"),
     // the computer's own: only where TubeHaus has a tray icon (Windows)
     if (app.platform.hasTray) Cat("system", Sym.Tune, "System", if (app.platform.canAutostart) "Start with Windows, the tray, new video notifications" else "The tray, new video notifications")
@@ -123,14 +122,14 @@ fun catTitleOf(key: String) = catTitle(key)
 
 private fun catIcon(key: String): Symbol = when (key) {
     "account" -> Sym.Person; "display" -> Sym.Palette; "language" -> Sym.Language; "player" -> Sym.PlayCircle; "quality" -> Sym.HighQuality
-    "music" -> Sym.Music; "focus" -> Sym.Feed; "wellbeing" -> Sym.Wellbeing
+    "music" -> Sym.Music; "focus" -> Sym.Feed
     "data" -> Sym.Database; "home" -> Sym.Home; "system" -> Sym.Tune; else -> Sym.Info
 }
 
 private fun catTitle(key: String): String = when (key) {
     "account" -> tr("YouTube account"); "display" -> tr("Display & theme"); "language" -> tr("Region"); "player" -> tr("Player & playback")
     "quality" -> tr("Quality"); "music" -> tr("Music"); "focus" -> tr("Feeds & focus"); "home" -> tr("Home page")
-    "wellbeing" -> tr("Wellbeing"); "data" -> tr("Your data"); "system" -> tr("System"); "about" -> tr("About"); else -> tr("Settings")
+    "data" -> tr("Your data"); "system" -> tr("System"); "about" -> tr("About"); else -> tr("Settings")
 }
 
 /**
@@ -140,7 +139,6 @@ private fun catTitle(key: String): String = when (key) {
  */
 @Composable
 fun SettingsScreen(app: AppState) {
-    if (app.store.settings.state.collectAsState().value.kids) { KidsLock(app); return }
     if (!app.platform.tv) SettingsHome(app, null) else TvSettingsScreen(app)
 }
 
@@ -157,13 +155,10 @@ private fun TvSettingsScreen(app: AppState) {
                 trailingIcon = if (q.isNotEmpty()) ({ IconButton(onClick = { q = "" }) { Icon(Sym.Close.fill, tr("Clear")) } }) else null,
             )
             if (q.isBlank()) {
-                val today = app.store.stats.state.collectAsState().value.days[Sys.today()]
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(cats(app), key = { it.key }) { c ->
-                        val sub = if (c.key == "wellbeing" && today != null && today.video + today.music >= 60)
-                            tr("Today: {t}").replace("{t}", minutesText((today.video + today.music) / 60)) else tr(c.sub)
-                        CatCard(c.icon, tr(c.title), sub) { app.go(Screen.SettingsPage(c.key)) }
+                        CatCard(c.icon, tr(c.title), tr(c.sub)) { app.go(Screen.SettingsPage(c.key)) }
                     }
                 }
             } else SettingsRows(app, null, q.trim())
@@ -174,7 +169,6 @@ private fun TvSettingsScreen(app: AppState) {
 /** One category of Settings: on a TV a page of its own, elsewhere the settings scrolled to it */
 @Composable
 fun SettingsPageScreen(app: AppState, key: String) {
-    if (app.store.settings.state.collectAsState().value.kids) { KidsLock(app); return }
     if (!app.platform.tv) { SettingsHome(app, key); return }
     Narrow {
         Column(Modifier.fillMaxSize()) {
@@ -298,11 +292,6 @@ private fun CatCard(icon: Symbol, title: String, sub: String, onClick: () -> Uni
         Icon(Sym.KeyboardArrowUp.outline, null, Modifier.rotate(90f), tint = c.onSurfaceVariant)
     }
 }
-
-/** "1 h 25 min", "40 min" */
-fun minutesText(min: Long): String =
-    if (min >= 60) tr("{h} h {m} min").replace("{h}", "${min / 60}").replace("{m}", "${min % 60}")
-    else tr("{m} min").replace("{m}", "$min")
 
 /**
  * Adds the rows of one category ([cat]) or, while searching ([q]), the rows whose words match it,
@@ -669,31 +658,6 @@ private fun SettingsRows(
         if (app.platform.linkSettings) r.row("player", tr("Open YouTube links in TubeHaus") + " links youtube open") {
             SItem(tr("Open YouTube links in TubeHaus"), tr("Android asks for this once: under \"Open by default\", turn on the YouTube addresses")) { app.platform.openLinkSettings() }
         }
-        // ------------------------------------------------------------------ wellbeing
-        r.row("wellbeing", tr("Watch time") + " stats statistics recap") {
-            val st by app.store.stats.state.collectAsState()
-            val d = st.days[Sys.today()]
-            SItem(tr("Watch time"), tr("Today: {t}").replace("{t}", minutesText(((d?.video ?: 0) + (d?.music ?: 0)) / 60)) + " · " + tr("By day, channel and month")) { app.go(Screen.Stats) }
-        }
-        val mins = listOf(0, 15, 30, 45, 60, 90, 120)
-        r.row("wellbeing", tr("Remind me to take a break") + " break reminder") {
-            Choice(tr("Remind me to take a break"), if (s.breakMinutes == 0) tr("Off") else tr("Every {t}").replace("{t}", minutesText(s.breakMinutes.toLong())),
-                mins.map { "$it" to if (it == 0) tr("Off") else tr("Every {t}").replace("{t}", minutesText(it.toLong())) }) { c -> set { it.copy(breakMinutes = c.toInt()) } }
-        }
-        r.row("wellbeing", tr("Remind me when it's bedtime") + " bedtime sleep night") {
-            BedtimeRows(s.bedStart, s.bedEnd) { a, b -> set { it.copy(bedStart = a, bedEnd = b) } }
-        }
-        val daily = listOf(0, 30, 60, 90, 120, 180, 240)
-        r.row("wellbeing", tr("Daily reminder") + " limit") {
-            Choice(tr("Daily reminder"), if (s.dailyMinutes == 0) tr("Off") else tr("After {t} a day").replace("{t}", minutesText(s.dailyMinutes.toLong())),
-                daily.map { "$it" to if (it == 0) tr("Off") else tr("After {t} a day").replace("{t}", minutesText(it.toLong())) }) { c -> set { it.copy(dailyMinutes = c.toInt()) } }
-        }
-        r.row("wellbeing", tr("Kids mode") + " children child parental pin lock") {
-            SItem(tr("Kids mode"), tr("Only the channels you pick, a daily time limit, and a PIN to leave it")) { dialog = "kids" }
-        }
-        r.row("wellbeing", tr("Watch time")) {
-            Note(tr("Watch time is counted on this device only and is never sent anywhere. Pausing watch history pauses it too."))
-        }
         // ------------------------------------------------------------------ data
         r.row("data", tr("Pause watch history") + " history") { Toggle(tr("Pause watch history"), tr("Videos you watch aren't added to history and don't shape recommendations"), s.historyOff) { b -> set { it.copy(historyOff = b) } } }
         r.row("data", tr("Don't learn from what I watch")) { Toggle(tr("Don't learn from what I watch"), tr("History stays, but nothing goes into what TubeHaus learned about you"), s.learnOff) { b -> set { it.copy(learnOff = b) } } }
@@ -754,7 +718,6 @@ private fun SettingsRows(
     }
     when (dialog) {
         "account" -> AccountDialog(app) { dialog = null }
-        "kids" -> KidsSetupDialog(app) { dialog = null }
         "region" -> {
             var code by remember { mutableStateOf(s.region) }
             AlertDialog(

@@ -244,22 +244,8 @@ data class Settings(
     val musicAudioOnly: Boolean = true,
     /** where the sung line sits, percent from the top of the lyrics */
     val lyricsAt: Int = 45,
-    /** wellbeing: a reminder after this many minutes of watching in a row; 0 off */
-    val breakMinutes: Int = 0,
-    /** wellbeing: a reminder once a day past this many minutes; 0 off */
-    val dailyMinutes: Int = 0,
-    /** the bedtime reminder: from this hour (-1 off) to [bedEnd], local time */
-    val bedStart: Int = -1,
-    val bedEnd: Int = 6,
     /** Settings → Display → Design: 0 classic, 3 TubeHaus 1.5, 4 YouTube (Classic's layout, YouTube's red); 1 and 2 were the big cards and glass looks, shown as 3 (ui/Theme.kt, Components.kt) */
     val look: Int = 3,
-    /** kids mode (ui/Kids.kt): only [kidsChannels], [kidsMinutes] a day (0 no limit), [kidsPin] to leave it;
-     *  [kidsSaved] the Music tab, Shorts and comments switches as they were before it */
-    val kids: Boolean = false,
-    val kidsPin: String = "",
-    val kidsChannels: List<String> = emptyList(),
-    val kidsMinutes: Int = 0,
-    val kidsSaved: List<Boolean> = emptyList(),
     /** "This video at a glance" under the video (ui/Smart.kt) */
     val smart: Boolean = true,
     /** nearby devices (ui/Nearby.kt): on, this device's id and name, the devices allowed to steer it */
@@ -277,29 +263,6 @@ data class Settings(
     val soundWidth: Int = 100,
     val soundBalance: Int = 0,
     val nightSound: Boolean = false,
-)
-
-/** One day of watching, kept on this device only: seconds of video and music, per channel and artist. */
-@Serializable
-data class DayStats(
-    val video: Long = 0,
-    val music: Long = 0,
-    /** channel id -> seconds (videos) */
-    val ch: Map<String, Long> = emptyMap(),
-    /** artist -> seconds (music) */
-    val art: Map<String, Long> = emptyMap(),
-    /** how many videos and songs were started */
-    val n: Int = 0,
-)
-
-/** Watch time by day ("2026-11-07"), for Settings → Wellbeing and the monthly recap; a year is kept. */
-@Serializable
-data class WatchStats(
-    val days: Map<String, DayStats> = emptyMap(),
-    /** channel id -> its name, for the lists */
-    val names: Map<String, String> = emptyMap(),
-    /** the day the daily reminder was last shown */
-    val remindedOn: String = "",
 )
 
 /** a song as the music tab remembers it */

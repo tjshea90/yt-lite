@@ -52,8 +52,6 @@ sealed interface Screen {
     data class Artist(val id: String, val name: String = "") : Screen
     /** one category of Settings ("display", "player"...); a search through all of them when [query] is set */
     data class SettingsPage(val key: String) : Screen
-    /** Settings → Wellbeing: watch time by day, channel and month */
-    data object Stats : Screen
     /** the TV home's recommendations as a page of their own, more coming as you go down */
     data object Recommended : Screen
     /** the bell: new uploads from the subscriptions since it was last opened */
@@ -115,9 +113,6 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     var fsComments by mutableStateOf(false)
     /** Home shows things outside what you usually watch */
     var discover by mutableStateOf(false)
-
-    /** a Wellbeing reminder on screen (a break, today's amount) */
-    var reminder by mutableStateOf<String?>(null)
 
     /**
      * The YouTube fixes (the client list, see [Remote]): fetched when the app opens, at most once a day unless [now];
