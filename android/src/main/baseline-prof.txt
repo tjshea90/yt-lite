@@ -1,0 +1,59 @@
+# Baseline profile for the 2 GB, four-core Cortex-A53 tablet.
+#
+# Hand-written: the build container has no device to record one on, so instead of a measured list this names the
+# packages a cold start, the first screens and the first video go through, whole. ART then compiles them ahead of
+# time (in the idle, charging background compile) and the first minutes after an update don't run them in the
+# interpreter. AGP expands the wildcards against the real dex and R8 renames them; the libraries' own profiles
+# (Compose, lifecycle, coroutines, coil-compose, ...) are merged in beside these.
+#
+# Why whole packages and not a measured list: the app is 1.4 MB of dex, so compiling all of it costs little
+# (a few MB of compiled code, paged in only when used), and a list guessed without a device would leave holes.
+# Replace this with a recorded profile (Macrobenchmark on the tablet) if one is ever made.
+#
+# H = hot (compile), S = startup (laid out together), P = used after startup. Class lines (L...;) pre-load the class.
+
+# the app: screens, state, engine, solver, player glue
+HSPLapp/tubehaus/**->**(**)**
+Lapp/tubehaus/**;
+
+# the player: ExoPlayer core, DASH and HLS, what the sources, renderers, extractors and the session go through
+HSPLandroidx/media3/common/**->**(**)**
+Landroidx/media3/common/**;
+HSPLandroidx/media3/exoplayer/**->**(**)**
+Landroidx/media3/exoplayer/**;
+HSPLandroidx/media3/datasource/**->**(**)**
+Landroidx/media3/datasource/**;
+HSPLandroidx/media3/decoder/**->**(**)**
+Landroidx/media3/decoder/**;
+HSPLandroidx/media3/extractor/**->**(**)**
+Landroidx/media3/extractor/**;
+HSPLandroidx/media3/session/**->**(**)**
+Landroidx/media3/session/**;
+HSPLandroidx/media3/ui/**->**(**)**
+Landroidx/media3/ui/**;
+
+# network, pictures, JSON, the link solver's JavaScript engine
+HSPLokhttp3/**->**(**)**
+Lokhttp3/**;
+HSPLokio/**->**(**)**
+Lokio/**;
+HSPLcoil3/**->**(**)**
+Lcoil3/**;
+HSPLkotlinx/serialization/**->**(**)**
+Lkotlinx/serialization/**;
+HSPLcom/dokar/quickjs/**->**(**)**
+Lcom/dokar/quickjs/**;
+
+# Kotlin's own library and coroutines (the used part only: R8 has removed the rest)
+HSPLkotlin/**->**(**)**
+Lkotlin/**;
+HSPLkotlinx/coroutines/**->**(**)**
+Lkotlinx/coroutines/**;
+
+# AndroidX pieces every start uses
+HSPLandroidx/core/**->**(**)**
+Landroidx/core/**;
+HSPLandroidx/activity/**->**(**)**
+Landroidx/activity/**;
+HSPLandroidx/collection/**->**(**)**
+Landroidx/collection/**;
