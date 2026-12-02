@@ -97,10 +97,10 @@ object Account {
         trail.addLast("+" + (Sys.nowMs() - trailT0) / 1000 + " s  " + s)
     }
 
-    /** an answer that comes back every few seconds (the same "not yet") is noted once */
-    private fun noteChange(s: String) {
-        synchronized(trail) { if (s == lastNote) return; lastNote = s }
-        note(s)
+    /** an answer that comes back every few seconds (the same "not yet") is noted once, with the try it first came on */
+    private fun noteChange(key: String, text: String = key) {
+        synchronized(trail) { if (key == lastNote) return; lastNote = key }
+        note(text)
     }
 
     internal fun trailText(): String = synchronized(trail) { trail.joinToString("\n") { "  $it" } }
@@ -275,7 +275,8 @@ object Account {
             return@withContext Poll.DONE
         }
         val err = j.at("error").str
-        noteChange("try $n: HTTP $status, " + (if (access != null) "an access token without a refresh token" else "answer: " + (err ?: "none")))
+        val what = "HTTP $status, " + (if (access != null) "an access token without a refresh token" else "answer: " + (err ?: "none"))
+        noteChange(what, "try $n: $what")
         when (err) {
             "authorization_pending" -> Poll.PENDING
             "slow_down" -> Poll.SLOW_DOWN

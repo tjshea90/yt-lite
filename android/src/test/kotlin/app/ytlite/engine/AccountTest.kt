@@ -15,6 +15,8 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * The sign-in against a local server that answers the way YouTube's TV sign-in did when this was written (checked live, without
@@ -214,6 +216,105 @@ class AccountTest {
             Account.signOut(revoke = false)
             assertFalse(Account.premium)
             assertNull(vault.data)
+        }
+    }
+
+    // ---- the screen must never wait on the vault (the Android Keystore): the sign-in froze the page on the tablet
+
+    /** a vault that does not answer until [gate] opens, as a stuck Keystore does */
+    private class StuckVault : TokenVault {
+        val gate = CountDownLatch(1)
+        @Volatile var savedOn: String? = null
+        override fun load(): String? { gate.await(30, TimeUnit.SECONDS); return null }
+        override fun save(value: String?): Boolean { savedOn = Thread.currentThread().name; gate.await(30, TimeUnit.SECONDS); return true }
+    }
+
+    private fun approved() = MockResponse().setBody("""{"access_token":"AT1","refresh_token":"RT1","expires_in":3600,"scope":"s"}""")
+    private fun pending() = MockResponse().setBody("""{"error":"authorization_pending","error_description":"Precondition Required"}""")
+
+    @Test fun a_vault_that_does_not_answer_is_given_up_on_and_the_sign_in_goes_on_in_memory() {
+        val stuck = StuckVault()
+        Account.resetForTest(stuck)
+        Account.vaultPatienceMs = 300
+        runBlocking {
+            val d = DeviceCode("DC", "CODE", "u", Sys.nowMs() + 60_000, 5, "cid.apps.googleusercontent.com", "sec")
+            server.enqueue(approved())
+            val t0 = System.currentTimeMillis()
+            assertEquals(Poll.DONE, Account.poll(d))
+            assertTrue("the poll waited " + (System.currentTimeMillis() - t0) + " ms for the vault", System.currentTimeMillis() - t0 < 5_000)
+            // signed in, in memory: the player and the screens use it at once
+            assertTrue(Account.isSignedIn)
+            assertEquals("AT1", Account.bearer())
+            assertFalse(Account.kept)
+            assertTrue(Account.trailText(), Account.trailText().contains("did not answer"))
+        }
+        // the vault was never asked on the caller's thread (on the tablet that is the main thread)
+        assertTrue(stuck.savedOn.toString(), stuck.savedOn!!.startsWith("DefaultDispatcher-worker"))
+        // slow, not stuck: when it finishes, the flag follows
+        stuck.gate.countDown()
+        val end = System.currentTimeMillis() + 3_000
+        while (!Account.kept && System.currentTimeMillis() < end) Thread.sleep(20)
+        assertTrue(Account.kept)
+    }
+
+    @Test fun a_screen_asking_if_signed_in_does_not_wait_for_the_vault_to_load() {
+        val stuck = StuckVault()
+        Account.resetForTest(stuck)
+        val t0 = System.currentTimeMillis()
+        assertFalse(Account.signedIn.value)
+        assertTrue("it waited " + (System.currentTimeMillis() - t0) + " ms", System.currentTimeMillis() - t0 < 1_000)
+        // let the background load finish before the next test starts over (isSignedIn joins it)
+        stuck.gate.countDown()
+        assertFalse(Account.isSignedIn)
+    }
+
+    @Test fun the_sign_in_log_says_what_happened_and_holds_no_secret() {
+        runBlocking {
+            server.enqueue(MockResponse().setBody("""<html><script id="base-js" src="/s/_/kabuki/_/js/k=x/m=base"></script></html>"""))
+            server.enqueue(MockResponse().setBody("""var a={clientId:"123-abc.apps.googleusercontent.com",Tq:"SECRETSECRETSECRET1234",scopes:"s"};"""))
+            server.enqueue(MockResponse().setBody("""{"device_code":"DEVICECODE9","user_code":"ABCD-EFGH-IJKL","verification_url":"https://www.google.com/device","expires_in":1800,"interval":5}"""))
+            val d = Account.begin()
+            server.enqueue(pending()); server.enqueue(pending())
+            server.enqueue(MockResponse().setBody("""{"access_token":"ACCESSTOKEN7","refresh_token":"REFRESHTOKEN7","expires_in":3600,"scope":"s"}"""))
+            assertEquals(Poll.PENDING, Account.poll(d))
+            assertEquals(Poll.PENDING, Account.poll(d))
+            assertEquals(Poll.DONE, Account.poll(d))
+            val log = Account.trailText()
+            assertTrue(log, log.contains("code received"))
+            assertTrue(log, log.contains("authorization_pending"))
+            assertTrue(log, log.contains("approved on try 3"))
+            // the same "not yet" every five seconds is one line, not a page
+            assertEquals(log, 1, Regex("authorization_pending").findAll(log).count())
+            for (secret in listOf("ACCESSTOKEN7", "REFRESHTOKEN7", "SECRETSECRETSECRET1234", "DEVICECODE9", "ABCD-EFGH-IJKL")) assertFalse(secret, log.contains(secret))
+        }
+    }
+
+    @Test fun the_log_is_short_however_long_the_waiting() {
+        runBlocking {
+            val d = DeviceCode("DC", "CODE", "u", Sys.nowMs() + 600_000, 5, "cid", "sec")
+            repeat(30) { i ->
+                server.enqueue(MockResponse().setBody(if (i % 2 == 0) """{"error":"authorization_pending"}""" else """{"error":"slow_down"}"""))
+                Account.poll(d)
+            }
+            // every change of answer is a line, but never more than the 24 kept
+            assertTrue(Account.trailText().lines().size <= 24)
+        }
+    }
+
+    @Test fun slow_down_adds_five_seconds_up_to_twenty() {
+        assertEquals(10_000L, Account.nextWaitMs(5_000, Poll.SLOW_DOWN))
+        assertEquals(20_000L, Account.nextWaitMs(18_000, Poll.SLOW_DOWN))
+        assertEquals(20_000L, Account.nextWaitMs(20_000, Poll.SLOW_DOWN))
+        assertEquals(5_000L, Account.nextWaitMs(5_000, Poll.PENDING))
+    }
+
+    @Test fun an_access_token_without_a_refresh_token_is_no_sign_in_and_says_so() {
+        runBlocking {
+            val d = DeviceCode("DC", "CODE", "u", Sys.nowMs() + 60_000, 5, "cid", "sec")
+            server.enqueue(MockResponse().setBody("""{"access_token":"AT1","expires_in":3600}"""))
+            assertEquals(Poll.FAILED, Account.poll(d))
+            assertFalse(Account.isSignedIn)
+            assertTrue(Account.trailText(), Account.trailText().contains("without a refresh token"))
         }
     }
 }

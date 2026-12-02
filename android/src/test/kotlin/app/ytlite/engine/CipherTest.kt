@@ -65,6 +65,23 @@ class CipherTest {
         }
     }
 
+    @Test fun a_person_waiting_is_told_to_every_solver_of_the_chain() {
+        runBlocking {
+            var asked = ""
+            val s = object : JsSolver {
+                override suspend fun load(playerJs: String) = true
+                override suspend fun solve(n: List<String>, sig: List<String>): Map<String, String>? = null
+                override fun interactive(on: Boolean) { asked += if (on) "+" else "-" }
+            }
+            val chain = SolverChain { listOf(s) }
+            chain.interactive(true)          // before the solvers are made: nothing to tell, no crash
+            assertEquals("", asked)
+            chain.load("js")                 // makes them
+            chain.interactive(true); chain.interactive(false)
+            assertEquals("+-", asked)
+        }
+    }
+
     @Test fun the_chain_with_no_working_solver_says_so() {
         runBlocking {
             val chain = SolverChain { listOf(Fake("A", loads = false), Fake("B", loads = false)) }
