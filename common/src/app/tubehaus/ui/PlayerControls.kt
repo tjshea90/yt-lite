@@ -312,7 +312,6 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
         return true
     }
 
-    val blank = app.platform.blankPointer
     // Settings → gestures (#57); the mouse's double-click (full screen) stays
     val prefs by app.store.settings.state.collectAsState()
     val dtap = !touch || prefs.doubleTapSeek
@@ -320,7 +319,6 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
     // the mouse: on the outer box, so moving over the buttons counts too
     BoxWithConstraints(
         Modifier.fillMaxSize()
-            .let { if (blank != null && !shown && st.playing) it.pointerHoverIcon(blank) else it }
             // TV: any key brings the controls back; Back hides them first, then leaves
             .let {
                 if (!tv) it else it.onPreviewKeyEvent { e ->
@@ -867,8 +865,7 @@ private fun MouseOverlay(
                     .padding(horizontal = 8.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // picture in picture has no back arrow: the window's close button, Esc or a double click leave it
-                if (!app.platform.inPip) IconButton(onClick = { app.setFull(false) }) { Icon(Sym.ArrowBack.fill, tr("Back"), tint = Color.White) }
+                IconButton(onClick = { app.setFull(false) }) { Icon(Sym.ArrowBack.fill, tr("Back"), tint = Color.White) }
                 Text(
                     app.playback.video?.title ?: "", color = Color.White, style = MaterialTheme.typography.titleMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
@@ -920,7 +917,7 @@ private fun MouseOverlay(
                     }
                 }
                 // theater mode (T): the video across the window, the rest under it; only on the video's own page
-                if (!fullscreen && !app.platform.inPip && !TV && app.current is Screen.Watch) {
+                if (!fullscreen && !TV && app.current is Screen.Watch) {
                     val theater = app.store.settings.state.collectAsState().value.theater
                     Bar(if (theater) Sym.WidthNormal.fill else Sym.WidthWide.fill, tr(if (theater) "Default view" else "Theater mode")) {
                         app.store.settings.update { it.copy(theater = !it.theater) }

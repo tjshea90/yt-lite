@@ -209,7 +209,6 @@ private fun DownloadFolder(app: AppState) {
             Text(folder, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
-        if (app.platform.canPickFolder) TextButton(onClick = { app.platform.openFolder(folder) }) { Text(tr("Open")) }
         TextButton(onClick = {
             app.platform.pickFolder(folder) { picked ->
                 if (picked != null) scope.launch {
@@ -256,8 +255,8 @@ fun DownloadsScreen(app: AppState) {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
             )
-            // desktop: where the files are, and a button to keep them somewhere else
-            if (app.platform.canChooseDownloads) DownloadFolder(app)
+            // where the files are, and a button to keep them somewhere else (the system's folder picker)
+            DownloadFolder(app)
             SmartDownloadsCard(app, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp))
@@ -275,12 +274,7 @@ fun DownloadsScreen(app: AppState) {
         }
         items(items, key = { "s" + it.id }) { s ->
             // (Remove download is in the video's menu already)
-            VideoRow(s.asVideo(), app, extra = listOfNotNull(
-                if (app.platform.canPickFolder) tr("Save as one file") to {
-                    note = tr("Saving as one file...")
-                    app.offline.export(s.id) { p -> note = if (p != null) tr("Saved: ") + p else tr("Couldn't put it into one file.") }
-                } else null,
-            ))
+            VideoRow(s.asVideo(), app)
             Text(
                 listOfNotNull(if (s.video.height > 0) "${s.video.height}p" else tr("Audio only"), s.audioName.ifEmpty { null }, s.caption?.name, sizeText(s.size)).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

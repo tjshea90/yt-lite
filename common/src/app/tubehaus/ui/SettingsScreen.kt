@@ -110,9 +110,6 @@ private fun cats(app: AppState) = listOfNotNull(
     Cat("focus", Sym.Feed, "Feeds & focus", "Home, Shorts, thumbnails, what's under the video"),
     Cat("home", Sym.Home, "Home page", "Continue watching, Shorts, your interests, its rows"),
     Cat("data", Sym.Database, "Your data", "History, what is learned about you, people on this device"),
-    // the computer's own: only where TubeHaus has a tray icon (Windows)
-    if (app.platform.hasTray) Cat("system", Sym.Tune, "System", if (app.platform.canAutostart) "Start with Windows, the tray, new video notifications" else "The tray, new video notifications")
-    else if (app.platform.canStayOnTop) Cat("system", Sym.Tune, "System", "Always on top") else null,
     Cat("about", Sym.Info, "About", "Version, updates, source code"),
 )
 
@@ -121,13 +118,13 @@ fun catTitleOf(key: String) = catTitle(key)
 private fun catIcon(key: String): Symbol = when (key) {
     "account" -> Sym.Person; "display" -> Sym.Palette; "player" -> Sym.PlayCircle; "quality" -> Sym.HighQuality
     "music" -> Sym.Music; "focus" -> Sym.Feed
-    "data" -> Sym.Database; "home" -> Sym.Home; "system" -> Sym.Tune; else -> Sym.Info
+    "data" -> Sym.Database; "home" -> Sym.Home; else -> Sym.Info
 }
 
 private fun catTitle(key: String): String = when (key) {
     "account" -> tr("YouTube account"); "display" -> tr("Display & theme"); "player" -> tr("Player & playback")
     "quality" -> tr("Quality"); "music" -> tr("Music"); "focus" -> tr("Feeds & focus"); "home" -> tr("Home page")
-    "data" -> tr("Your data"); "system" -> tr("System"); "about" -> tr("About"); else -> tr("Settings")
+    "data" -> tr("Your data"); "about" -> tr("About"); else -> tr("Settings")
 }
 
 /**
@@ -372,8 +369,6 @@ private fun SettingsRows(
     val touch = TOUCH
     // a phone: no side menu (its pages can't be added to one)
     val compact = LocalCompact.current
-    // read once per page, for the sound output row
-    val devices = remember { if (app.platform.player.hasVolume) app.platform.player.audioDevices() else emptyList() }
     LazyColumn(modifier, state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
         head()
         val r = Rows(this, cat, q, TV, top, starts)
@@ -487,8 +482,8 @@ private fun SettingsRows(
         if (touch && !TV) r.row("player", tr("Full screen when turned sideways") + " rotate landscape") {
             Toggle(tr("Full screen when turned sideways"), tr("Turning the phone sideways while a video plays goes full screen"), s.rotateFull) { b -> set { it.copy(rotateFull = b) } }
         }
-        if (app.platform.airplay != null || app.platform.caster != null) r.row("player", tr("Cast button") + " airplay cast tv") {
-            Toggle(tr("Cast button"), tr("The AirPlay or cast button on the player"), !s.hideCastButton) { b -> set { it.copy(hideCastButton = !b) } }
+        if (app.platform.caster != null) r.row("player", tr("Cast button") + " cast tv") {
+            Toggle(tr("Cast button"), tr("The cast button on the player"), !s.hideCastButton) { b -> set { it.copy(hideCastButton = !b) } }
         }
         r.row("player", tr("Video at a glance") + " summary smart chapters keywords") {
             Toggle(tr("Video at a glance"), tr("A summary, key moments and chapters made on this device from the captions"), s.smart) { b -> set { it.copy(smart = b) } }
@@ -508,24 +503,6 @@ private fun SettingsRows(
         r.row("player", tr("Read further ahead") + " buffer") {
             Toggle(tr("Read further ahead"), tr("About 20 minutes of the video instead of 5, for fewer stops on a fast connection. Uses more memory") +
                 if (android) " " + tr("(from the next start)") else "", s.longBuffer) { b -> set { it.copy(longBuffer = b) } }
-        }
-        if (app.platform.player.memoryLimit) r.row("player", tr("Memory for the video (MB)") + " memory buffer ram") {
-            // an exact number of MB (#87); 0 = automatic
-            var text by remember { mutableStateOf(if (s.bufferMb > 0) s.bufferMb.toString() else "0") }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(tr("Memory for the video (MB)"), style = MaterialTheme.typography.bodyLarge)
-                Text(tr("How much of the video the player keeps in memory, ahead and behind. 0 = automatic: 150 MB, or 2 GB with Read further ahead"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(text, { t ->
-                    text = t.filter(Char::isDigit).take(5)
-                    val mb = (text.toIntOrNull() ?: 0).let { if (it == 0) 0 else it.coerceIn(16, 16384) }
-                    set { it.copy(bufferMb = mb) }
-                }, Modifier.width(140.dp).padding(top = 8.dp), singleLine = true, suffix = { Text("MB") })
-            }
-        }
-        if (devices.isNotEmpty()) r.row("player", tr("Sound output") + " audio speaker headphones") {
-            // the desktop: which speaker or headphones (#46)
-            val opts = listOf("" to tr("System default")) + devices.filter { it.first != "auto" }.map { (n, d) -> n to d.ifEmpty { n } }
-            Choice(tr("Sound output"), opts.firstOrNull { it.first == s.audioDevice }?.second ?: s.audioDevice, opts) { c -> set { it.copy(audioDevice = c) } }
         }
         // the computer: more buttons on the video's bar, left of Cast, each one switched on here
         val pl = app.platform.player
@@ -598,10 +575,6 @@ private fun SettingsRows(
         r.row("focus", tr("Turn off the home feed")) { Toggle(tr("Turn off the home feed"), tr("Home becomes a search page"), s.homeOff) { b -> set { it.copy(homeOff = b) } } }
         r.row("focus", tr("Fade watched videos")) { Toggle(tr("Fade watched videos"), tr("In Subscriptions, videos you've watched are drawn faded"), s.dimWatched) { b -> set { it.copy(dimWatched = b) } } }
         r.row("focus", tr("Group feeds: last 30 days")) { Toggle(tr("Group feeds: last 30 days"), tr("A subscription group shows the last 30 days instead of 7"), s.groupDays >= 30) { b -> set { it.copy(groupDays = if (b) 30 else 7) } } }
-        // a phone or tablet: by the bell, as there is no System section (no tray)
-        if (app.platform.notifiesUploads) r.row("focus", tr("New video notifications") + " notification upload subscriptions alert") {
-            Toggle(tr("New video notifications"), tr("A notification when a channel you follow uploads, also while TubeHaus is closed"), s.uploadAlerts) { b -> set { it.copy(uploadAlerts = b) } }
-        }
         r.row("focus", tr("Hide the notification bell")) { Toggle(tr("Hide the notification bell"), tr("No count of new videos at the top"), s.bellOff) { b -> set { it.copy(bellOff = b) } } }
         r.row("focus", tr("Turn off the subscription feed")) { Toggle(tr("Turn off the subscription feed"), tr("Subscriptions shows your channels, not their new videos"), s.subsFeedOff) { b -> set { it.copy(subsFeedOff = b) } } }
         r.row("focus", tr("Only my groups in Subscriptions")) { Toggle(tr("Only my groups in Subscriptions"), tr("With subscription groups: no \"All\" tab, just the groups"), s.subsHideAll) { b -> set { it.copy(subsHideAll = b) } } }
@@ -650,41 +623,7 @@ private fun SettingsRows(
         r.row("data", tr("Clear watch history") + " history") { SItem(tr("Clear watch history"), "") { dialog = "clear" } }
         r.group("data", tr("People on this device"))
         r.row("data", tr("People on this device") + " family household profile account switch user") { PeopleItems(app) }
-        // ------------------------------------------------------------------ system (Windows: the tray, notifications)
-        // starting with Windows, in the tray (read from Windows itself, where the switch lives)
-        if (app.platform.canAutostart) r.row("system", tr("Start with Windows") + " startup autostart login boot tray") {
-            var auto by remember { mutableStateOf(app.platform.autostartOn()) }
-            Toggle(tr("Start with Windows"), tr("TubeHaus waits in the tray from when you sign in, so new video notifications can come"), auto) { b ->
-                if (app.platform.setAutostart(b)) auto = b else app.toast(tr("Something went wrong"))
-            }
-        }
-        if (app.platform.hasTray) r.row("system", tr("Close button minimizes to the tray") + " tray close minimize") {
-            Toggle(tr("Close button minimizes to the tray"), tr("TubeHaus keeps running by the clock; Quit in its icon's menu closes it"), s.closeToTray) { b -> set { it.copy(closeToTray = b) } }
-        }
-        if (app.platform.hasTray) r.row("system", tr("New video notifications") + " notification upload subscriptions alert tray") {
-            Toggle(tr("New video notifications"), tr("While TubeHaus is in the tray or in the background, a notification when a channel you follow uploads"), s.uploadAlerts) { b -> set { it.copy(uploadAlerts = b) } }
-        }
-        if (app.platform.canStayOnTop) r.row("system", tr("Always on top") + " window top over pin float") {
-            Toggle(tr("Always on top"), tr("The TubeHaus window stays over the other windows"), s.onTop) { b -> set { it.copy(onTop = b) } }
-        }
         // ------------------------------------------------------------------ about
-        if (!TOUCH && !TV) {
-            r.group("about", tr("Keyboard shortcuts"))
-            r.row("about", tr("Keyboard shortcuts") + " keys hotkeys") {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    for ((k, d) in listOf(
-                        "Space / K" to tr("Play / pause"), "J / L" to tr("Back / forward 10 s"), "← / →" to tr("Back / forward 5 s"),
-                        "↑ / ↓" to tr("Volume"), "M" to tr("Mute"), "F" to tr("Full screen"), "C" to tr("Captions"),
-                        ", / ." to tr("Slower / faster"), "N / P" to tr("Next / previous video"), "0–9" to tr("Jump to 0–90%"),
-                        "F5" to tr("Refresh the page"), "F11" to tr("Full screen window"), "Esc" to tr("Back"), "Alt+← / Alt+→" to tr("Back / forward"), tr("Middle click") to tr("Open a video in a new window"),
-                        "Home" to tr("Back to the top of the page"),
-                    )) Row(Modifier.padding(vertical = 3.dp)) {
-                        Text(k, Modifier.width(150.dp), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                        Text(d, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-        }
         r.row("about", tr("Check for updates") + " update") {
             Toggle(tr("Check for YouTube fixes"), tr("Once a day at most, when the app opens: a small file from this app's GitHub page with fixes for when YouTube changes something. Nothing about you is sent."), s.checkUpdates) { b -> set { it.copy(checkUpdates = b) } }
         }

@@ -27,34 +27,19 @@ interface Platform {
     val weak: Boolean get() = false
     /** videos can be saved to watch without internet (every app does; a platform without it can say so) */
     val canDownload: Boolean get() = true
-    /** Windows: TubeHaus has an icon by the clock it can stay in (desktop/TrayMenu.kt) */
-    val hasTray: Boolean get() = false
-    /** Windows: TubeHaus can start with Windows, in the tray (desktop/Autostart.kt) */
-    val canAutostart: Boolean get() = false
-    fun autostartOn(): Boolean = false
-    fun setAutostart(on: Boolean): Boolean = false
-    /** new video notifications come while TubeHaus is closed: Android's job scheduler (android/UploadAlerts.kt) */
-    val notifiesUploads: Boolean get() = false
     val player: VideoPlayer
     /** a picture request whose pixels code can read (Android draws to the GPU by default, which software canvases refuse) */
     fun readableImage(b: coil3.request.ImageRequest.Builder): coil3.request.ImageRequest.Builder = b
     /** Google Cast: the TVs on this Wi-Fi to send videos to (Android, the desktop); null where there is none */
     val caster: Caster? get() = null
-    /** iPad and iPhone: the AirPlay button in the player's controls; null elsewhere */
-    val airplay: (@Composable (Modifier) -> Unit)? get() = null
     /** the player's button that moves the video into a small window over other apps (Android phones, iPhone and iPad) */
     val canPip: Boolean get() = false
-    /** desktop: the window can stay over the others (Settings → System → Always on top) */
-    val canStayOnTop: Boolean get() = false
-    fun setOnTop(on: Boolean) {}
     /** the Screenshot button: keeps the PNG the player made at [png] where this device keeps pictures, as [name],
      *  and copies it; returns where it went, for [openScreenshot], or null when it couldn't */
     fun saveScreenshot(png: String, name: String): String? = null
     fun openScreenshot(at: String) {}
     /** the screenshot message's button: the folder on the computer, the picture itself on a phone */
     val screenshotOpen: String get() = "Open folder"
-    /** the computer: the window is in picture in picture now (small, over the others) */
-    val inPip: Boolean get() = false
     /** Android 12+: the system page where YouTube's addresses are switched on for this app ("Open by default") */
     val linkSettings: Boolean get() = false
     fun openLinkSettings() {}
@@ -82,8 +67,6 @@ interface Platform {
     /** the system media volume, 0..1, for the other swipe gesture; null where the app has its own (the desktop) */
     fun mediaVolume(): Float? = null
     fun setMediaVolume(v: Float) {}
-    /** a mouse pointer that shows nothing, hidden while a video plays (none on touch screens) */
-    val blankPointer: androidx.compose.ui.input.pointer.PointerIcon? get() = null
     /** true on a metered connection (mobile data): the lower quality cap applies */
     fun metered(): Boolean = false
     /** Android 12+: colours taken from the wallpaper (Material You); null where there are none */
@@ -95,21 +78,8 @@ interface Platform {
      * installed, or the platform has no such thing
      */
     fun externalDownload(url: String): Boolean = false
-    /** desktop: the window's own title bar in the app's background colour (light, dark or black) */
-    fun titleBar(background: androidx.compose.ui.graphics.Color) {}
-    /**
-     * desktop: typing goes past the input method (Korean, Japanese...) while [on], as in the
-     * system's own password boxes; a password typed through one waits on its composition
-     */
-    fun plainKeys(on: Boolean) {}
-    /** desktop: the downloads can be kept in a folder of the user's choosing */
-    val canPickFolder: Boolean get() = false
-    /** the Downloads page offers to change where downloads go (desktop, and Android with the system's folder picker) */
-    val canChooseDownloads: Boolean get() = canPickFolder
-    /** desktop: asks for a folder, starting at [start]; null when cancelled */
+    /** asks for a folder, starting at [start] (the system's folder picker); null when cancelled */
     fun pickFolder(start: String, done: (String?) -> Unit) { done(null) }
-    /** desktop: shows a folder in the file manager */
-    fun openFolder(path: String) {}
 }
 
 data class PlayerState(
@@ -140,8 +110,6 @@ data class PlayerState(
     /** 0..1, only where the app has its own volume (the desktop) */
     val volume: Float = 1f,
     val muted: Boolean = false,
-    /** why nothing can be heard while the picture plays (the desktop player finds out); null: all is well */
-    val soundIssue: String? = null,
 )
 
 data class PlayOptions(
@@ -192,18 +160,10 @@ interface VideoPlayer {
     fun setZoom(on: Boolean) {}
     /** read about 20 minutes ahead instead of 5 */
     fun setReadAhead(long: Boolean) {}
-    /** players whose memory for the video can be set exactly (the desktop's mpv) */
-    val memoryLimit: Boolean get() = false
-    /** that memory in MB; 0 = automatic */
-    fun setBufferMb(mb: Int) {}
     /** Settings → captions: text size in %, the box behind them in % opacity (0 = an outline instead), 0 bottom / 1 higher / 2 top */
     fun setCaptionStyle(size: Int, bg: Int, pos: Int) {}
     /** the player's controls are up: captions at the bottom move above them instead of under the buttons (YouTube's) */
     fun setCaptionLift(up: Boolean) {}
-    /** the desktop: the sound outputs to choose from, as (name, description); empty where the system picks */
-    fun audioDevices(): List<Pair<String, String>> = emptyList()
-    /** one of [audioDevices]; "" = the system's default */
-    fun setAudioDevice(name: String) {}
     /**
      * A small, already softened picture of the frame showing now, for the glow around the video
      * in the dark theme (Ambient mode); null where the platform can't take one

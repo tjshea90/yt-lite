@@ -149,8 +149,6 @@ fun App(app: AppState) {
             .build()
     }
     TubeTheme(settings.dark, app.platform::wallpaperColors, app.platform.font, look = if (TV) 0 else when (settings.look) { 0 -> 0; 4 -> 4; else -> 3 }, night = settings.nightTheme) {
-        val bg = MaterialTheme.colorScheme.background
-        LaunchedEffect(bg) { app.platform.titleBar(bg) }
         val tv = TV
         // every haptic in the app goes through here: off by the setting, else the platform's own motor
         val host = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -208,11 +206,10 @@ fun App(app: AppState) {
                     app.checkForUpdates()
                 }
                 LaunchedEffect(settings.hideBars) { app.platform.setImmersive(settings.hideBars) }
-                LaunchedEffect(settings.longBuffer, settings.bufferMb) { app.player.setReadAhead(settings.longBuffer); app.player.setBufferMb(settings.bufferMb) }
+                LaunchedEffect(settings.longBuffer) { app.player.setReadAhead(settings.longBuffer) }
                 LaunchedEffect(settings.captionSize, settings.captionBg, settings.captionPos) {
                     app.player.setCaptionStyle(settings.captionSize, settings.captionBg, settings.captionPos)
                 }
-                LaunchedEffect(settings.audioDevice) { app.player.setAudioDevice(settings.audioDevice) }
                 if (app.chaptersOpen) ChaptersSheet(app) { app.chaptersOpen = false }
                 if (app.casting.picking) CastDialog(app)
                 if (!app.extra) SmartDownloads(app)

@@ -134,22 +134,16 @@ data class Settings(
     val learnOff: Boolean = false,
     /** leaving the video page: 0 the mini player, 1 pause, 2 stop */
     val leaveVideo: Int = 0,
-    /** Windows: the window's close button always leaves TubeHaus in the tray, not only while something plays */
-    val closeToTray: Boolean = false,
     /** Home opens with the video you left in the middle, if the last one was (ui/Components.kt ResumeCard) */
     val continueHome: Boolean = true,
     /** Settings → Home page: the parts of Home switched off (ui/Home2.kt HOME_PARTS: "shorts", "interests", "subs"...) */
     val homeHidden: List<String> = emptyList(),
     /** the video whose Continue card was closed with ×: not offered again */
     val resumeHidden: String = "",
-    /** the computer: a system notification when a subscription uploads, while the window is hidden or in the background */
-    val uploadAlerts: Boolean = true,
     /** tubehaus-go: Play with the account: "auto", "always" or "off" (see YouTube.accountMode) */
     val accountPlay: String = "auto",
     /** videos watched to the end are left out of Home, Subscriptions, search and related videos */
     val hideWatched: Boolean = false,
-    /** the computer: the window stays over the other windows, not only in picture in picture */
-    val onTop: Boolean = false,
     /** the computer: buttons on the video's bar, each switched on in Settings → Player & playback */
     val btnSpeed: Boolean = false,
     val btnShot: Boolean = false,
@@ -159,10 +153,6 @@ data class Settings(
     val picture: PictureFx = PictureFx(),
     /** the playback method picked in the player: "" the usual order, else a client (YouTube.methods) */
     val playMethod: String = "",
-    /** the desktop window as it was left: size in dp, maximised */
-    val winW: Int = 0,
-    val winH: Int = 0,
-    val winMax: Boolean = false,
     val subsFeedOff: Boolean = false,
     /** the bell at the top (new uploads from subscriptions) is hidden */
     val bellOff: Boolean = false,
@@ -199,8 +189,6 @@ data class Settings(
     val tapToPause: Boolean = false,
     /** read about 20 minutes ahead instead of 5 (more memory) */
     val longBuffer: Boolean = false,
-    /** the desktop player's memory for the video in MB, ahead and behind together; 0 = automatic */
-    val bufferMb: Int = 0,
     /** what the panel beside the video shows first on wide screens: "next" or "comments" */
     val sideTab: String = "next",
     /** phones: the search box at the bottom, within reach of a thumb */
@@ -217,8 +205,6 @@ data class Settings(
     val offlineHeight: Int = 720,
     /** desktop: where downloads are kept; "" = the app's own folder */
     val offlineDir: String = "",
-    /** desktop: the sound output mpv plays to (a name from its list); "" = the system's default */
-    val audioDevice: String = "",
     /** dark theme: the video's colours glow softly around it, as on YouTube. Off unless asked: the glow is redrawn
      *  almost every frame during playback, which a small tablet's GPU feels */
     val ambient: Boolean = false,

@@ -78,7 +78,6 @@ class AndroidPlatform(private val app: Application) : Platform {
     override val dataDir: Path = File(app.filesDir, "tubehaus").toOkioPath()
     override val cacheDir: Path = app.cacheDir.toOkioPath()
     /** the Downloads page's Change opens Android's folder picker (an SD card too) */
-    override val canChooseDownloads: Boolean get() = true
     override fun pickFolder(start: String, done: (String?) -> Unit) { activity?.pickFolder(done) ?: done(null) }
     /** a small-memory device (the 2 GB Go tablet): lighter pictures, fewer animations, H.264 first */
     override val weak: Boolean by lazy {

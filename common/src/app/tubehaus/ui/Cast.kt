@@ -94,12 +94,8 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     override fun setLoop(on: Boolean) = p.setLoop(on)
     override fun setZoom(on: Boolean) = local.setZoom(on)
     override fun setReadAhead(long: Boolean) = local.setReadAhead(long)
-    override val memoryLimit get() = local.memoryLimit
-    override fun setBufferMb(mb: Int) = local.setBufferMb(mb)
     override fun setCaptionStyle(size: Int, bg: Int, pos: Int) = local.setCaptionStyle(size, bg, pos)
     override fun setCaptionLift(up: Boolean) = local.setCaptionLift(up)
-    override fun audioDevices() = local.audioDevices()
-    override fun setAudioDevice(name: String) = local.setAudioDevice(name)
     override suspend fun frame() = p.frame()
     override fun stop() = p.stop()
     override val hasVolume: Boolean get() = p.hasVolume
@@ -181,13 +177,11 @@ class Casting(private val app: AppState) {
     }
 }
 
-/** The cast button in the player's controls (AirPlay's on the iPad); nothing where neither exists */
+/** The cast button in the player's controls; nothing where this device can't cast */
 @Composable
 fun CastButton(app: AppState, tint: Color = Color.White, iconSize: Int = 24, poke: () -> Unit = {}) {
     // Settings → Cast button off (#57); still there while something is playing on a TV, to stop it
     if (app.store.settings.value.hideCastButton && app.casting.link == null) return
-    val air = app.platform.airplay
-    if (air != null) { air(Modifier.size(48.dp)); return }
     if (app.platform.caster == null || TV) return
     val c = app.casting
     IconButton(onClick = { c.open(); poke() }) {
