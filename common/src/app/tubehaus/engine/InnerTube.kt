@@ -102,9 +102,9 @@ object Clients {
 }
 
 object InnerTube {
-    /** interface language and content region of the requests; set from the app settings */
-    @Volatile var hl = "en"
-    @Volatile var gl = "US"
+    /** interface language and content region of the requests: English and the US, always */
+    const val hl = "en"
+    const val gl = "US"
 
     /** tests: where the requests go in place of the client's own host */
     @Volatile internal var baseUrl: String? = null

@@ -84,9 +84,6 @@ data class PictureFx(val brightness: Int = 0, val contrast: Int = 0, val saturat
 
 @Serializable
 data class Settings(
-    /** interface language, "" until chosen (then English is used) */
-    val lang: String = "",
-    val region: String = "",
     /** Settings → Default video quality: every video starts at this height (the next best one when it has none), on every network;
      *  0 = the best this device decodes and its screen shows (engine/Quality.kt) */
     val quality: Int = app.tubehaus.engine.Quality.DEFAULT,
@@ -125,8 +122,6 @@ data class Settings(
     val profile: String = "",
     /** the desktop player's own volume, 0..1 */
     val volume: Float = 1f,
-    /** the first-start screen that offers to bring subscriptions over has been seen */
-    val welcomed: Boolean = false,
     // focus: take away the parts of YouTube that pull you in, one switch each
     val hideThumbs: Boolean = false,
     val hideComments: Boolean = false,

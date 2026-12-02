@@ -515,18 +515,6 @@ private fun LibRow(icon: ImageVector, label: String, count: String, onClick: () 
     }
 }
 
-/** title and channel name from YouTube's oEmbed (a small public JSON), when the watch page gives none */
-private suspend fun oembed(id: String): Pair<String, String>? = try {
-    val j = kotlinx.serialization.json.Json.parseToJsonElement(
-        app.tubehaus.engine.Net.get("https://www.youtube.com/oembed?format=json&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3D$id"),
-    ) as kotlinx.serialization.json.JsonObject
-    val t = (j["title"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
-    val a = (j["author_name"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
-    if (t.isEmpty()) null else t to a
-} catch (_: Exception) {
-    null
-}
-
 /** the ways a list's videos can be put in order; your own order first */
 private val LIST_SORTS = listOf("Your order", "Title", "Channel", "Longest first", "Shortest first")
 
