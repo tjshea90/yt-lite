@@ -213,12 +213,8 @@ fun App(app: AppState) {
                     }
                     if (!app.extra) LaunchedEffect(Unit) {
                         app.fillSubInfo()
-                        app.sync.refreshSoon()
-                        app.whatsNewAfterUpdate()
-                        app.inviteToDiscordSoon()
-                        // at start, and every hour for a window left open (Android also asks each time
-                        // the app comes back to the front: MainActivity.onStart)
-                        while (true) { app.checkForUpdates(); kotlinx.coroutines.delay(3_600_000) }
+                        // the YouTube fixes: once a day at most, when the app opens (MainActivity.onStart asks again each time it returns)
+                        app.checkForUpdates()
                     }
                     LaunchedEffect(settings.hideBars) { app.platform.setImmersive(settings.hideBars) }
                     LaunchedEffect(settings.longBuffer, settings.bufferMb) { app.player.setReadAhead(settings.longBuffer); app.player.setBufferMb(settings.bufferMb) }
@@ -226,12 +222,9 @@ fun App(app: AppState) {
                         app.player.setCaptionStyle(settings.captionSize, settings.captionBg, settings.captionPos)
                     }
                     LaunchedEffect(settings.audioDevice) { app.player.setAudioDevice(settings.audioDevice) }
-                    app.update?.let { UpdateDialog(app, it) }
                     if (app.chaptersOpen) ChaptersSheet(app) { app.chaptersOpen = false }
                     if (app.casting.picking) CastDialog(app)
-                    app.whatsNew?.let { WhatsNewDialog(app, it) }
                     app.reminder?.let { ReminderDialog(app, it) }
-                    if (app.discord) DiscordDialog(app)
                     if (!app.extra) SmartDownloads(app)
                     if (!app.extra) SleepWatch(app)
                     app.offline.asking?.let { OfflineDialog(app, it) }
@@ -844,51 +837,6 @@ private fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = a
     }
 }
 
-/** A newer version is out: get it now, later, or never for this one. */
-@Composable
-private fun UpdateDialog(app: AppState, r: app.tubehaus.engine.Remote.Release) {
-    // the download in the app (Android): null before it starts, then 0..1
-    var got by remember { mutableStateOf<Float?>(null) }
-    var failed by remember { mutableStateOf(false) }
-    // a TV remote starts on "Update now": nothing in the box had the focus, so the remote couldn't reach it (#167)
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { repeat(5) { delay(120); if (runCatching { first.requestFocus() }.isSuccess) return@LaunchedEffect } }
-    AlertDialog(
-        onDismissRequest = { if (got == null) app.update = null },
-        title = { Text(tr("TubeHaus {v} is out").replace("{v}", r.version)) },
-        text = {
-            Column {
-                Text(tr("You have {v}.").replace("{v}", VERSION) + " " + tr(r.download?.let { "Download it and install it over this one; your library stays." } ?: "Pick the file for your system on the release page."))
-                if (r.notes.isNotEmpty()) {
-                    Text(tr("What's new"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
-                    // focusable: a TV remote can reach the notes and scroll them
-                    Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()).focusable()) { NoteLines(r.notes) }
-                }
-                got?.let { p ->
-                    LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().padding(top = 14.dp))
-                    Text(if (p >= 1f) tr("Opening the installer...") else "${(p * 100).toInt()}%", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
-                }
-                if (failed) Text(tr("The download failed. Opening the release page instead."), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = got == null, modifier = Modifier.focusRequester(first), onClick = {
-                val url = r.download
-                val inApp = url != null && app.platform.installUpdate(url, { got = it }) { ok ->
-                    if (ok) app.update = null else { failed = true; app.platform.openExternal(r.page); app.update = null }
-                }
-                if (inApp) got = 0f else { app.platform.openExternal(url ?: r.page); app.update = null }
-            }) { Text(tr(if (r.download != null && (app.platform.name == "android" || r.download.endsWith(".msi"))) "Update now" else "Download")) }
-        },
-        dismissButton = {
-            Row {
-                TextButton(onClick = { app.store.settings.update { it.copy(skipVersion = r.version) }; app.update = null }) { Text(tr("Skip this version")) }
-                TextButton(onClick = { app.update = null }) { Text(tr("Later")) }
-            }
-        },
-    )
-}
-
 /** The bar above the tabs while a video plays and you look at something else. */
 /** The desktop's mini player: the playing video, small, over the page; a click goes back to it. */
 @Composable
@@ -930,25 +878,6 @@ private fun FloatingPlayer(app: AppState, move: (Offset, IntSize) -> Unit) {
             }
         }
     }
-}
-
-/** the TubeHaus Discord server (Settings → About has it too) */
-const val DISCORD = "https://discord.gg/GX88xUZMgm"
-
-/** Once ever: an invitation to the Discord server */
-@Composable
-private fun DiscordDialog(app: AppState) {
-    val done = { app.discord = false; app.store.settings.update { it.copy(discordAsked = true) } }
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { repeat(5) { delay(120); if (runCatching { first.requestFocus() }.isSuccess) return@LaunchedEffect } }
-    AlertDialog(
-        onDismissRequest = done,
-        icon = { Icon(Sym.Comment.outline, null) },
-        title = { Text(tr("Join us on Discord")) },
-        text = { Text(tr("TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app.")) },
-        confirmButton = { TextButton(onClick = { done(); app.platform.openExternal(DISCORD) }) { Text(tr("Join")) } },
-        dismissButton = { TextButton(onClick = done, modifier = Modifier.focusRequester(first)) { Text(tr("No thanks")) } },
-    )
 }
 
 /** Settings → Wellbeing: time for a break, or today's amount reached */

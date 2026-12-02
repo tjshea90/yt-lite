@@ -611,8 +611,8 @@ private fun SettingsRows(
             val opts = listOf(25, 35, 45, 55, 65).map { "$it" to (if (it == 45) "$it% (" + tr("Default") + ")" else "$it%") }
             Choice(tr("Lyrics position"), opts.firstOrNull { it.first == "${s.lyricsAt}" }?.second ?: "${s.lyricsAt}%", opts) { c -> set { it.copy(lyricsAt = c.toInt()) } }
         }
-        r.row("music", tr("Lyrics") + " lyrics lrclib") {
-            Note(tr("Lyrics are looked for first on YouTube Music (only the song's video id is sent), then on LRCLIB (lrclib.net), a free database of lyrics (the song's title and artist are sent). Only when you open the lyrics."))
+        r.row("music", tr("Lyrics") + " lyrics") {
+            Note(tr("Lyrics come from YouTube Music (only the song's video id is sent), and only when you open the lyrics."))
         }
         r.row("music", tr("Clear music history") + " recent") {
             SItem(tr("Clear music history"), tr("Recently played songs, searches and opened albums")) {

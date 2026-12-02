@@ -254,8 +254,7 @@ fun TvWatch(app: AppState) {
                     if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                     when (e.key) {
                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                            // a sponsor pill on screen: OK skips it, as its button says
-                            if (pb.skippable != null && st.playing) pb.skipSegment() else toggle()
+                            toggle()
                             reveal(); true
                         }
                         Key.DirectionLeft -> { reveal(); scrubBy(-1); true }
@@ -279,7 +278,7 @@ fun TvWatch(app: AppState) {
                     .padding(start = 56.dp, end = 56.dp, top = 32.dp, bottom = 48.dp),
             ) {
                 Text(
-                    v?.let { titleOf(it, app) }?.ifEmpty { d?.title } ?: "", color = Color.White, fontSize = 26.sp, lineHeight = 32.sp,
+                    v?.let { it.title }?.ifEmpty { d?.title } ?: "", color = Color.White, fontSize = 26.sp, lineHeight = 32.sp,
                     fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 900.dp),
                 )
                 val meta = listOf(v?.author?.ifEmpty { d?.author } ?: "", d?.viewsText ?: v?.viewsText ?: "", d?.publishedText ?: v?.publishedText ?: "")

@@ -22,7 +22,6 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.CancellationException
 import app.tubehaus.engine.YouTube
 import app.tubehaus.engine.Sys
-import app.tubehaus.engine.DeArrow
 import androidx.compose.runtime.collectAsState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
@@ -267,19 +266,6 @@ private object ChannelAvatars {
     }
 }
 
-/** DeArrow's title and thumbnail for [v] while switched on: asked once per video, then kept */
-@Composable
-fun branded(v: Video, app: AppState): DeArrow.Brand? {
-    if (!app.store.settings.value.dearrow || v.short || v.id.isEmpty()) return null
-    var b by remember(v.id) { mutableStateOf(DeArrow.cached(v.id)) }
-    LaunchedEffect(v.id) { if (b == null) b = DeArrow.brand(v.id) }
-    return b
-}
-
-/** the title to show: DeArrow's when it has one */
-@Composable
-fun titleOf(v: Video, app: AppState): String = branded(v, app)?.title?.ifEmpty { null } ?: v.title
-
 /** Thumbnail with the length badge and a red bar for how much you've watched. */
 @Composable
 fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int = 16) {
@@ -296,9 +282,6 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
             Box(Modifier.fillMaxSize().background(Color(0x33000000)))
             Img(art, Modifier.fillMaxHeight().aspectRatio(1f).align(Alignment.Center))
         } else Img(v.thumb, Modifier.fillMaxSize())
-        // DeArrow's frame laid over YouTube's picture: it shows once it has loaded, and not at all if it can't
-        val sec = branded(v, app)?.timeSec?.takeIf { app.store.settings.value.dearrowThumbs && !v.live }
-        if (sec != null) AsyncImage(DeArrow.thumbUrl(v.id, sec), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         HoverPreview(v, app, hovered)
         val label = v.badge()
         if (label.isNotEmpty()) {
@@ -416,7 +399,7 @@ private fun VideoSheet(v: Video, app: AppState, entries: List<MenuEntry>, close:
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.width(96.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)))
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text(titleOf(v, app), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(v.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (v.author.isNotEmpty()) Text(v.author, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -454,7 +437,7 @@ fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
                 Spacer(Modifier.width(12.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(titleOf(v, app), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(v.details(app, calm), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
@@ -479,7 +462,7 @@ fun VideoRow(v: Video, app: AppState, queue: List<Video> = emptyList(), extra: L
         // big: YouTube's search results on a computer, a large picture and a larger title beside it
         if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.width(tw), rounded = if (big) 18 else 12)
         Column(Modifier.weight(1f).padding(start = if (big) 16.dp else 10.dp)) {
-            val title = titleOf(v, app)
+            val title = v.title
             if (big) Text(title, fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             else Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(v.details(app, calm), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1162,7 +1145,7 @@ fun BigCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
                 Spacer(Modifier.width(10.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(titleOf(v, app), fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                Text(v.title, fontSize = 15.sp, fontWeight = FontWeight.Bold,
                     lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 // the channel, views and age, as on the classic card
                 Text(v.details(app, calm), style = MaterialTheme.typography.bodySmall,
@@ -1196,7 +1179,7 @@ fun HeroCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
                 .padding(horizontal = 6.dp, vertical = 2.dp))
         Column(Modifier.align(Alignment.BottomStart).padding(start = if (phone) 18.dp else 28.dp, end = 56.dp, bottom = if (phone) 16.dp else 24.dp)
             .widthIn(max = 720.dp)) {
-            Text(titleOf(v, app), color = Color.White, fontSize = if (phone) 19.sp else 26.sp, fontWeight = FontWeight.ExtraBold,
+            Text(v.title, color = Color.White, fontSize = if (phone) 19.sp else 26.sp, fontWeight = FontWeight.ExtraBold,
                 lineHeight = if (phone) 24.sp else 32.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(v.details(app, calm), color = Color(0xD9FFFFFF), style = MaterialTheme.typography.bodySmall, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
@@ -1237,7 +1220,7 @@ fun ResumeCard(app: AppState) {
         Thumb(v, app, Modifier.width(if (phone) 136.dp else 200.dp), rounded = 12)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(tr("Pick up where you left off"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(titleOf(v, app), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2,
+            Text(v.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             Text(duration(p[0].toInt()).ifEmpty { "0:00" } + " / " + duration(p[1].toInt()), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))

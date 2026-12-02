@@ -115,7 +115,7 @@ internal fun TvCard(
             Box(Modifier.align(Alignment.BottomEnd).size(0.dp)) { VideoMenu(v, app, openState = menu) }
         }
         Text(
-            titleOf(v, app), fontSize = 14.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            v.title, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
             fontWeight = FontWeight.Medium,
             color = if (focused) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f),
             modifier = Modifier.padding(top = 10.dp),
@@ -343,7 +343,7 @@ private fun TvHeroText(app: AppState, v: Video, modifier: Modifier) {
             Text(v.author, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Text(
-            titleOf(v, app), fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            v.title, fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 10.dp),
         )
         val meta = listOf(v.subline(app.store.settings.value.calm, withAuthor = false), if (v.live) tr("LIVE") else duration(v.lengthSec))

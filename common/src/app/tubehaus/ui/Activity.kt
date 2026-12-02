@@ -326,7 +326,7 @@ private fun NotifRow(v: Video, app: AppState, unread: Boolean) {
             Text(
                 buildAnnotatedString {
                     // the words come from the language ("{a} uploaded: {t}"), the channel's name in bold wherever it falls
-                    val tpl = tr("{a} uploaded: {t}").replace("{t}", titleOf(v, app))
+                    val tpl = tr("{a} uploaded: {t}").replace("{t}", v.title)
                     val at = tpl.indexOf("{a}")
                     if (at < 0) append(tpl) else {
                         append(tpl.substring(0, at))

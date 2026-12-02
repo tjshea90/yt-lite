@@ -7,7 +7,6 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
-import app.tubehaus.engine.SponsorBlock
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.animateFloatAsState
@@ -610,7 +609,6 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
             if (touch) TouchOverlay(app, st, fullscreen, dragging, { dragging = it; poke++ }, { dragging = null }, ::seekBy, { poke++ }, { settings = true })
             else MouseOverlay(app, st, fullscreen, dragging, { dragging = it; poke++ }, { dragging = null }, settings, { settings = it; poke++ }, playFocus.takeIf { tv }) { inBar = it }
         }
-        SponsorPill(app, lifted = shown || st.ended || !st.playing)
         if (zoomNote > 0) {
             var showNote by remember { mutableStateOf(false) }
             LaunchedEffect(zoomNote) { showNote = true; delay(1100); showNote = false }
@@ -1069,9 +1067,6 @@ private fun SeekBar(app: AppState, st: PlayerState, dragging: Float?, onDrag: (F
         modifier = Modifier.fillMaxWidth(),
         marks = chapters.drop(1).map { it.startMs.toFloat() / st.durationMs },
         heat = heat?.points ?: emptyList(),
-        spans = if (live || !app.store.settings.value.sponsor) emptyList() else app.playback.segments.map { s ->
-            (s.startMs.toFloat() / st.durationMs)..(s.endMs.toFloat() / st.durationMs) to Color(SponsorBlock.color(s.category))
-        },
         heatSpan = (heat?.spanMs ?: 0L).toFloat() / st.durationMs,
         label = tr("Seek bar"), state = tr("{a} of {b}").replace("{a}", durationMs(st.positionMs)).replace("{b}", durationMs(st.durationMs)),
         above = if (live) null else { f ->
@@ -1117,8 +1112,6 @@ internal fun Track(
     /** "Most replayed": 0..1 for equal slices of the first [heatSpan] of the bar */
     heat: List<Float> = emptyList(),
     heatSpan: Float = 1f,
-    /** parts drawn in a colour of their own (SponsorBlock's); a single point shows as a short mark */
-    spans: List<Pair<ClosedFloatingPointRange<Float>, Color>> = emptyList(),
     /** for screen readers: what the bar is ("Seek bar") and where it is now ("1:23 of 14:28") */
     label: String = "",
     state: String = "",
@@ -1190,10 +1183,6 @@ internal fun Track(
         Box(Modifier.fillMaxWidth().height(thick).let { if (rounded) it.clip(RoundedCornerShape(50)) else it }.background(rail)) {
             if (buffered > 0f) Box(Modifier.fillMaxWidth(buffered).height(thick).background(Color(0x77FFFFFF)))
             Box(Modifier.fillMaxWidth(shown).height(thick).background(color))
-            for ((r, c) in spans) {
-                val a = r.start.coerceIn(0f, 1f)
-                Box(Modifier.offset(x = wide * a).width(maxOf(3.dp, wide * (r.endInclusive.coerceIn(a, 1f) - a))).height(thick).background(c))
-            }
             for (m in marks) if (m in 0.01f..0.99f) Box(Modifier.offset(x = wide * m - 1.dp).width(2.dp).height(thick).background(Color(0xCC000000)))
         }
         val full = constraints.maxWidth
@@ -1205,33 +1194,6 @@ internal fun Track(
         // the handle: 12dp, 20dp while dragging (YouTube's sizes)
         val knob by androidx.compose.animation.core.animateDpAsState(if (held != null) 20.dp else if (active) 14.dp else 12.dp, androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 700f))
         Box(Modifier.offset(x = maxWidth * shown - knob / 2).size(knob).background(color, CircleShape))
-    }
-}
-
-/** SponsorBlock on the video: "Skip sponsor" (or "Jump to the highlight"), and "Sponsor skipped · Undo" after one went by itself */
-@Composable
-internal fun BoxScope.SponsorPill(app: AppState, lifted: Boolean) {
-    val pb = app.playback
-    val done = pb.justSkipped
-    val seg = done ?: pb.skippable ?: return
-    val name = tr(SponsorBlock.cat(seg.category)?.label ?: "Sponsor")
-    Row(
-        Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = if (lifted) 76.dp else 16.dp)
-            .clip(RoundedCornerShape(18.dp)).background(Color(0xD91F1F1F)).border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
-            .clickable { if (done != null) pb.undoSkip() else pb.skipSegment() }
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(8.dp).background(Color(SponsorBlock.color(seg.category)), CircleShape))
-        Spacer(Modifier.width(8.dp))
-        val text = when {
-            done != null -> tr("{n} skipped").replace("{n}", name)
-            seg.category == SponsorBlock.HIGHLIGHT -> tr("Jump to the highlight")
-            else -> tr("Skip {n}").replace("{n}", name)
-        }
-        Text(text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-        if (done != null) Text("   " + tr("Undo"), color = Color(0xFF3EA6FF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        else Icon(Sym.SkipNext.fill, null, tint = Color.White, modifier = Modifier.padding(start = 4.dp).size(18.dp))
     }
 }
 
