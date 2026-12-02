@@ -110,6 +110,22 @@ Debug APK (unminified) is 42.7 MB — that is NOT what ships. The dex (6.4 MB) i
 - M3 (in code, branch `ccr-08246583-9xx85y`; milestone commit pending, see NEXT STEPS 7): YT Lite — quality setting, data-line purge, Wellbeing/Import/Export/Region removal, audit trims, rename, README/NOTICE/AUDIT.
 
 ## NEXT STEPS
+**M4 — user feedback after the first on-tablet report (2026-12-02, third session) — IN PROGRESS. Do this first; the M3 list below it is done except step 8 (the user's two clicks).**
+The user installed it and sent the diagnostics report. What it says: device `alps 711` (MT8168), Android 10, 1954 MB RAM (828 free), app heap limit 128 MB, low-RAM true, WebView 74 (so the QuickJS solver runs: ready in
+**20.3 s** cold), screen 600x973 at 170 dpi, hardware decoders **H.264, VP9 and HEVC, each up to 1080p30** (`OMX.MTK.VIDEO.DECODER.*`); AV1 software only. Signed in OK, token kept encrypted; the TV client's answer for
+dQw4w9WgXcQ has 26 adaptive formats (2160p…144p, AVC/VP9/AV1), **"start ad in the answer: yes", "Premium formats: none seen", "HLS master: none"** (either the account is not Premium for this client, or YouTube hands Premium out another way).
+The user's words: "Optimize the app for this specific hardware." and "DeArrow and SponsorBlock and any other useful features can stay in the app with toggles to turn on and off. I meant to remove trackers and malevolent scripts and
+anything saving my data or spyware, etc. I didn't mean to remove useful features."
+Decisions (so a cold session does not re-ask): RESTORE with a Settings toggle each, original defaults (all ON): SponsorBlock (4-hex-char hash prefix only), DeArrow titles + thumbnails (same prefix scheme), Return YouTube Dislike
+(sends the video id), LRCLIB lyrics (song title/artist/length, only when lyrics are opened). Keep REMOVED (the user asked, or they save data elsewhere / need hardware this tablet lacks): Wellbeing, Import/Takeout/Export,
+Language/Region, self-updater + release check/What's new, the TubeHaus-server sync and "play through server" (stores the library on a server), custom-cert trust, Discord/star prompts, Nearby (LAN peers), TV UI, Android Auto, new-upload
+notifications (15-min polling, removed in M1). Restored hosts must get NO Authorization header or cookie (they use the plain `Net.get`).
+Plan (each = one checkpoint, tick when committed):
+1. [ ] Restore engine files `SponsorBlock.kt`, `DeArrow.kt`, `Dislikes.kt`, the LRCLIB half of `Lyrics.kt` (+ UA "YT Lite"), Settings fields + toggles; wire the UI exactly where the original had it (reverse-read `git diff bd4b9fe..db9a1af`,
+       the removal; originals: `git show bd4b9fe:common/src/app/tubehaus/...`). Tests: sha256/prefix vector, DeArrow.pick/clean, SponsorBlock parse, Lyrics.lrc/queries.
+2. [ ] Hardware pass from the report (see the numbers above): read `AndroidPlayer.decodes/familyOrder/fitsScreen`, Coil config (RGB_565, cache sizes, thumbnail sizes for a 600 px screen), solver warm-up so the 20 s never blocks a play,
+       DeArrow request concurrency/payload, animations on a low-RAM device; add lines to the diagnostics report (account Premium evidence, solver cold/cached, codec the 720p plan picks) for the next round.
+3. [ ] Verify (assembleDebug + apicheck + tests + assembleRelease + lintRelease), docs (README network list, AUDIT §2/§5, NOTICE, this file), `milestone(m4-features-hw)` commit, `SendUserFile` the APK, final report.
 **M3 — "YT Lite" (session of 2026-12-02, second one) — CODE DONE, FINAL VERIFY + PUBLISH IN PROGRESS.** Tick each box only when it is in a commit.
 User asked for: (a) a default-video-quality setting (720p default for ALL network types, highest bitrate, Premium-aware, every new video starts at that
 quality or the next best available); (b) no trackers / data lines to tubehaus or to anything that is not Google/YouTube (except what the app needs);
