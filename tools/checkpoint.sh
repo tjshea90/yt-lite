@@ -57,7 +57,7 @@ else
   git commit -q -m "${msg:-checkpoint}
 
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_019yGU3n7yFbgkaoU76pawDz" >/dev/null 2>&1
+Claude-Session: ${CLAUDE_SESSION_URL:-https://claude.ai/code/session_01UWi8ZvaRU6HpoVQRin4Lrh}" >/dev/null 2>&1
 fi
 [ -n "$tag" ] && git tag -f -a "$tag" -m "${msg:-milestone $tag}" >/dev/null 2>&1
 

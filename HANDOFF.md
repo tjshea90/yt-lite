@@ -106,6 +106,32 @@ Debug APK (unminified) is 42.7 MB — that is NOT what ships. The dex (6.4 MB) i
 - M2c (`milestone(m2c-quickjs)`): QuickJS link solver + `SolverChain` (the sign-in no longer depends on the tablet's WebView version).
 
 ## NEXT STEPS
+**M3 — "YT Lite" (session of 2026-12-02, second one) — IN PROGRESS.** The user's request (verbatim intent), then the plan. Tick each box only when it is in a commit.
+User asked for: (a) a default-video-quality setting (720p default for ALL network types, highest bitrate, Premium-aware, every new video starts at that
+quality or the next best available); (b) no trackers / data lines to tubehaus or to anything that is not Google/YouTube (except what the app needs);
+(c) no self-updater (already gone in M1) but KEEP the fix channel that keeps YouTube playback working (`clients.json` via `Remote.kt`) if it breaks nothing;
+(d) rename the app + every "tubehaus" reference to **YT Lite**, rename the GitHub repo to `yt-lite` and make it public (if possible);
+(e) remove: Settings → Your data → Import, Import from Google Takeout, Export; the whole Wellbeing category; Language/Region (always US + English);
+(f) a thorough speed/size/efficiency audit for the MT8168 (Android 10 Go, armeabi-v7a, 2 GB) and trim code/files that are unnecessary there without losing features.
+Decisions taken (so a cold session does not re-ask): new applicationId `io.github.tjshea90.ytlite` (installs NEXT TO the old "TubeHaus Go"; sign-in must be redone),
+Kotlin package `app.tubehaus` → `app.ytlite`, version `1.0.0`, versionCode = `git rev-list --count HEAD` (monotonic, so builds update over each other), keystore
+re-generated as `signing/ytlite.keystore` (still committed + non-secret: tell the user that a PUBLIC repo means anyone can sign an APK Android accepts as an update — fine for a
+personal sideloaded app, switch to a CI secret key if it is ever distributed). `Remote.kt` fetches `https://raw.githubusercontent.com/tjshea90/yt-lite/main/clients.json`
+(our own file; `.github/workflows/sync-clients.yml` copies upstream's weekly). AGPL: keep LICENSE + NOTICE.md + one attribution line in About (legal, not branding).
+Third-party hosts REMOVED: sponsor.ajay.app (SponsorBlock), dearrow(-thumb).ajay.app (DeArrow), returnyoutubedislikeapi.com, lrclib.net (YouTube Music lyrics stay),
+the TubeHaus-server sync/"play through server", api.github.com release check + What's new, Discord link, upstream GitHub links. Kept: Google/YouTube hosts, GitHub raw for clients.json, LAN Cast.
+Plan / order (each = one checkpoint):
+0. [x] `tools/checkpoint.sh` trailer → this session (env `CLAUDE_SESSION_URL` overrides).
+1. [ ] Rename (own commit, mechanical): package, applicationId, label, strings, keystore, CI, docs.
+2. [ ] Remove third-party data lines (list above) + custom-cert/server code in `Net.kt` + cleartext network config.
+3. [ ] Remove Wellbeing (Watch time/Stats, break/bedtime/daily reminders, Kids mode) and every `kids` guard.
+4. [ ] Remove Import / Takeout import / Export (+ `Transfer.kt` parts nothing else uses) and Region (hard-wire `gl=US`, `hl=en`).
+5. [ ] Quality: ONE setting "Default video quality" (default 720p, all networks; options 2160…144 + Best available); pure `QualityPick` (highest decodable height ≤ wanted, else the
+       lowest above; at that height the highest bitrate, Premium-labelled included) + unit tests; ExoPlayer pinned to it (`setForceHighestSupportedBitrate`), player menu "Auto" = the default.
+6. [ ] Audit + trims: release dex by package (apkanalyzer), dead code (Sabr*, TV UI `Tv*.kt`, Car/Auto, desktop-only `Platform` bits), `TubeApp` startup path, background work, caches, R8, baseline profile → `AUDIT.md` (evidence + what is NOT verified on a device).
+7. [ ] Verify: `assembleDebug`, `testDebugUnitTest`, `assembleRelease`, `python3 tools/apicheck.py`, APK size, `/code-review` of the diff; update README/CLAUDE.md/HANDOFF; milestone commit `milestone(m3-ytlite): …`; send the APK; rename repo + make public LAST (scan for secrets first; if the cloud proxy refuses, tell the user the two clicks).
+**Resume rule:** the first unticked box above is where to continue; `git log --oneline | head` shows what landed.
+
 **M1 — ALL DONE (commit `milestone(m1-slim)`); the list below is kept as the record of what changed. What was verified: compile, unit tests, apicheck, aapt2/apksigner
 inspection. What was NOT: anything on a device (startup, WebView solver, playback, memory).**
 1. [x] Gradle: `settings.gradle.kts` (:android only), root `build.gradle.kts` (drop multiplatform/compose-multiplatform plugins), `gradle.properties`
