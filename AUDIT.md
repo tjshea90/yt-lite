@@ -12,7 +12,7 @@ Written during M3. Every number below was measured in the build container with t
 | M1 slim | 6,832,160 | ~6.43 MB | fonts, translations, SABR JS, V8, updater, upload job gone |
 | M2c (sign-in + QuickJS solver) | 7,548,883 | | `libquickjs.so` 625 KB + sign-in |
 | M3 start (after quality / data lines / Wellbeing / Import-Export) | 7,303,011 | 6,255,992 | |
-| **M3 now (this audit)** | **6,983,586** | **5,990,220** | −319 KB (−4.4 %) vs M3 start, −565 KB vs M2c |
+| **M3 final (this audit)** | **6,967,066** | **5,984,812** | −336 KB (−4.6 %) vs M3 start, −582 KB (−7.7 %) vs M2c, −5.2 MB (−43 %) vs upstream |
 
 Kotlin source: 87 files / 24.1 K lines / 1.38 MB, against upstream's 103 files / 42.2 K lines / 2.65 MB (the 13 translation tables alone were 0.92 MB).
 App code in the dex (estimate, `apkanalyzer`): 1.28 MB, was 1.47 MB at M3 start.
