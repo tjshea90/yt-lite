@@ -1,8 +1,8 @@
 # HANDOFF — tubehaus-go (source of truth for cold resume; keep it accurate)
 
 ## Status
-- Phase: **M1 slim build DONE (milestone `m1-slim`, APK 6.83 MB). M2 YouTube sign-in BUILT + unit-tested (milestone `m2-signin`); waiting for the user's
-  on-tablet report.** `apicheck.py` 0 unreviewed. NOT run on a device (no emulator): the user's tablet is the first real test of everything.
+- Phase: **M1 slim build DONE (milestone `m1-slim`, APK 6.83 MB). M2 YouTube sign-in BUILT + unit-tested (milestone `m2-signin`). M2c WebView-free solver
+  (QuickJS) BUILT (milestone `m2c-quickjs`, APK 7.55 MB); waiting for the user's on-tablet report.** `apicheck.py` 0 unreviewed. NOT run on a device (no emulator): the user's tablet is the first real test of everything.
 - Repo: https://github.com/tjshea90/tubehaus-go (private), branch `main`. Local checkout `/home/user/tubehaus-go`.
   New session: `add_repo` tjshea90/tubehaus-go (push) → `git clone --depth 1 https://github.com/tjshea90/tubehaus-go /home/user/tubehaus-go`
   → `bash tools/resume.sh`.
@@ -43,6 +43,7 @@ allows 60 s–300 s and up to 400 MB!), SABR's JS engine memory, background work
 **After M1 (measured):** APK **6,832,160 B** (−44 %), 392 entries; classes.dex 6.43 MB (stored uncompressed: minSdk ≥ 28), resources.arsc 63 KB (was 603 KB),
 yt.solver.lib 46 KB, PublicSuffixDatabase 42 KB, only `lib/armeabi-v7a/libandroidx.graphics.path.so` (7 KB) as native code; no font, no sabr, no quickjs.
 Signed with the committed key (SHA-256 `b8a75a97…4744d`); package `io.github.tjshea90.tubehaus.go`, versionName `2.5.0-go1`, minSdk 29, targetSdk 36.
+**After M2c (measured):** release APK **7,548,883 B** (+667 KB: `libquickjs.so` 625 KB stored uncompressed + quickjs-kt classes), `apicheck.py` still 0 unreviewed, signature verified.
 **After M2 (measured):** release APK **6,881,312 B** (+49 KB for sign-in; same signature/package), `apicheck.py` 0 unreviewed (239 androidx version-gated refs), 19 unit tests green (`AccountTest` 10, `ServerAddressTest` 9).
 Debug APK (unminified) is 42.7 MB — that is NOT what ships. The dex (6.4 MB) is now the bulk: Compose + Media3 + app code; further cuts need R8 audits (M3).
 
@@ -100,6 +101,7 @@ Debug APK (unminified) is 42.7 MB — that is NOT what ships. The dex (6.4 MB) i
 - Baseline build + measurements (table above).
 - M1 (`milestone(m1-slim)`): slim build, see Decisions (M1) and "After M1 (measured)".
 - M2 (`milestone(m2-signin)`): TV device-code sign-in, encrypted vault, Bearer on TV client, account settings + diagnostics, Premium-aware codec order, solver memory release.
+- M2c (`milestone(m2c-quickjs)`): QuickJS link solver + `SolverChain` (the sign-in no longer depends on the tablet's WebView version).
 
 ## NEXT STEPS
 **M1 — ALL DONE (commit `milestone(m1-slim)`); the list below is kept as the record of what changed. What was verified: compile, unit tests, apicheck, aapt2/apksigner
@@ -123,15 +125,21 @@ inspection. What was NOT: anything on a device (startup, WebView solver, playbac
    - `none seen` + `HLS has itag 616` → **M2b: HLS Premium path** (play the TV HLS master's itag 616 + audio 235 variants as a filtered master from a `data:` URI; hardware-decodable variants only).
    - neither, `Video …: OK` → the account may not be Premium, or YouTube hands Premium out another way: check `quality labels`/`itags` lines, compare yt-dlp's `tv_samsung`/`tv` handling.
    - `Video …: LOGIN_REQUIRED`/HTTP 401/403 → Bearer rejected: check refresh path, client id/scopes scraped (`youtube-paid-content`), TV UA.
-   - `Link solver for the TV player: NOT available` → the tablet's WebView is too old/missing: **M2c** restore the QuickJS solver (git `a12f01c` `common/jvm/.../JsRuntime.kt` + `quickjs-kt` dep + `libquickjs.so` armv7 625 KB) as the `JsSolver` fallback.
+   - `Link solver for the TV player: ready in N ms (QuickJS|WebView)` → which engine did it; N is the first-load cost (QuickJS on the A53: expect tens of seconds the first time). `NOT available` → both
+     solvers failed to load the TV player script: check `WebView:` line (old version?), whether `libquickjs.so` loads (logcat `UnsatisfiedLinkError`), `fastpre.js`/`core` vs a new player layout (re-sync `common/ejs` with yt-dlp/ejs).
    - sign-in itself fails ("YouTube's TV script has changed") → the regex in `Account.scrapeClient` needs the new shape of the client block; fetch `https://www.youtube.com/tv` and its `base-js` again.
-**M2c — IN PROGRESS (started after `milestone(m2-signin)`): WebView-free link solver.** Why: `common/ejs/yt.solver.lib.min.js` needs Chrome/WebView ≥ 93 (`?.` `??` `||=` `Object.hasOwn`, found by an
+**M2c — DONE IN CODE (milestone `m2c-quickjs`), untested on a device: WebView-free link solver.** Why: `common/ejs/yt.solver.lib.min.js` needs Chrome/WebView ≥ 93 (`?.` `??` `||=` `Object.hasOwn`, found by an
    acorn scan: parses only at ecmaVersion 2022); the tablet has no Play Services so its WebView is probably the ROM's (Android 10 era) → solver would not even load → TV/Bearer path dead.
    Plan: `QuickSolver` (quickjs-kt 1.0.5, own 24 MB-stack thread, lib + astring-list glue + core + `fastpre.js` + a small driver; preprocessed player cached in `cacheDir/ejs`, compiled ONCE
    (`Function("_result", pre)`), answers = `_result.n(c)`/`_result.sig(c)`), `SolverChain` (WebView first when its major ≥ 93, QuickJS otherwise / on failure), `JsSolver.trim()` + idle release,
    solver name in the probe report. Files: `android/.../QuickSolver.kt`, `Cipher.kt`, `TubeApp.kt`, `WebSolver.kt`, `android/build.gradle.kts`.
-   NOT verifiable here: running it against a REAL YouTube player (the permission classifier blocked executing the downloaded player script, even inside a QuickJS-WASM sandbox) —
-   so the JS pipeline is the upstream-proven one (JsSabr.kt/page-src.mjs at `a12f01c`) ported literally; first real run = the user's tablet. A live test (`-Plive=true`) would need the quickjs-kt JVM artifact.
+   Built as planned (`QuickSolver.kt`, `SolverChain` + `JsSolver.holdsPlayer/trim/name` in `Cipher.kt`, `Cipher` remembers a failed load for 20 min so a broken solver is not retried per video,
+   wired in `TubeApp.kt`: `SolverChain { WebSolver if WebView major ≥ 93; QuickSolver }`). Verified: compile, release build (R8 kept `com.dokar.quickjs.*`; `lib/armeabi-v7a/libquickjs.so` 625 KB packaged),
+   25 unit tests (`CipherTest` 6: chain order/fallback/lazy make/reload after release/failure pause; `AccountTest` 10; `ServerAddressTest` 9), `apicheck.py` 0 unreviewed.
+   NOT verified: running the solver against a REAL YouTube player, in QuickJS or WebView — the permission classifier blocked executing the downloaded player script (even inside a QuickJS-WASM sandbox in the
+   scratchpad, with `acorn`+`quickjs-emscripten` installed there), so the JS pipeline is the upstream-proven one (JsSabr.kt/page-src.mjs at `a12f01c`) ported literally. Unknowns for the tablet: does
+   `libquickjs.so` load on the MT8168 (armv7), first-load time on a Cortex-A53 (preprocess of a 2.6 MB TV player; later app starts only compile the cached copy in `cacheDir/ejs`), QuickJS memory.
+   To test it for real later: a `-Plive=true` unit test needs the quickjs-kt JVM artifact (not the Android AAR), or run `harness.cjs`-style code in WebAssembly QuickJS if the user allows executing the downloaded script.
 **M2b (if needed, after the report):** HLS Premium playback; `Account.sawPremium()` from the HLS probe once it is playable. Account feeds (subscriptions import) via `FEsubscriptions` with the TV Bearer.
 **M3 — polish:** baseline profile, R8 audit (dex is 6.4 MB), startup/PSS measurements on the tablet (`adb shell dumpsys meminfo io.github.tjshea90.tubehaus.go`), idle-memory review of the Compose UI.
 

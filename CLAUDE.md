@@ -32,8 +32,9 @@ MT8168 hardware decodes H.264 reliably; VP9/AV1 are NOT assumed (the app picks b
 No Google Play Services on the tablet: no GMS/Firebase APIs, ever.
 
 ## Layout
-`android/` app module (Compose UI shell, ExoPlayer, services) · `common/src` shared Kotlin (engine, data, ui) ·
-`common/jvm` JVM-only engine bits (OkHttp, QuickJS, SABR) · `common/ejs` YouTube signature/`n` solver (JS) · `common/sabr` SABR JS.
+`android/` app module (Compose UI shell, ExoPlayer, services, `Vault` = Keystore token store, `WebSolver`/`QuickSolver` = the link solver) ·
+`common/src` shared Kotlin (engine, data, ui) · `common/jvm` JVM-only engine bits (OkHttp, `YouTube.kt`, `Account.kt` = TV device-code sign-in) ·
+`common/ejs` yt-dlp's `n`/signature solver (JS + `fastpre.js`), run in a hidden WebView when it is ≥ 93, else in QuickJS (`SolverChain`). SABR is removed.
 
 ## Build / verify
 - `./gradlew :android:assembleRelease` (R8 + shrink; APK in `android/build/outputs/apk/release/`) · `./gradlew :android:testDebugUnitTest`
