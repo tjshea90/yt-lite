@@ -65,6 +65,18 @@ class QualityTest {
         assertEquals(720, Quality.plan(vp9, listOf("vp9"), 720)!!.format.height)
     }
 
+    @Test fun premiumLeadsAtItsSizeWhateverTheCodecOrder() {
+        val both = listOf(f(1080, 4200), f(1080, 3000, "vp09.00.40.08", label = "1080p Premium"), f(720, 2200))
+        // H.264 first in the order, yet the Premium (VP9) stream is the one: it is the enhanced one
+        val p = Quality.plan(both, listOf("h264", "vp9"), 1080)!!
+        assertEquals("vp9", p.family)
+        assertEquals("1080p Premium", p.format.qualityLabel)
+        // a codec picked by hand in Settings keeps it out
+        assertEquals("h264", Quality.plan(both, listOf("h264", "vp9"), 1080, preferPremium = false)!!.family)
+        // and at 720 nothing Premium is in play: H.264's 720
+        assertEquals("h264", Quality.plan(both, listOf("h264", "vp9"), 720)!!.family)
+    }
+
     @Test fun premiumCountsAsFittingTheScreenWhenBestIsAsked() {
         val vp9 = listOf(f(720, 1500, "vp09.00.31.08"), f(1080, 3600, "vp09.00.40.08", label = "1080p Premium"))
         val fitsPanel = { x: Format -> minOf(x.width, x.height) <= 800 }

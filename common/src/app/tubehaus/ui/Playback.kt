@@ -388,13 +388,13 @@ class Playback(private val app: AppState) {
 
     private fun start(s: Stream, startSec: Long?, autoplay: Boolean = true) {
         val set = store.settings.value
-        val cap = heightCap(s, if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight)
         val choice = captionChoice(s)
         player.load(
             s,
             PlayOptions(
                 startMs = (startSec ?: 0) * 1000,
-                maxHeight = cap,
+                maxHeight = heightCap(s, set.quality),
+                quality = set.quality,
                 autoplay = autoplay,
                 speed = if (music) 1f else speedFor(video?.channelId ?: s.channelId),
                 audioOnly = music && set.musicAudioOnly && !withVideo,

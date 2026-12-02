@@ -29,24 +29,33 @@ object Quality {
     /**
      * [video]: the video formats of a stream. [order]: the codec families allowed, the preferred first. [wanted]: Settings' choice
      * (0 = best). [plays]: whether this device decodes a format in hardware. [fits]: whether a picture is no bigger than the screen
-     * (only "best" asks, so a size picked by hand is never held back by the screen).
+     * (only "best" asks, so a size picked by hand is never held back by the screen). [preferPremium]: a "Premium" stream (YouTube's
+     * enhanced-bitrate one, which only a Premium account is given) leads at its size, whatever the codec order says; off when the
+     * user picked a codec by hand.
      *
      * The size: [wanted] if the video has it, else the highest one below it, and only when it has nothing below the lowest one above.
      * The codec: the first of [order] that has that size. The stream: the highest bitrate of that codec at that size (then the higher
      * frame rate). Null when no format can be used at all (no index range, which the player's manifest needs).
      */
-    fun plan(video: List<Format>, order: List<String>, wanted: Int, plays: (Format) -> Boolean = { true }, fits: (Format) -> Boolean = { true }): Plan? {
+    fun plan(
+        video: List<Format>, order: List<String>, wanted: Int, plays: (Format) -> Boolean = { true },
+        fits: (Format) -> Boolean = { true }, preferPremium: Boolean = true,
+    ): Plan? {
         val all = video.filter { it.indexRange != null }
         if (all.isEmpty()) return null
         // what the hardware takes; when it takes none, the smallest picture there is, in whatever codec (as Dash.manifest does)
         val usable = all.filter(plays).ifEmpty { listOf(all.minBy { it.height }) }
         // "best": what the screen can show (a Premium stream counts: its extra bits show scaled down too); a screen too small for all of it gets the smallest
-        val pool = if (wanted > 0) usable else usable.filter { fits(it) || it.qualityLabel.contains("Premium", true) }.ifEmpty { listOf(usable.minBy(::tier)) }
+        val pool = if (wanted > 0) usable else usable.filter { fits(it) || isPremium(it) }.ifEmpty { listOf(usable.minBy(::tier)) }
         val tiers = pool.map(::tier).distinct().sorted()
         val tier = if (wanted > 0) tiers.lastOrNull { it <= wanted } ?: tiers.first() else tiers.last()
         val at = pool.filter { tier(it) == tier }
+        val rank = compareBy<Format>({ it.bitrate }, { it.fps }, { it.width })
+        val premium = if (preferPremium) at.filter(::isPremium) else emptyList()
+        if (premium.isNotEmpty()) return premium.maxWith(rank).let { Plan(it.codecFamily, it) }
         val family = order.firstOrNull { c -> at.any { it.codecFamily == c } } ?: at.first().codecFamily
-        val best = at.filter { it.codecFamily == family }.maxWith(compareBy<Format>({ it.bitrate }, { it.fps }, { it.width }))
-        return Plan(family, best)
+        return Plan(family, at.filter { it.codecFamily == family }.maxWith(rank))
     }
+
+    private fun isPremium(f: Format) = f.qualityLabel.contains("Premium", true)
 }

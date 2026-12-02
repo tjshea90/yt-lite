@@ -58,6 +58,7 @@ import app.tubehaus.engine.Caption
 import app.tubehaus.engine.Dash
 import app.tubehaus.engine.Format
 import app.tubehaus.engine.Net
+import app.tubehaus.engine.Quality
 import app.tubehaus.engine.Stream
 import app.tubehaus.engine.YouTube
 import app.tubehaus.ui.PlayOptions
@@ -190,6 +191,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
 
     private var stream: Stream? = null
     private var opts = PlayOptions()
+    /** the codec and the one stream this video starts with (see [Quality.plan]); null for a live stream, a saved file, or an unpinned load */
+    private var plan: Quality.Plan? = null
     private var caption: Caption? = null
     private var translateTo: String? = null
     /** the subtitle track inside the media item (shown or not): toggling it never reloads the video */
@@ -233,16 +236,12 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private val screen by lazy { Util.getCurrentDisplayModeSize(ctx) }
 
     /**
-     * For a TV: whether the screen shows more than the size below and a hardware decoder takes this size at this
-     * frame rate. Some TVs freeze outright on 8K (or 8K at 60) rather than fail, and software decoding 4K stutters on them.
+     * Whether a hardware decoder takes this size at this frame rate (some devices freeze on 8K, and software decoding 1080p stutters on a
+     * Cortex-A53). The screen is not asked: a quality picked by hand is shown whatever the panel, see [fitsScreen].
      */
     private fun decodes(f: Format): Boolean {
         val type = when (f.codecFamily) { "av1" -> "video/av01"; "vp9" -> "video/x-vnd.on2.vp9"; "h264" -> "video/avc"; else -> return true }
         if (f.width <= 0 || f.height <= 0) return true
-        // the short sides: a 4096x2160 film still counts as 4K, a vertical video by its width
-        // tubehaus-go: a "Premium" format (enhanced bitrate) is taken even on a screen smaller than it: the extra bitrate shows scaled down too
-        val premium = f.qualityLabel.contains("Premium", true)
-        if (!premium && screen.x > 0 && screen.y > 0 && minOf(f.width, f.height) > minOf(screen.x, screen.y)) return false
         return decoders.any { c ->
             isHardware(c) && type in c.supportedTypes.map { it.lowercase() } &&
                 runCatching {
@@ -251,6 +250,10 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 }.getOrDefault(true)
         }
     }
+
+    /** whether the panel shows all of this picture (the short sides: a 4096x2160 film still counts as 4K): what "Best available" holds to */
+    private fun fitsScreen(f: Format): Boolean =
+        screen.x <= 0 || screen.y <= 0 || minOf(f.width, f.height) <= minOf(screen.x, screen.y)
 
     /** isHardwareAccelerated is Android 10+; before that, the software decoders are the ones named OMX.google.* / c2.android.* */
     private fun isHardware(c: MediaCodecInfo): Boolean =
@@ -420,9 +423,14 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         loadedCaption = caption ?: o.standbyCaption
         loadedTranslate = if (caption != null) translateTo else o.standbyTranslate
         st.value = PlayerState(videoId = s.id, buffering = true, speed = o.speed, captions = caption, captionsTranslated = translateTo)
+        // Settings → Default video quality: the video starts at it, or at the next best one it has, pinned (no ramp-up from a low quality) with the
+        // most bits at that size; "Auto" in the quality menu lets it adapt to the connection up to it again
+        plan = if (o.quality >= 0 && !s.live && s.video.isNotEmpty()) Quality.plan(s.video, familyOrder(o), o.quality, plays = ::decodes, fits = ::fitsScreen, preferPremium = o.codec.isEmpty()) else null
+        val pin = plan?.format?.height ?: 0
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
-            .setMinVideoSize(0, 0)
-            .setMaxVideoSize(Int.MAX_VALUE, o.maxHeight)
+            .setMinVideoSize(0, pin)
+            .setMaxVideoSize(Int.MAX_VALUE, if (pin > 0) pin else o.maxHeight)
+            .setForceHighestSupportedBitrate(pin > 0)
             .setPreferredAudioLanguage(audioLang)      // null: the original track (the manifest's "main" one)
             .setPreferredTextLanguage(caption?.lang)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, caption == null)
@@ -454,18 +462,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     .setTargetOffsetMs(target).setMinOffsetMs(min).setMinPlaybackSpeed(0.97f).setMaxPlaybackSpeed(1.03f).build())
             }
         } else {
-            // the codec chosen in Settings first, then the best this phone decodes
-            // signed in: the family of a "1080p Premium" format first when this phone decodes it in hardware (unless a codec was picked in Settings)
-            val premiumFamily = if (opts.codec.isEmpty() && app.tubehaus.engine.Account.isSignedIn)
-                s.video.firstOrNull { f -> f.qualityLabel.contains("Premium", true) && f.indexRange != null && decodes(f) }?.codecFamily else null
-            val order = (listOfNotNull(premiumFamily) + (if (opts.codec.isNotEmpty()) listOf(opts.codec) + codecs else codecs)).distinct()
             val s = s.copy(audio = Dash.audioFor(s.audio, opts.audioQuality).ifEmpty { s.audio })
-            // tubehaus-go: the hardware-decoder filter (decodes) applies on every device here, not only on a TV
-            val mpd = run {
-                // the codec that reaches the highest quality there first (say VP9 at 1080p over AV1 that stops at 720p)
-                val best = if (opts.codec.isNotEmpty() || weak || smallTv) order else codecs.sortedByDescending { c -> s.video.filter { it.codecFamily == c && it.indexRange != null && decodes(it) }.maxOfOrNull { it.height } ?: 0 }
-                Dash.manifest(s, best, plays = ::decodes)
-            }
+            // the codec the plan chose (an unpinned load: the codec of Settings first, then the best this phone decodes)
+            val mpd = Dash.manifest(s, plan?.let { listOf(it.family) } ?: familyOrder(opts), plays = ::decodes)
             b.setUri("data:application/dash+xml;base64," + Base64.encodeToString(mpd.toByteArray(), Base64.NO_WRAP))
                 .setMimeType(MimeTypes.APPLICATION_MPD)
         }
@@ -489,12 +488,22 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         exo.playbackParameters = PlaybackParameters(x); sync()
     }
 
-    override fun plays(f: Format): Boolean = !tv || decodes(f)
+    override fun plays(f: Format): Boolean = decodes(f)
+
+    /**
+     * The codec families this video may use, the preferred first: the one picked in Settings, then what the device decodes best (a weak device:
+     * hardware H.264 first; else the codec that reaches the highest quality, say VP9 at 1080p over AV1 that stops at 720p).
+     */
+    private fun familyOrder(o: PlayOptions): List<String> {
+        val s = stream ?: return codecs
+        val device = if (weak || smallTv) codecs else codecs.sortedByDescending { c -> s.video.filter { it.codecFamily == c && it.indexRange != null && decodes(it) }.maxOfOrNull { it.height } ?: 0 }
+        return (listOfNotNull(o.codec.takeIf { it.isNotEmpty() }) + device).distinct()
+    }
 
     override fun setHeight(h: Int) {
         val p: TrackSelectionParameters.Builder = exo.trackSelectionParameters.buildUpon()
-        if (h <= 0) p.setMinVideoSize(0, 0).setMaxVideoSize(Int.MAX_VALUE, opts.maxHeight)
-        else p.setMinVideoSize(0, h).setMaxVideoSize(Int.MAX_VALUE, h)
+        if (h <= 0) p.setMinVideoSize(0, 0).setMaxVideoSize(Int.MAX_VALUE, opts.maxHeight).setForceHighestSupportedBitrate(false)
+        else p.setMinVideoSize(0, h).setMaxVideoSize(Int.MAX_VALUE, h).setForceHighestSupportedBitrate(true)
         exo.trackSelectionParameters = p.build()
         sync()
     }

@@ -87,9 +87,9 @@ data class Settings(
     /** interface language, "" until chosen (then English is used) */
     val lang: String = "",
     val region: String = "",
-    /** highest video height to play, 0 = no limit */
-    val maxHeight: Int = 1080,
-    val maxHeightMobileData: Int = 480,
+    /** Settings → Default video quality: every video starts at this height (the next best one when it has none), on every network;
+     *  0 = the best this device decodes and its screen shows (engine/Quality.kt) */
+    val quality: Int = app.tubehaus.engine.Quality.DEFAULT,
     val autoplay: Boolean = true,
     val captions: Boolean = false,
     val captionLang: String = "",

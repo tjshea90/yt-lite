@@ -2,6 +2,7 @@ package app.tubehaus.ui
 
 import app.tubehaus.engine.Account
 import app.tubehaus.engine.Net
+import app.tubehaus.engine.Quality
 import app.tubehaus.data.Store
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
@@ -107,7 +108,7 @@ private fun cats(app: AppState) = listOfNotNull(
     Cat("display", Sym.Palette, "Display & theme", "Theme, text size, tabs"),
     Cat("language", Sym.Language, "Region", "The region of videos"),
     Cat("player", Sym.PlayCircle, "Player & playback", "Speed, autoplay, captions, background play"),
-    Cat("quality", Sym.HighQuality, "Quality", "Resolution, mobile data, video codec"),
+    Cat("quality", Sym.HighQuality, "Quality", "Default video quality, video codec, sound quality"),
     Cat("music", Sym.Music, "Music", "Sound only, lyrics"),
     Cat("focus", Sym.Feed, "Feeds & focus", "Home, Shorts, thumbnails, what's under the video"),
     Cat("home", Sym.Home, "Home page", "Continue watching, Shorts, your interests, its rows"),
@@ -381,8 +382,7 @@ private fun SettingsRows(
     fun set(f: (Settings) -> Settings) = app.store.settings.update(f)
     var dialog by remember { mutableStateOf<String?>(null) }
     val accountOn by Account.signedIn.collectAsState()
-    val heights = listOf(0, 2160, 1440, 1080, 720, 480, 360, 240, 144)
-    fun hLabel(h: Int) = if (h == 0) tr("Best available") else "${h}p"
+    fun hLabel(h: Int) = tr(Quality.label(h))
     val android = app.platform.name == "android"
     val touch = app.platform.touch
     // a phone: no side menu (its pages can't be added to one)
@@ -574,9 +574,15 @@ private fun SettingsRows(
             }
         }
         // ------------------------------------------------------------------ quality
-        r.row("quality", tr("Quality") + " resolution") { Choice(tr("Quality"), hLabel(s.maxHeight), heights.map { "$it" to hLabel(it) }) { c -> set { it.copy(maxHeight = c.toInt()) }; if (!app.platform.metered()) app.playback.settingsChanged(keepHeight = false) } }
-        if (android && !app.platform.tv) r.row("quality", tr("Quality on mobile data")) {
-            Choice(tr("Quality on mobile data"), hLabel(s.maxHeightMobileData), heights.map { "$it" to hLabel(it) }) { c -> set { it.copy(maxHeightMobileData = c.toInt()) }; if (app.platform.metered()) app.playback.settingsChanged(keepHeight = false) }
+        r.row("quality", tr("Default video quality") + " quality resolution 720p 1080p 480p bitrate premium") {
+            Choice(tr("Default video quality"), hLabel(s.quality) + if (s.quality == Quality.DEFAULT) " (" + tr("default") + ")" else "",
+                Quality.CHOICES.map { "$it" to hLabel(it) }) { c ->
+                val q = c.toInt()
+                if (q != s.quality) { set { it.copy(quality = q) }; app.playback.settingsChanged(keepHeight = false) }
+            }
+        }
+        r.row("quality", tr("Default video quality") + " note bitrate premium") {
+            Note(tr("Every video starts at this quality on any connection, or at the next best one when it has none. The stream with the most bits at that size is used, including YouTube Premium's enhanced 1080p when your account gets it. In a video's quality menu, Auto adapts to the connection instead."))
         }
         r.row("quality", tr("Video codec") + " codec h264 vp9 av1") {
             val opts = listOf("" to tr("Automatic"), "h264" to "H.264 (AVC)", "vp9" to "VP9", "av1" to "AV1")

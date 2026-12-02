@@ -180,7 +180,11 @@ data class PlayerState(
 
 data class PlayOptions(
     val startMs: Long = 0,
+    /** the highest picture height, for a player that adapts (the "Auto" quality, a TV): see [quality] */
     val maxHeight: Int = 1080,
+    /** the quality the video starts at (Settings → Default video quality, see engine/Quality.kt): the video is pinned to it, no ramp-up from a low
+     *  one; 0 = the best the device shows, -1 = not pinned (adapts up to [maxHeight]) */
+    val quality: Int = -1,
     val autoplay: Boolean = true,
     val speed: Float = 1f,
     val captions: Caption? = null,
