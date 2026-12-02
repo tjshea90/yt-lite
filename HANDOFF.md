@@ -120,16 +120,21 @@ personal sideloaded app, switch to a CI secret key if it is ever distributed). `
 (our own file; `.github/workflows/sync-clients.yml` copies upstream's weekly). AGPL: keep LICENSE + NOTICE.md + one attribution line in About (legal, not branding).
 Third-party hosts REMOVED: sponsor.ajay.app (SponsorBlock), dearrow(-thumb).ajay.app (DeArrow), returnyoutubedislikeapi.com, lrclib.net (YouTube Music lyrics stay),
 the TubeHaus-server sync/"play through server", api.github.com release check + What's new, Discord link, upstream GitHub links. Kept: Google/YouTube hosts, GitHub raw for clients.json, LAN Cast.
-Plan / order (each = one checkpoint):
+Plan / order (each = one checkpoint). ORDER CHANGED: audit/trims first (paths stable), the mechanical rename after it, repo rename + public last.
 0. [x] `tools/checkpoint.sh` trailer → this session (env `CLAUDE_SESSION_URL` overrides).
-1. [ ] Rename (own commit, mechanical): package, applicationId, label, strings, keystore, CI, docs.
-2. [ ] Remove third-party data lines (list above) + custom-cert/server code in `Net.kt` + cleartext network config.
-3. [ ] Remove Wellbeing (Watch time/Stats, break/bedtime/daily reminders, Kids mode) and every `kids` guard.
-4. [ ] Remove Import / Takeout import / Export (+ `Transfer.kt` parts nothing else uses) and Region (hard-wire `gl=US`, `hl=en`).
-5. [ ] Quality: ONE setting "Default video quality" (default 720p, all networks; options 2160…144 + Best available); pure `QualityPick` (highest decodable height ≤ wanted, else the
-       lowest above; at that height the highest bitrate, Premium-labelled included) + unit tests; ExoPlayer pinned to it (`setForceHighestSupportedBitrate`), player menu "Auto" = the default.
-6. [ ] Audit + trims: release dex by package (apkanalyzer), dead code (Sabr*, TV UI `Tv*.kt`, Car/Auto, desktop-only `Platform` bits), `TubeApp` startup path, background work, caches, R8, baseline profile → `AUDIT.md` (evidence + what is NOT verified on a device).
-7. [ ] Verify: `assembleDebug`, `testDebugUnitTest`, `assembleRelease`, `python3 tools/apicheck.py`, APK size, `/code-review` of the diff; update README/CLAUDE.md/HANDOFF; milestone commit `milestone(m3-ytlite): …`; send the APK; rename repo + make public LAST (scan for secrets first; if the cloud proxy refuses, tell the user the two clicks).
+2. [x] Third-party data lines removed (SponsorBlock, DeArrow, RYD, LRCLIB, server sync/"play through server", release check/What's new, Discord, custom-cert `Net.kt`);
+       `Remote.kt` is now just the `clients.json` fix channel (daily, opt-out "Check for YouTube fixes", success-only timestamp; `RemoteTest` 3 tests).
+3. [x] Wellbeing removed (Watch time/Stats screen, break/bedtime/daily reminders, Kids mode and every `kids` guard, DayStats/WatchStats).
+4. [x] Import / Google Takeout / Export rows+dialogs + `Transfer.kt` removed; Region + Language removed (`InnerTube.hl="en"`, `gl="US"` constants; `L`/`LANGS`-driven UI gone,
+       `LANGS` kept for caption names); comment "Translate" (iOS-only) + `Platform.installUpdate/engineVersion/updateEngine/openTextFiles/deviceRegion/deviceLanguage` removed.
+       KEPT on purpose: the taste-profile export/import inside Settings → Your data → "What TubeHaus learned about you" (the user listed only 3 rows), "Import a playlist" (Music, a URL import), "Save to one file" (downloads).
+5. [x] Quality: `engine/Quality.kt` (pure picker, `QualityTest` 16 tests) + Settings → Quality → "Default video quality" (720p default, ALL networks; 2160…144 + Best available);
+       every video starts pinned at that height or the next best available, highest bitrate, Premium-labelled format leads at its tier unless a codec was picked by hand; player menu "Auto" = adaptive.
+6. [ ] Audit + trims (NEXT): release dex by package (apkanalyzer), dead code (Sabr*, TV UI `Tv*.kt`/`tvMode`, Car/Auto, desktop-only Settings "system"/shortcuts, hover bits, `th_sabrcheck`), unused imports,
+       `TubeApp` startup path, background work, caches, R8, baseline profile → write `AUDIT.md` (evidence + what is NOT verified on a device).
+1. [ ] Rename (own commit, mechanical): package `app.tubehaus`→`app.ytlite`, applicationId, label "YT Lite", strings, keystore, CI (`fetch-depth: 0`, artifact/asset names), `sync-clients.yml`, docs.
+7. [ ] Verify: `assembleDebug`, `testDebugUnitTest`, `assembleRelease`, `python3 tools/apicheck.py`, APK size vs 7,548,883 B, `/code-review` of the diff; update README/CLAUDE.md/HANDOFF;
+       milestone commit `milestone(m3-ytlite): …`; send the APK; rename repo + make public LAST (scan for secrets first; if the cloud proxy refuses, tell the user the two clicks).
 **Resume rule:** the first unticked box above is where to continue; `git log --oneline | head` shows what landed.
 
 **M1 — ALL DONE (commit `milestone(m1-slim)`); the list below is kept as the record of what changed. What was verified: compile, unit tests, apicheck, aapt2/apksigner
