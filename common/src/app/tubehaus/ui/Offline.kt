@@ -108,7 +108,7 @@ fun sizeText(bytes: Long): String = when {
 /** a video's audio tracks to pick from: (track id, name), the original first; empty when it has one */
 fun audioChoices(audio: List<Format>): List<Pair<String, String>> {
     val out = audio.filter { !it.drc && it.audioTrack != null }.distinctBy { it.audioTrack }.sortedBy { if (it.audioDefault) 0 else 1 }
-        .map { f -> f.audioTrack!! to (f.audioTrackName ?: f.audioLang?.let { Sys.languageName(it, L.lang) } ?: f.audioTrack) }
+        .map { f -> f.audioTrack!! to (f.audioTrackName ?: f.audioLang?.let { Sys.languageName(it, "en") } ?: f.audioTrack) }
     return if (out.size > 1) out else emptyList()
 }
 

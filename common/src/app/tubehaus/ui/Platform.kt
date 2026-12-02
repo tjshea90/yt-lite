@@ -70,24 +70,11 @@ interface Platform {
     fun saveFile(name: String, mime: String, bytes: ByteArray, done: (Boolean) -> Unit)
     /** lets the user pick a file; calls [done] with its text (null when cancelled) */
     fun openTextFile(done: (String?) -> Unit)
-    /** lets the user pick one file or several; calls [done] with each one's name and text (none when cancelled) */
-    fun openTextFiles(done: (List<Pair<String, String>>) -> Unit) = openTextFile { t -> done(if (t == null) emptyList() else listOf("" to t)) }
     fun setFullscreen(on: Boolean)
     /** the video about to go full screen is taller than wide: a phone stays upright for it (#158) */
     fun fullscreenPortrait(portrait: Boolean) {}
-    /**
-     * Downloads [url] (an app update) and opens the system installer; false when this platform
-     * can't, and the release page is opened instead.
-     */
-    fun installUpdate(url: String, progress: (Float) -> Unit, done: (Boolean) -> Unit): Boolean = false
-    /** Android: signed with the release key (TubeHaus-release-*.apk, IzzyOnDroid) rather than the debug key of TubeHaus-*.apk */
-    val releaseKey: Boolean get() = false
     /** facts about this device for a bug report (no personal data): the account screen shows them under its check */
     fun diagnostics(): String = ""
-    /** iPad: the YouTube engine (engine.js) is updated on its own; its version, null elsewhere */
-    fun engineVersion(): Int? = null
-    /** iPad: the newest engine.js from GitHub now: its version when one was put in, 0 when up to date, -1 when it failed */
-    suspend fun updateEngine(): Int = -1
     /** Android: hide the status and navigation bars outside full screen too */
     fun setImmersive(on: Boolean) {}
     /** screen brightness for the player's swipe gesture, 0..1; null where there is none (the desktop) */
@@ -102,9 +89,6 @@ interface Platform {
     val blankPointer: androidx.compose.ui.input.pointer.PointerIcon? get() = null
     /** true on a metered connection (mobile data): the lower quality cap applies */
     fun metered(): Boolean = false
-    /** the device language, e.g. "ko" */
-    fun deviceLanguage(): String = Sys.deviceLanguage()
-    fun deviceRegion(): String = Sys.deviceRegion().ifEmpty { "US" }
     /** Android 12+: colours taken from the wallpaper (Material You); null where there are none */
     fun wallpaperColors(dark: Boolean): androidx.compose.material3.ColorScheme? = null
     /** the app's type face, Pretendard (built in, as on the web 1.0); null: the system's */
@@ -129,21 +113,6 @@ interface Platform {
     fun pickFolder(start: String, done: (String?) -> Unit) { done(null) }
     /** desktop: shows a folder in the file manager */
     fun openFolder(path: String) {}
-
-    /** the device's own translation (iOS 18+, macOS 26+): a "Translate" link under each comment; false hides it */
-    val canTranslate: Boolean get() = false
-    /** translates [text] into [target] (e.g. "ko") on the device */
-    suspend fun translate(text: String, target: String): Translated = Translated.Failed
-}
-
-/** what came of [Platform.translate] */
-sealed interface Translated {
-    data class Text(val text: String) : Translated
-    /** the text is in [Platform.translate]'s language already */
-    data object SameLanguage : Translated
-    /** the language pair is known but its files aren't on the device yet (System Settings fetches them) */
-    data object NeedsDownload : Translated
-    data object Failed : Translated
 }
 
 data class PlayerState(

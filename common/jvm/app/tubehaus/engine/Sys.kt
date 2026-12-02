@@ -25,24 +25,11 @@ object Sys {
     /** the hour of the day here, 0..23 */
     fun hour(): Int = java.time.LocalTime.now().hour
 
-    /** "13:05" (or "1:05 PM"), the device's way */
-    fun shortTime(ms: Long): String = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(ms))
-
-    /** "KR" → "South Korea" (or "대한민국" when [lang] is "ko") */
-    fun countryName(code: String, lang: String): String = Locale("", code).getDisplayCountry(Locale(lang)).ifEmpty { code }
-
     /** "en-US" → "English (United States)" (or "영어(미국)" when [lang] is "ko") */
     fun languageName(code: String, lang: String): String =
         Locale.forLanguageTag(code).getDisplayName(Locale(lang)).ifEmpty { code }
 
-    fun deviceLanguage(): String = Locale.getDefault().language
-    fun deviceRegion(): String = Locale.getDefault().country
-
     fun <K : Any, V : Any> concurrentMap(): MutableMap<K, V> = ConcurrentHashMap()
-
-    /** the operating system, for the update check: "Windows 11", "Mac OS X", "Linux" */
-    fun osName(): String = System.getProperty("os.name") ?: ""
-    fun osArch(): String = System.getProperty("os.arch") ?: ""
 
     /** images come through the app's one HTTP client */
     fun imageNetwork(b: ComponentRegistry.Builder) {

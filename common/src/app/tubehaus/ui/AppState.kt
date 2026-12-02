@@ -73,7 +73,6 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     val stack = mutableStateListOf<Screen>(if (store.settings.value.homeOff) Screen.Subs else Screen.Home)
     private val homeRoot: Screen get() = if (store.settings.value.homeOff) Screen.Subs else Screen.Home
     val current: Screen get() = stack.last()
-    val translations = CommentTranslations()
     init {
         // the YouTube visitor identity is kept with the app's data (never in backups or exports)
         InnerTube.identityFile = platform.dataDir / "identity.json"

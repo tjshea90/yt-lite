@@ -142,13 +142,13 @@ class Store(dir: Path) {
     fun switchPerson(id: String) {
         val cur = people.value.current
         if (id == cur) return
-        val shared = settings.value.let { Triple(it.lang, it.region, it.dark) }
+        val dark = settings.value.dark
         val fresh = !FileSystem.SYSTEM.exists(folder(id.ifEmpty { "_first" }) / "settings.json")
         flush()
         for ((f, name) in own) f.copyTo(folder(cur.ifEmpty { "_first" }) / name)
         for ((f, name) in own) f.takeFrom(folder(id.ifEmpty { "_first" }) / name)
-        // a new person starts in the device's language and look, not the defaults
-        if (fresh) settings.update { it.copy(lang = shared.first, region = shared.second, dark = shared.third) }
+        // a new person starts in the device's look, not the default
+        if (fresh) settings.update { it.copy(dark = dark) }
         people.update { it.copy(current = id) }
         flush(); people.flushNow()
     }

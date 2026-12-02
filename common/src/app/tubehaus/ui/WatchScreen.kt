@@ -840,31 +840,12 @@ private fun CommentView(app: AppState, c: Comment, reply: Boolean = false) {
                 if (c.published.isNotEmpty()) Text(c.published, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(start = 4.dp))
             }
-            val translated = app.translations.shownText(c.id)
-            SelectionContainer { Text(translated ?: c.text, style = MaterialTheme.typography.bodyMedium) }
-            // as YouTube: Translate and the likes right under the text, then the replies as a small blue
+            SelectionContainer { Text(c.text, style = MaterialTheme.typography.bodyMedium) }
+            // as YouTube: the likes right under the text, then the replies as a small blue
             // button with an arrow that turns when they open (a full-height text button left a gap above)
-            val lang = L.lang
-            val canTr = app.platform.canTranslate && remember(c.text, lang) { !needsNoTranslation(c.text, lang) }
-            val likes = !calm && c.likes.isNotEmpty()
-            if (canTr || likes) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (canTr) {
-                    val scope = rememberCoroutineScope()
-                    val busy = app.translations.busy(c.id)
-                    // plain text, not a TextButton: its minimum width would push the word off the comment's left edge
-                    Text(
-                        tr(when { busy -> "Translating…"; translated != null -> "Show original"; else -> "Translate" }),
-                        style = MaterialTheme.typography.labelLarge, color = Blue,
-                        modifier = Modifier
-                            .clickable(enabled = !busy) { scope.launch { app.translations.toggle(app.platform, c.id, c.text, lang, app::toast) } }
-                            .padding(vertical = 4.dp),
-                    )
-                    if (likes) Spacer(Modifier.width(16.dp))
-                }
-                if (likes) {
-                    Icon(Sym.ThumbUp.outline, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(c.likes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp))
-                }
+            if (!calm && c.likes.isNotEmpty()) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Sym.ThumbUp.outline, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(c.likes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp))
             }
             if (c.replies > 0 && c.repliesToken != null) {
                 val turn by androidx.compose.animation.core.animateFloatAsState(if (showReplies) -90f else 90f, tween(Motion.SHORT))

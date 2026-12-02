@@ -47,8 +47,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.tubehaus.data.Transfer
-import app.tubehaus.data.ImportResult
 import app.tubehaus.data.SubGroup
 import androidx.compose.material3.HorizontalDivider
 import app.tubehaus.engine.Video

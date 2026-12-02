@@ -49,7 +49,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import app.tubehaus.data.Settings
-import app.tubehaus.data.Transfer
 import app.tubehaus.rec.Learn
 import app.tubehaus.rec.Profiles
 import kotlin.math.abs

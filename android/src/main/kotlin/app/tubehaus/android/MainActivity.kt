@@ -42,7 +42,6 @@ class MainActivity : ComponentActivity() {
 
     private var pendingSave: Pair<ByteArray, (Boolean) -> Unit>? = null
     private var pendingOpen: ((String?) -> Unit)? = null
-    private var pendingOpenMany: ((List<Pair<String, String>>) -> Unit)? = null
     /** the download folder: what to tell once it is picked (and, if needed, all files access is given) */
     private var pendingFolder: ((String?) -> Unit)? = null
     /** a folder picked that needs all files access: answered when the user comes back from that setting */
@@ -108,46 +107,11 @@ class MainActivity : ComponentActivity() {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { done(text) }
         }
     }
-    private val openerMany = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        val done = pendingOpenMany ?: return@registerForActivityResult
-        pendingOpenMany = null
-        if (uris.isEmpty()) return@registerForActivityResult done(emptyList())
-        // read away from the screen's thread: a big file froze the app (#110)
-        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val files = uris.map { uri ->
-                val name = runCatching {
-                    contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
-                        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-                }.getOrNull() ?: ""
-                // a file that can't be read still comes back (empty), so the import says it found nothing instead of nothing at all (#110)
-                name to (runCatching { readText(uri) }.onFailure { android.util.Log.w("TubeHaus", "import: $name", it) }.getOrNull() ?: "")
-            }
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { done(files) }
-        }
-    }
 
-    /**
-     * A picked file as text. Takeout's watch history (an HTML page that can be hundreds of MB) is read a
-     * piece at a time with only its video entries kept, so it fits in a phone's memory (#110).
-     */
-    private fun readText(uri: android.net.Uri): String = contentResolver.openInputStream(uri)!!.use { ins ->
-        val r = java.io.BufferedReader(java.io.InputStreamReader(ins, Charsets.UTF_8), 1 shl 16)
-        val buf = CharArray(1 shl 20)
-        fun piece(): String? { val got = r.read(buf); return if (got <= 0) null else String(buf, 0, got) }
-        val first = piece() ?: return@use ""
-        // any Takeout activity page or watch history CSV is read in pieces, never whole
-        when {
-            "content-cell" in first -> {
-                var pending: String? = first
-                app.tubehaus.data.Transfer.takeoutHtmlCells { pending?.also { pending = null } ?: piece() }
-            }
-            app.tubehaus.data.Transfer.looksLikeHistoryCsv(first) -> {
-                var pending: String? = first
-                app.tubehaus.data.Transfer.takeoutHistoryCsvCells { pending?.also { pending = null } ?: piece() }
-            }
-            else -> first + r.readText()
-        }
-    }
+    /** A picked file as text (the taste profile's backup). */
+    private fun readText(uri: android.net.Uri): String =
+        contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
+
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -221,11 +185,6 @@ class MainActivity : ComponentActivity() {
     fun openTextFile(done: (String?) -> Unit) {
         pendingOpen = done
         opener.launch(arrayOf("*/*"))
-    }
-
-    fun openTextFiles(done: (List<Pair<String, String>>) -> Unit) {
-        pendingOpenMany = done
-        openerMany.launch(arrayOf("*/*"))
     }
 
     // Full screen the YouTube way: the button turns the screen and holds it there until the phone

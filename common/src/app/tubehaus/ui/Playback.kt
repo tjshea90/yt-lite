@@ -338,7 +338,7 @@ class Playback(private val app: AppState) {
     /** the sound settings changed: the video playing now hears them at once */
     fun soundChanged() = player.setSound(soundFor(store.settings.value, stream, music))
 
-    private fun lang() = store.settings.value.lang.ifEmpty { "en" }
+    private fun lang() = "en"
 
     /** the track in [want], else one that YouTube can translate into it */
     /** what the captions button shows: the track in your caption language, or YouTube's translation into it */

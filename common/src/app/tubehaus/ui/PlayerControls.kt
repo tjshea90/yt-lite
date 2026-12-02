@@ -1354,7 +1354,7 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
         } else SpeedPage(app)
         "c" -> {
             val caps = app.playback.stream?.captions ?: emptyList()
-            val lang = app.store.settings.value.let { s -> s.captionLang.ifEmpty { s.lang.ifEmpty { "en" } } }
+            val lang = app.store.settings.value.let { s -> s.captionLang.ifEmpty { "en" } }
             Pick(tr("Off"), st.captions == null) {
                 player.setCaptions(null, null); app.store.settings.update { it.copy(captions = false) }; dismiss()
             }
@@ -1370,7 +1370,7 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             if (caps.isNotEmpty() && app.playback.stream?.client != "offline") SheetRow(Sym.Language.outline, tr("Translate to"), langName(lang)) { page = "l" }
         }
         "l" -> {
-            val now = app.store.settings.value.let { s -> s.captionLang.ifEmpty { s.lang.ifEmpty { "en" } } }
+            val now = app.store.settings.value.let { s -> s.captionLang.ifEmpty { "en" } }
             for ((code, name) in CAPTION_LANGS) Pick(name, code == now) {
                 app.store.settings.update { it.copy(captionLang = code, captions = true) }
                 app.playback.captionChoice()?.let { (c, t) -> player.setCaptions(c, t) }
