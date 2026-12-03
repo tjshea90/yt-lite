@@ -70,7 +70,7 @@ data class Format(
     /** the audio track's language ("ko", "en-US"), from its id ("ko.4"); null when the video has one track */
     val audioLang: String? get() = audioTrack?.substringBefore('.')?.takeIf { it.isNotEmpty() }
     /** what YouTube says the audio track is: "original", "dubbed-auto", "dubbed", "descriptive"... (xtags in the stream URL) */
-    val audioContent: String? get() = Regex("acont(?:=|%3D)([a-z-]+)", RegexOption.IGNORE_CASE).let { r -> r.find(url) ?: xtags?.let { r.find(it) } }
+    val audioContent: String? get() = ACONT.let { r -> r.find(url) ?: xtags?.let { r.find(it) } }
         ?.groupValues?.get(1)?.lowercase()
     val codecFamily: String
         get() = when {
@@ -261,3 +261,6 @@ data class PlaylistPage(
 class YtError(message: String, val kind: Kind = Kind.OTHER) : Exception(message) {
     enum class Kind { UNAVAILABLE, AGE, LOGIN, NETWORK, OTHER }
 }
+
+/** compiled once: [Format.audioContent] is read for every audio format of every video */
+private val ACONT = Regex("acont(?:=|%3D)([a-z-]+)", RegexOption.IGNORE_CASE)

@@ -46,12 +46,15 @@ private const val SHORT_MAX = 180       // seconds: what counts as a Short among
 private fun now() = Sys.nowMs() / 1000
 
 object Learn {
+    // compiled once: the ranking reads these for every candidate of every Home load (two Regex compilations per video before)
+    private val HASHTAG = Regex("#([^\\s#]{2,40})")
+    private val HASHTAG_WORD = Regex("#[^\\s#]+")
     private val STOP = setOf("shorts", "short", "youtubeshorts", "viral", "fyp", "trending", "video", "youtube", "new", "official")
 
     /** Words that describe a video: its tags and the #hashtags in its title. */
     @Patchable
     fun tokens(title: String, keywords: List<String> = emptyList()): List<String> {
-        val tags = Regex("#([^\\s#]{2,40})").findAll(title).map { it.groupValues[1] }.toList()
+        val tags = HASHTAG.findAll(title).map { it.groupValues[1] }.toList()
         return (keywords.take(15) + tags).map { it.trim().lowercase().removePrefix("#") }
             .filter { it.length in 2..40 && it !in STOP }.distinct().take(20)
     }
@@ -83,7 +86,7 @@ object Learn {
 
     /** A title's own words, for the videos without tags: lower case, particles and everyday words left out. */
     fun words(title: String): List<String> =
-        title.lowercase().replace(Regex("#[^\\s#]+"), " ").let(::letterRuns).asSequence()
+        title.lowercase().replace(HASHTAG_WORD, " ").let(::letterRuns).asSequence()
             .map { w ->
                 val hangul = w.any { it in '\uAC00'..'\uD7A3' }
                 if (!hangul) w else PARTICLES.firstOrNull { w.length > it.length + 1 && w.endsWith(it) }?.let { w.dropLast(it.length) } ?: w

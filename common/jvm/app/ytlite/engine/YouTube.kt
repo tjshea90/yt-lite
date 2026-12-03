@@ -517,8 +517,10 @@ object YouTube {
 
     // ------------------------------------------------------------------ feeds
     /** A channel's latest 15 uploads from its public RSS feed (cheap: one small request). */
-    /** RSS failed lately (YouTube takes it down for hours now and then): go straight to the channel page */
+    /** RSS failed lately, again and again (YouTube takes it down for hours now and then): go straight to the channel page */
     @Volatile private var rssDownUntil = 0L
+    /** feeds that failed since the last one that worked */
+    @Volatile private var rssFailed = 0
 
     /**
      * A channel's latest uploads: its RSS feed (exact times, one small request), or when that
@@ -527,10 +529,12 @@ object YouTube {
     suspend fun feed(channelId: String): List<Video> {
         if (Sys.nowMs() > rssDownUntil) {
             try {
-                return rss(channelId)
+                return rss(channelId).also { rssFailed = 0 }
             } catch (e: okio.IOException) {
                 if (e is HttpError && e.code !in 500..599 && e.code != 404) throw e
-                rssDownUntil = Sys.nowMs() + 3_600_000
+                // This channel goes to its page. The feed is given up for an hour only when it keeps failing: one deleted channel (404)
+                // or one dropped connection used to send EVERY channel to its page (a big answer each, 8 at once, on a 128 MB heap)
+                if (++rssFailed >= RSS_GIVE_UP) rssDownUntil = Sys.nowMs() + 3_600_000
             }
         }
         val c = channel(channelId, Tab.VIDEOS)
@@ -541,9 +545,11 @@ object YouTube {
         }
     }
 
+    private val AGO = Regex("(\\d+)\\s*(second|minute|hour|day|week|month|year|초|분|시간|일|주|개월|달|년)", RegexOption.IGNORE_CASE)
+
     /** "3 days ago" / "3일 전" → seconds; null when it can't be read */
     fun ago(text: String): Long? {
-        val m = Regex("(\\d+)\\s*(second|minute|hour|day|week|month|year|초|분|시간|일|주|개월|달|년)", RegexOption.IGNORE_CASE).find(text) ?: return null
+        val m = AGO.find(text) ?: return null
         val n = m.groupValues[1].toLong()
         val unit = when (m.groupValues[2].lowercase()) {
             "second", "초" -> 1L
@@ -557,15 +563,26 @@ object YouTube {
         return n * unit
     }
 
+    /** this many channels' feeds failing in a row means the feed itself is down */
+    private const val RSS_GIVE_UP = 3
+
+    // compiled once: rss() runs for every channel of a refresh, and used to compile four of these for every entry of every feed
+    private val RSS_AUTHOR = Regex("<author>\\s*<name>([^<]*)</name>")
+    private val RSS_ENTRY = Regex("<entry>(.*?)</entry>", RegexOption.DOT_MATCHES_ALL)
+    private val RSS_ID = Regex("<yt:videoId>([\\w-]{11})</yt:videoId>")
+    private val RSS_TITLE = Regex("<title>([^<]*)</title>")
+    private val RSS_PUBLISHED = Regex("<published>([^<]+)</published>")
+    private val RSS_VIEWS = Regex("views=\"(\\d+)\"")
+
     private suspend fun rss(channelId: String): List<Video> {
         val xml = Net.get("https://www.youtube.com/feeds/videos.xml?channel_id=$channelId")
-        val author = Regex("<author>\\s*<name>([^<]*)</name>").find(xml)?.groupValues?.get(1)?.let(::unxml) ?: ""
-        return Regex("<entry>(.*?)</entry>", RegexOption.DOT_MATCHES_ALL).findAll(xml).mapNotNull { m ->
+        val author = RSS_AUTHOR.find(xml)?.groupValues?.get(1)?.let(::unxml) ?: ""
+        return RSS_ENTRY.findAll(xml).mapNotNull { m ->
             val e = m.groupValues[1]
-            val id = Regex("<yt:videoId>([\\w-]{11})</yt:videoId>").find(e)?.groupValues?.get(1) ?: return@mapNotNull null
-            val title = Regex("<title>([^<]*)</title>").find(e)?.groupValues?.get(1)?.let(::unxml) ?: ""
-            val pub = Regex("<published>([^<]+)</published>").find(e)?.groupValues?.get(1)
-            val views = Regex("views=\"(\\d+)\"").find(e)?.groupValues?.get(1)?.toLongOrNull() ?: 0
+            val id = RSS_ID.find(e)?.groupValues?.get(1) ?: return@mapNotNull null
+            val title = RSS_TITLE.find(e)?.groupValues?.get(1)?.let(::unxml) ?: ""
+            val pub = RSS_PUBLISHED.find(e)?.groupValues?.get(1)
+            val views = RSS_VIEWS.find(e)?.groupValues?.get(1)?.toLongOrNull() ?: 0
             val short = e.contains("/shorts/")
             Video(
                 id, title, author, channelId,
