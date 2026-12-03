@@ -18,8 +18,10 @@ See [NOTICE.md](NOTICE.md) for what that means and [AUDIT.md](AUDIT.md) for what
 - **Default video quality** (Settings → Quality): 720p by default, on every kind of connection. Every video starts at the quality you choose, or the best one
   below it when that is not offered; the highest bitrate of that quality is used. "Auto" brings back adaptive streaming.
 - **Optional sign-in to your own YouTube account** (Settings → YouTube account): you approve a code on another device (youtube.com/activate), as on a smart TV.
-  The tokens are encrypted with a key in the Android Keystore, kept in the app's private storage and sent only to YouTube and Google hosts. With YouTube Premium this
-  skips the ad wait and offers Premium's higher-bitrate formats where YouTube delivers them. Signing out deletes them.
+  The tokens are encrypted with a key in the Android Keystore, kept in the app's private storage and sent only to YouTube and Google hosts. It plays age-restricted
+  videos, and with a membership it skips the start-ad wait on the videos YouTube makes ad-free for it (Premium and Premium Lite) and, with full YouTube Premium, offers
+  Premium's higher-bitrate formats where YouTube delivers them (Premium Lite does not include higher-quality video or audio, so a Lite account sees none).
+  The page's check tells which membership the account looks like from where the ads stay. This app shows no ads whatever the account. Signing out deletes the tokens.
 - **Useful extras, each with its own switch** (Settings → Integrations; all on by default): SponsorBlock (skips sponsors and other marked parts; its coloured marks on the seek bar),
   DeArrow (titles and thumbnails people chose instead of clickbait), Return YouTube Dislike (an estimate of the dislike count), and LRCLIB lyrics (when YouTube Music has no timed lyrics).
   What each one is sent is listed under *Network* below.
