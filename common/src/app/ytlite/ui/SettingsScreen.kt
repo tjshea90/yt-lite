@@ -499,9 +499,9 @@ private fun SettingsRows(
             Toggle(tr("Read further ahead"), tr("Up to 3 minutes of the video instead of 45 seconds, for fewer stops on a patchy connection. Uses more memory") +
                 if (android) " " + tr("(from the next start)") else "", s.longBuffer) { b -> set { it.copy(longBuffer = b) } }
         }
-        if (app.player.canLightSurface) r.row("player", tr("Lighter video picture") + " surface texture gpu dropped frames stutter") {
-            Toggle(tr("Lighter video picture"), tr("Draws the video the cheaper way, which can help a slow tablet that drops frames. The page may jump while the video folds into the mini player") +
-                " " + tr("(from the next video page)"), s.lightSurface) { b -> set { it.copy(lightSurface = b) } }
+        if (app.player.canPickSurface) r.row("player", tr("Compatible video picture") + " surface texture gpu dropped frames stutter lighter") {
+            Toggle(tr("Compatible video picture"), tr("Off (recommended): the video goes straight to the screen's own hardware, the smoothest and coolest way on a small tablet. On: the graphics chip draws every frame instead, so the video fades with the page, but it can drop frames") +
+                " " + tr("(from the next video page)"), s.textureSurface) { b -> set { it.copy(textureSurface = b) } }
         }
         // the computer: more buttons on the video's bar, left of Cast, each one switched on here
         val pl = app.platform.player

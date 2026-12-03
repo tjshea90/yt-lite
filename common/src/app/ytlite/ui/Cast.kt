@@ -94,8 +94,8 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     override fun setLoop(on: Boolean) = p.setLoop(on)
     override fun setZoom(on: Boolean) = local.setZoom(on)
     override fun setReadAhead(long: Boolean) = local.setReadAhead(long)
-    override val canLightSurface: Boolean get() = local.canLightSurface
-    override fun setLightSurface(on: Boolean) = local.setLightSurface(on)
+    override val canPickSurface: Boolean get() = local.canPickSurface
+    override fun setTextureSurface(on: Boolean) = local.setTextureSurface(on)
     override fun setCaptionStyle(size: Int, bg: Int, pos: Int) = local.setCaptionStyle(size, bg, pos)
     override fun setCaptionLift(up: Boolean) = local.setCaptionLift(up)
     override suspend fun frame() = p.frame()

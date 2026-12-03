@@ -187,8 +187,12 @@ data class Settings(
     val tapToPause: Boolean = false,
     /** read about 20 minutes ahead instead of 5 (more memory) */
     val longBuffer: Boolean = false,
-    /** the video on a SurfaceView (lighter on a weak GPU) where Android would use a TextureView; off: as before */
-    val lightSurface: Boolean = false,
+    /**
+     * the video on a TextureView (the graphics chip draws every frame: it fades and moves exactly with the page) where the default is a SurfaceView
+     * (the screen's own hardware composes the picture: nothing for the small GPU to copy). Android 14+ always uses a SurfaceView. Before M5 this was
+     * `lightSurface` (the other way round, default off); old settings files carry that key and it is ignored.
+     */
+    val textureSurface: Boolean = false,
     /** what the panel beside the video shows first on wide screens: "next" or "comments" */
     val sideTab: String = "next",
     /** phones: the search box at the bottom, within reach of a thumb */

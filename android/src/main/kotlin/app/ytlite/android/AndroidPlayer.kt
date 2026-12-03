@@ -84,13 +84,13 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     companion object {
         /** Settings → Read further ahead, set before the player is first made */
         @Volatile var longBuffer = false
-        /** Settings → Lighter video picture: a SurfaceView below Android 14 too (read when a video page makes its view) */
-        @Volatile var lightSurface = false
+        /** Settings → Compatible video picture: a TextureView below Android 14 (read when a video page makes its view); off = a SurfaceView, as on 14+ */
+        @Volatile var textureSurface = false
     }
 
     override fun setReadAhead(long: Boolean) { longBuffer = long }
-    override val canLightSurface get() = Build.VERSION.SDK_INT < 34
-    override fun setLightSurface(on: Boolean) { lightSurface = on }
+    override val canPickSurface get() = Build.VERSION.SDK_INT < 34
+    override fun setTextureSurface(on: Boolean) { textureSurface = on }
 
     // what the last video played on, for the diagnostics report (set on the main thread, read from any)
     @Volatile private var statDecoder = ""
@@ -668,11 +668,13 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         val s by state.collectAsState()
         AndroidView(
             factory = { c ->
-                // Android 14+: a SurfaceView, which follows the page's moves and scale there (and is
-                // the lighter one); older: a TextureView, as a SurfaceView would stay put while the
-                // player folds into the mini player
-                // (Settings → Lighter video picture: the SurfaceView below 14 as well, for a GPU that drops frames on the TextureView's extra copy)
-                val made = if (android.os.Build.VERSION.SDK_INT >= 34 || lightSurface) PlayerView(c)
+                // A SurfaceView everywhere, since M5 (the Mali-G52 tablet): the decoder writes into a layer of its own that the screen's
+                // display hardware lays under the window, so no frame is copied by the GPU and the UI thread is not woken once per frame.
+                // Android's own SurfaceView documentation: since Android 7 its position is updated in sync with the other views, so moving
+                // and scaling it (the page folding into the mini player, WatchSheet lays it out per frame anyway) leaves no artifacts;
+                // only a fade is not followed before Android 14 (the picture appears at once instead of fading in with the page).
+                // Settings → Compatible video picture: the TextureView of earlier versions (the GPU draws every frame, so it fades too)
+                val made = if (android.os.Build.VERSION.SDK_INT >= 34 || !textureSurface) PlayerView(c)
                     else android.view.LayoutInflater.from(c).inflate(R.layout.player_texture, null) as PlayerView
                 made.apply {
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -692,7 +694,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     captions = subs
                 }.also {
                     view = it; views += it
-                    statSurface = if (it.videoSurfaceView is TextureView) "TextureView (the page and the mini player move it as one)" else "SurfaceView (lighter)"
+                    statSurface = if (it.videoSurfaceView is TextureView) "TextureView (compatible: the GPU draws every frame)" else "SurfaceView (the screen's hardware composes it)"
                 }
             },
             update = { v ->

@@ -161,9 +161,12 @@ interface VideoPlayer {
     fun setZoom(on: Boolean) {}
     /** read up to 3 minutes ahead instead of 45 seconds (still in a small, fixed memory budget) */
     fun setReadAhead(long: Boolean) {}
-    /** the lighter video surface (a SurfaceView) where the usual one is a TextureView: [canLightSurface] says where that is */
-    val canLightSurface: Boolean get() = false
-    fun setLightSurface(on: Boolean) {}
+    /**
+     * the video's surface: a SurfaceView by default (the screen's hardware composes it, the GPU copies nothing), or, with [setTextureSurface],
+     * a TextureView (the GPU draws it, so it fades with the page). [canPickSurface] says where there is a choice (Android 14+ has none)
+     */
+    val canPickSurface: Boolean get() = false
+    fun setTextureSurface(on: Boolean) {}
     /** Settings → captions: text size in %, the box behind them in % opacity (0 = an outline instead), 0 bottom / 1 higher / 2 top */
     fun setCaptionStyle(size: Int, bg: Int, pos: Int) {}
     /** the player's controls are up: captions at the bottom move above them instead of under the buttons (YouTube's) */

@@ -84,7 +84,7 @@ class AndroidPlatform(private val app: Application) : Platform {
         Runtime.getRuntime().maxMemory() <= 300L * 1024 * 1024 || am.isLowRamDevice
     }
     private val playerLazy = lazy {
-        AndroidPlayer.longBuffer = runCatching { (app as TubeApp).state.store.settings.value.longBuffer }.getOrDefault(false)
+        runCatching { (app as TubeApp).state.store.settings.value.let { AndroidPlayer.longBuffer = it.longBuffer; AndroidPlayer.textureSurface = it.textureSurface } }
         AndroidPlayer(app).also { it.onScreen(appOnScreen) }
     }
     val androidPlayer by playerLazy

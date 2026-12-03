@@ -196,7 +196,7 @@ fun App(app: AppState) {
                 }
                 LaunchedEffect(settings.hideBars) { app.platform.setImmersive(settings.hideBars) }
                 LaunchedEffect(settings.longBuffer) { app.player.setReadAhead(settings.longBuffer) }
-                LaunchedEffect(settings.lightSurface) { app.player.setLightSurface(settings.lightSurface) }
+                LaunchedEffect(settings.textureSurface) { app.player.setTextureSurface(settings.textureSurface) }
                 LaunchedEffect(settings.captionSize, settings.captionBg, settings.captionPos) {
                     app.player.setCaptionStyle(settings.captionSize, settings.captionBg, settings.captionPos)
                 }
