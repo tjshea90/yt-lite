@@ -32,7 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.ytlite.engine.Chapter
-import app.ytlite.engine.Net
 import app.ytlite.engine.Stream
 import app.ytlite.engine.Video
 import app.ytlite.engine.Vtt
@@ -174,11 +173,7 @@ private val smartCache = HashMap<String, Smart.Result>()
 /** the video's captions as lines, in the language the captions would show (cached with the transcript's) */
 suspend fun captionLines(app: AppState, s: Stream): List<Vtt.Line>? {
     val (cap, to) = app.playback.captionChoice(s) ?: return null
-    val url = YouTube.captionUrl(cap, to)
-    transcripts[url]?.let { return it }
-    val r = runCatching { Vtt.lines(Net.get(url)) }.getOrNull() ?: return null
-    transcripts[url] = r
-    return r
+    return transcriptAt(YouTube.captionUrl(cap, to))
 }
 
 /** the card under the video: the words, the moments, and the chapters made for it */

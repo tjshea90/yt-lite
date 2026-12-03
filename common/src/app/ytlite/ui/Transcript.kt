@@ -38,9 +38,27 @@ import app.ytlite.engine.Caption
 import app.ytlite.engine.Net
 import app.ytlite.engine.Vtt
 import app.ytlite.engine.YouTube
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-/** transcripts already fetched, by their captions' address */
+/** transcripts already fetched, by their captions' address (touched from the main thread only: both callers are composition effects) */
 internal val transcripts = HashMap<String, List<Vtt.Line>>()
+
+/**
+ * The captions at [url] as transcript lines, kept in [transcripts]; null when they cannot be had. The text arrives on IO ([Net.get]) and is cut into
+ * lines on Default ([parse]): this is called from composition effects, which run on the main thread, and cutting a long automatic track (it
+ * cleans the whole text again, then splits it) took ~200 ms of the UI thread on the tablet while a video opened (1.5.0's report, part 25).
+ */
+internal suspend fun transcriptAt(
+    url: String,
+    fetch: suspend (String) -> String = Net::get,
+    parse: (String) -> List<Vtt.Line> = Vtt::lines,
+): List<Vtt.Line>? {
+    transcripts[url]?.let { return it }
+    val r = runCatching { val text = fetch(url); withContext(Dispatchers.Default) { parse(text) } }.getOrNull() ?: return null
+    transcripts[url] = r
+    return r
+}
 
 /**
  * The video's captions as a transcript: every line with its time, the one being said marked,
@@ -63,8 +81,8 @@ fun TranscriptPanel(app: AppState, onClose: (() -> Unit)?) {
     LaunchedEffect(url, attempt) {
         if (url == null || lines != null) return@LaunchedEffect
         failed = false
-        val r = runCatching { Vtt.lines(Net.get(url)) }.getOrNull()
-        if (r == null) failed = true else { transcripts[url] = r; lines = r }
+        val r = transcriptAt(url)
+        if (r == null) failed = true else lines = r
     }
     // a word tapped in "at a glance" arrives already searched for
     var q by remember { mutableStateOf(pb.transcriptSearch.also { pb.transcriptSearch = "" }) }

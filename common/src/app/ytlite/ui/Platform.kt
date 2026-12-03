@@ -170,7 +170,14 @@ data class PlayOptions(
     /** for the system media controls */
     val title: String = "",
     val artist: String = "",
+    /** the picture for a cast receiver's screen (large) */
     val artwork: String = "",
+    /**
+     * The picture for this phone's own media controls (the notification, the lock screen): small, because the session copies the bitmap and sends it to the
+     * system at every update, and the notification scales it down again each time (the 1280x720 one cost ~15 % of the UI thread while a video opened:
+     * 1.5.0's report, part 25). Empty: [artwork] is used.
+     */
+    val sessionArtwork: String = "",
 )
 
 interface VideoPlayer {

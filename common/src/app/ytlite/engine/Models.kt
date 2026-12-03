@@ -22,6 +22,8 @@ data class Video(
 ) : Item {
     val thumb: String get() = "https://i.ytimg.com/vi/$id/hqdefault.jpg"
     val thumbHigh: String get() = "https://i.ytimg.com/vi/$id/maxresdefault.jpg"
+    /** 320x180, 16:9 with no bars, always there: a picture for the system's media controls, whose bitmap is copied and sent to the system at every update */
+    val thumbSmall: String get() = "https://i.ytimg.com/vi/$id/mqdefault.jpg"
 }
 
 data class Channel(

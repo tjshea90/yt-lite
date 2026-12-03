@@ -569,7 +569,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         val b = MediaItem.Builder().setMediaId(s.id)
             .setMediaMetadata(
                 MediaMetadata.Builder().setTitle(opts.title.ifEmpty { s.title }).setArtist(opts.artist.ifEmpty { s.author })
-                    .setArtworkUri(opts.artwork.takeIf { it.isNotEmpty() }?.let(Uri::parse)).build(),
+                    .setArtworkUri(opts.sessionArtwork.ifEmpty { opts.artwork }.takeIf { it.isNotEmpty() }?.let(Uri::parse)).build(),
             )
         if (s.live || s.video.isEmpty()) {
             // a downloaded video: one file, opened as it is

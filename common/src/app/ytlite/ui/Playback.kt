@@ -406,6 +406,7 @@ class Playback(private val app: AppState) {
                 volume = set.volume,
                 title = s.title, artist = s.author,
                 artwork = video?.thumbHigh ?: "",
+                sessionArtwork = video?.thumbSmall ?: "",
             ),
         )
         player.setSound(soundFor(set, s, music))
