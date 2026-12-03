@@ -29,6 +29,9 @@ See [NOTICE.md](NOTICE.md) for what that means and [AUDIT.md](AUDIT.md) for what
   four small cores), "Best available" is 720p on the 600-pixel-wide screen, only the decoders the chip reports as hardware are used, and the app saves, parses and draws less while a
   video plays. Two switches in Settings → Player: **Compatible video picture** (the older drawing method, if the picture ever misbehaves) and **Smoother video decoding**
   (experimental, off by default: feeds the hardware decoder from its own thread, Android 6–11). The account page's report now includes frame timing and the decoders' limits.
+- **Measures itself** (1.3.0): Settings → About → *Performance test* runs a ten-minute script by itself (scrolls the lists, plays two videos under four decoder settings) and ends with one
+  report of dropped frames, late frames and what they spent their time on, first-picture time, memory and heat, copied for you to send to whoever is tuning the app. Nothing it opens is
+  added to your history, and no setting is changed.
 - Small and quiet on a weak device: about 7 MB APK, no background polling, no updater, ambient glow off by default, only sound is loaded while the app is not on screen.
 
 ## What was removed from TubeHaus
