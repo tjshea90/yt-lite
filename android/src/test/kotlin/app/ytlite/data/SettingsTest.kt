@@ -21,6 +21,15 @@ class SettingsTest {
         assertTrue(storeJson.decodeFromString(Settings.serializer(), text).textureSurface)
     }
 
+    @Test fun the_smoother_decoding_switch_is_off_until_asked_for_and_round_trips() {
+        // experimental on a decoder path nobody has run on the tablet yet: never on by itself, also not for a file written before the key existed
+        assertFalse(Settings().asyncDecode)
+        assertFalse(storeJson.decodeFromString(Settings.serializer(), """{"textureSurface":true}""").asyncDecode)
+        val text = storeJson.encodeToString(Settings.serializer(), Settings().copy(asyncDecode = true))
+        assertTrue(text, text.contains("\"asyncDecode\":true"))
+        assertTrue(storeJson.decodeFromString(Settings.serializer(), text).asyncDecode)
+    }
+
     @Test fun the_default_file_does_not_mention_the_switch() {
         // encodeDefaults = false: a default value is not written, so a later change of the default reaches this install too
         assertEquals("{}", storeJson.encodeToString(Settings.serializer(), Settings()))
