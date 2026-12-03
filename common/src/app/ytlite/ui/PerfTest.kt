@@ -71,6 +71,8 @@ class PerfTest(private val app: AppState) {
     private var startNow = DeviceNow()
     private var readyAfterMs = -1L
     private var picks = Picks()
+    /** a video's streams were answered once since the app started: the link solver is read */
+    private var streamsWarm = false
     /** the page whose list the test scrolls: Home, or a search where Home has no list */
     private var page: Screen = Screen.Home
     private var pageNote = ""
@@ -207,8 +209,10 @@ class PerfTest(private val app: AppState) {
     }
 
     private suspend fun searchPass() {
+        // the page in front is replaced on the next frame, not now: until then PerfScroll still holds the list being left, so it is told apart
+        val leaving = PerfScroll.target
         app.go(Screen.Search(SEARCH_QUERY))
-        val g = awaitList(60_000) ?: throw PerfSkip("the search showed no list within 60 s")
+        val g = awaitList(60_000, except = leaving) ?: throw PerfSkip("the search showed no list within 60 s")
         rewind(g)
         phase("Search results, scrolling slowly") { slowScroll(g, 15_000, tabsMove = true) }
         rewind(g)
@@ -262,9 +266,12 @@ class PerfTest(private val app: AppState) {
         return null
     }
 
-    /** a video's streams (what the player would be handed), or null when YouTube says no or does not answer in 20 s */
+    /**
+     * a video's streams (what the player would be handed), or null when YouTube says no or does not answer in time: 20 s, but the first
+     * answer of a freshly started app waits for the link solver to be read (the sign-in check showed that taking its time), so it gets 60 s
+     */
     private suspend fun streamOf(id: String): Stream? = try {
-        withTimeout(20_000) { Streams.get(app.scope, id) }
+        withTimeout(if (streamsWarm) 20_000L else 60_000L) { Streams.get(app.scope, id) }.also { streamsWarm = true }
     } catch (e: TimeoutCancellationException) {
         null
     } catch (e: CancellationException) {
@@ -410,12 +417,12 @@ class PerfTest(private val app: AppState) {
 
     // ------------------------------------------------------------------------------------------------ scrolling
 
-    /** the list of the page in front, once it has something on it: null after [limitMs] */
-    private suspend fun awaitList(limitMs: Long): LazyGridState? {
+    /** the list of the page in front, once it has something on it (and is not [except], the one of the page just left): null after [limitMs] */
+    private suspend fun awaitList(limitMs: Long, except: LazyGridState? = null): LazyGridState? {
         val t0 = Sys.monoMs()
         while (Sys.monoMs() - t0 < limitMs) {
             val g = PerfScroll.target
-            if (g != null && g.layoutInfo.totalItemsCount > 6 && g.layoutInfo.visibleItemsInfo.isNotEmpty()) return g
+            if (g != null && g !== except && g.layoutInfo.totalItemsCount > 6 && g.layoutInfo.visibleItemsInfo.isNotEmpty()) return g
             delay(250)
         }
         return null
@@ -492,16 +499,20 @@ class PerfTest(private val app: AppState) {
     }
 
     private suspend fun finish(why: String) {
-        val tail = withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { platform.diagnostics() }.getOrDefault("") }
-        val end = withContext(Sys.IO) { platform.deviceNow() }
-        val text = text(why, end, tail)
-        writer?.join()
-        withContext(Sys.IO) { writeReport(text) }
-        result = text
-        running = false
-        status = ""
-        job = null
-        app.toast(tr("Performance test finished"))
+        try {
+            val tail = withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { platform.diagnostics() }.getOrDefault("") }
+            val end = withContext(Sys.IO) { runCatching { platform.deviceNow() }.getOrNull() }
+            val text = runCatching { text(why, end, tail) }.getOrElse { "The performance test ended ($why), but its report could not be put together: " + (it::class.simpleName ?: "error") }
+            runCatching { writer?.join() }
+            withContext(Sys.IO) { writeReport(text) }
+            result = text
+            app.toast(tr("Performance test finished"))
+        } finally {
+            // whatever went wrong above, the banner (whose scrim takes every touch) must go
+            running = false
+            status = ""
+            job = null
+        }
     }
 
     // ------------------------------------------------------------------------------------------------ the report
@@ -558,7 +569,7 @@ class PerfTest(private val app: AppState) {
         const val REPORT_FILE = "perftest-last.txt"
         const val VIDEOS_FILE = "perftest-videos.txt"
         /** the search whose results are scrolled where Home has no list */
-        private const val LIST_QUERY = "science documentary"
+        private const val LIST_QUERY = "tech reviews"
         private const val SEARCH_QUERY = "science documentary"
         /** a normal video at 30 frames a second (or less) at 720p, four minutes or longer */
         private val A_QUERIES = listOf("nature documentary", "how it's made", "cooking recipe", "travel vlog", "history documentary")
