@@ -103,7 +103,7 @@ class PerfProfileTest {
         assertEquals(5, p.busy)
         val kinds = p.kinds.toMap()
         assertEquals("only the two looks inside a card are this app's code", 2, kinds["this app's code"])
-        assertEquals(3, kinds["lazy list"])
+        assertEquals("the list's own dispatchRawDelta frame is kept, so every look has the lazy list in it", 5, kinds["lazy list"])
         assertEquals(listOf("ui.ComponentsKt.VideoCard" to 2), p.appFrames)
         assertTrue(p.leaves.toString(), p.leaves.contains("androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope.measure" to 3))
     }

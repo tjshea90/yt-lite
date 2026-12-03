@@ -70,7 +70,7 @@ class LengthsTest {
         ScrollGate.quietMs = 30
         ScrollGate.maxWaitMs = 20_000
         var asks = 0
-        Lengths.lookup = { asks++; mapOf("a" to 61) }
+        Lengths.lookup = { asks++; mapOf("b" to 61) }
         ScrollGate.begin()
         val gone = launch { Lengths.want(video("a", "gone")) }
         val stays = launch { Lengths.want(video("b", "stays")) }
