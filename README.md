@@ -29,12 +29,14 @@ See [NOTICE.md](NOTICE.md) for what that means and [AUDIT.md](AUDIT.md) for what
   four small cores), "Best available" is 720p on the 600-pixel-wide screen, only the decoders the chip reports as hardware are used, and the app saves, parses and draws less while a
   video plays. Two switches in Settings → Player: **Compatible video picture** (the older drawing method, if the picture ever misbehaves) and **Smoother video decoding**
   (experimental, off by default: feeds the hardware decoder from its own thread, Android 6–11). The account page's report now includes frame timing and the decoders' limits.
-- **Measures itself** (1.3.0, sharper in 1.4.0): Settings → About → *Performance test* runs a ten-minute script by itself (scrolls the lists, plays two videos under four decoder settings) and ends with one
-  report of frames that missed a screen refresh (over 33 ms), what they spent their time on, first-picture time, memory and heat, copied for you to send to whoever is tuning the app. 1.4.0 adds a short
-  part that watches the app's own UI thread from inside (what it spends its time on while a list scrolls), the clock speeds the tablet reports, and how long the app's own scroll step takes.
-  Nothing it opens is added to your history, and no setting is changed.
-- **Lighter lists** (1.4.0, not yet measured on the tablet): the video cards read one shared copy of the lists and settings instead of each collecting its own; the picture, title and length lookups
+- **Measures itself** (1.3.0, sharper in 1.4.0 and 1.5.0): Settings → About → *Performance test* runs a ten-minute script by itself (scrolls the lists slowly and in fast flicks, plays two videos under four decoder settings, opens a video page) and ends with one
+  report of frames that missed a screen refresh (over 33 ms), what they spent their time on, first-picture time, memory and heat, copied for you to send to whoever is tuning the app. Some parts watch the app's own UI thread from inside
+  (what it spends its time on while a list scrolls or a video page opens), and the report carries the clock speeds the tablet reports, how long the app's own scroll step takes, and whether a screen reader (an accessibility service, the system's content capture)
+  is making the app walk its whole screen at every change. Nothing it opens is added to your history, and no setting is changed.
+- **Lighter lists** (1.4.0 and 1.5.0, not yet measured on the tablet): the video cards read one shared copy of the lists and settings instead of each collecting its own; the picture, title and length lookups
   wait until a list has stopped moving; cards that scroll into view no longer fade in on a weak device (each fade was a picture-sized GPU layer); lazy-list items declare their kind so Compose reuses a card for a card.
+  1.5.0: a card no longer starts a press-effect collector and two animations of its own (the press effect is drawn from state that changes only while a finger is down), asks for its DeArrow title once and for the video's length only when thumbnails are off, its ⋮ button shares one icon,
+  and Compose's content capture is switched off (it walked the whole screen tree at every change whenever the system offered it a capture session).
 - Small and quiet on a weak device: about 7 MB APK, no background polling, no updater, ambient glow off by default, only sound is loaded while the app is not on screen.
 
 ## What was removed from TubeHaus
