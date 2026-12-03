@@ -2,6 +2,9 @@ package app.ytlite.engine
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -35,27 +38,27 @@ object DeArrow {
         if (!ID.matches(id)) return null
         val p = prefixOf(id)
         var mine = false
-        val d = lock.withLock {
-            if (prefixes.size > 400) prefixes.entries.removeAll { it.value.isCompleted }
-            prefixes.getOrPut(p) { mine = true; CompletableDeferred() }
-        }
+        // only answers still on their way are kept here: the same prefix asked by two cards at once is one request
+        val d = lock.withLock { prefixes.getOrPut(p) { mine = true; CompletableDeferred() } }
         if (mine) {
             var res: JsonElement? = null
             try {
-                res = gate.withPermit { parse(Net.get("https://sponsor.ajay.app/api/branding/$p")) }
+                res = gate.withPermit {
+                    val text = Net.get("https://sponsor.ajay.app/api/branding/$p")
+                    // asked from a card's effect (the main thread): reading the answer (a few dozen videos' titles) is not for it
+                    withContext(Dispatchers.Default) { parse(text) }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
             } finally {
                 d.complete(res)
+                // a long browse used to keep up to 400 whole answers (tens of MB on a 128 MB heap): what each card needs is its one
+                // [Brand] below. A card that asks later asks again (offline or the card went away: it asks next time too)
+                withContext(NonCancellable) { lock.withLock { if (prefixes[p] === d) prefixes.remove(p) } }
             }
         }
-        val all = d.await()
-        if (all == null) {
-            // no answer (offline, or the card went away while asking): ask again next time
-            lock.withLock { if (prefixes[p] === d) prefixes.remove(p) }
-            return null
-        }
+        val all = d.await() ?: return null
         val b = pick((all as? JsonObject)?.get(id)) ?: NONE
         // the iPad's map copies itself on each change: past a few thousand videos, ask again instead
         if (brands.size < 4000) brands[id] = b

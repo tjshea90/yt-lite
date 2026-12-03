@@ -35,7 +35,9 @@ class JsonFile<T>(private val file: Path, private val ser: KSerializer<T>, priva
     private val fs: FileSystem get() = FileSystem.SYSTEM
     // the debounced save (a background thread) and flushNow (the main one) may meet
     private val writing = SysLock()
-    private val flow = MutableStateFlow(load() ?: empty)
+    /** what was last read from the file or written to it: a flush with nothing new to say writes nothing (it ran for all six files on every Home press, on the main thread) */
+    @kotlin.concurrent.Volatile private var onDisk: T? = null
+    private val flow = MutableStateFlow(load()?.also { onDisk = it } ?: empty)
     val state: StateFlow<T> get() = flow
     val value: T get() = flow.value
 
@@ -67,6 +69,7 @@ class JsonFile<T>(private val file: Path, private val ser: KSerializer<T>, priva
             fs.write(file) { writeUtf8(text) }
             runCatching { fs.delete(tmp) }
         }
+        onDisk = v
     }
 
     /** false when the file couldn't be written this time (the next change, or the retry, writes it) */
@@ -74,7 +77,8 @@ class JsonFile<T>(private val file: Path, private val ser: KSerializer<T>, priva
 
     fun update(f: (T) -> T) = flow.update(f)
 
-    fun flushNow() { trySave(flow.value) }
+    /** writes the file now, unless it already holds this very value */
+    fun flushNow() { val v = flow.value; if (v !== onDisk) trySave(v) }
 
     /** a copy of what's in it, written to [to] (another person's folder, see Store.switchPerson) */
     fun copyTo(to: Path) {

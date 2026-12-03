@@ -327,6 +327,8 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         FrameStats.detach()
         tube.platform.appOnScreen = false
+        // the resume point is kept every 15 s while a video plays: bring it up to the second before the files are written
+        state.playback.saveResume()
         state.store.flush()
         // background play is off: pause when the app goes away (but not into picture-in-picture)
         // (music always keeps playing, as a music app does)

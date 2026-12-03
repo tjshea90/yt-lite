@@ -222,9 +222,10 @@ class Playback(private val app: AppState) {
             store.settings.state.map { listOf(it.soundNorm, it.soundVideo, it.eqOn, it.eqGains, it.soundWidth, it.soundBalance, it.nightSound) }
                 .distinctUntilChanged().drop(1).collect { soundChanged() }
         }
-        // follow the player: save the resume point every few seconds, react to the end
+        // follow the player: save the resume point now and then, react to the end
         app.scope.launch {
             var lastSave = 0L
+            var wasActive = false
             player.state.collectLatest { s ->
                 val v = video ?: return@collectLatest
                 if (s.videoId != v.id) return@collectLatest
@@ -236,9 +237,15 @@ class Playback(private val app: AppState) {
                 sponsorCheck(s)
                 if (abB > 0 && s.playing && s.positionMs >= abB) player.seekTo(abA.coerceAtLeast(0))
                 val now = Sys.nowMs()
-                if (s.playing && now - lastSave > 5000) {
+                // every save re-encodes and rewrites the whole library file (history and resume points, up to ~1 MB) on a tablet whose flash and
+                // four small cores are also feeding the player: every 15 s while it plays (it was 5), and at once when it is paused (not for a
+                // stall to buffer), when the app leaves the screen ([saveResume]) and when another video opens ([finishCurrent])
+                val active = s.playing || s.buffering
+                val paused = wasActive && !active && !s.ended && s.positionMs > 0
+                wasActive = active
+                if ((s.playing && now - lastSave > 15_000) || paused) {
                     lastSave = now
-                    store.savePosition(v.copy(lengthSec = v.lengthSec.takeIf { it > 0 } ?: (s.durationMs / 1000).toInt()), s.positionMs / 1000, s.durationMs / 1000)
+                    saveResume()
                 }
                 // playing again after an end (replayed, sought back, the player reopened it): the next end counts
                 // too; before, a video that had "ended" once never went on to the next one again (#186)
@@ -474,6 +481,14 @@ class Playback(private val app: AppState) {
             store, v, stream?.keywords ?: emptyList(), watchedMs / 1000.0, len,
             liked = store.inList("likes", v.id), disliked = store.inList("dislikes", v.id),
         )
+    }
+
+    /** the resume point of the video that is open, as the player has it now: while it plays this runs every 15 s, and when it pauses or the app leaves the screen */
+    fun saveResume() {
+        val v = video ?: return
+        val s = player.state.value
+        if (s.videoId != v.id || s.positionMs <= 0) return
+        store.savePosition(v.copy(lengthSec = v.lengthSec.takeIf { it > 0 } ?: (s.durationMs / 1000).toInt()), s.positionMs / 1000, s.durationMs / 1000)
     }
 
     private fun finishCurrent() {
