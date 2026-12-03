@@ -698,15 +698,18 @@ fun ItemGrid(
         }
         // contentType: a card's composition is reused for a card of its own kind (a video's for a video), not for a channel's row
         itemsIndexed(list.take(cut), key = { _, it -> it.id }, span = { i, it -> if (it is Video && !rows && !(hero && i == 0)) GridItemSpan(1) else GridItemSpan(maxLineSpan) },
-            contentType = { i, it -> if (hero && i == 0) "hero" else it::class }) { i, it -> cell(i, it) }
+            contentType = { i, it -> if (hero && i == 0) "hero" else kindOf(it) }) { i, it -> cell(i, it) }
         if (shelf != null && list.isNotEmpty()) item(key = "shelf", span = { GridItemSpan(maxLineSpan) }) { shelf() }
         itemsIndexed(list.drop(cut), key = { _, it -> it.id }, span = { i, it -> if (it is Video && !rows && !(hero && i + cut == 0)) GridItemSpan(1) else GridItemSpan(maxLineSpan) },
-            contentType = { i, it -> if (hero && i + cut == 0) "hero" else it::class }) { i, it -> cell(i + cut, it) }
+            contentType = { i, it -> if (hero && i + cut == 0) "hero" else kindOf(it) }) { i, it -> cell(i + cut, it) }
         if (loading) item(span = { GridItemSpan(maxLineSpan) }) { Busy() }
     }
     }
     }
 }
+
+/** a list item's kind, as the lazy grid's contentType (plain strings: a `::class` would allocate on every layout pass) */
+private fun kindOf(it: Item): String = when (it) { is Video -> "video"; is Channel -> "channel"; is Playlist -> "playlist" }
 
 /**
  * A list that can be made fresh, as YouTube's: pulled down from the top on a touch screen it reloads
