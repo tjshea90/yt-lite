@@ -71,9 +71,20 @@ data class ClockStats(
 }
 
 /**
+ * What ART's garbage collector did while a profile part ran, from the runtime's own counters read before and after ([runs] collections, [blockingRuns]
+ * of them made a thread wait, [blockingMs] the time that took, [allocatedKb] what the app allocated). The UI thread's stack cannot show this: a thread
+ * that waits for the collector is inside the runtime, not in a Java frame.
+ */
+data class GcDelta(val runs: Long = 0, val blockingRuns: Long = 0, val blockingMs: Long = 0, val allocatedKb: Long = 0) {
+    fun line(): String =
+        "Garbage collection while this part ran: $runs collections, $blockingRuns of them made a thread wait ($blockingMs ms in all); " +
+            "the app allocated ${allocatedKb / 1024}.${allocatedKb % 1024 * 10 / 1024} MB."
+}
+
+/**
  * What the UI thread did while a profile part ran: [samples] looks at its stack, [busy] of them in something other than waiting for the next
  * message; of those, how many had code of each kind somewhere in the stack ([kinds]), what the innermost frame was ([leaves]) and the innermost
- * frame of this app's own code ([appFrames]). Counts, most first.
+ * frame of this app's own code ([appFrames]). Counts, most first. [gc]: the collector's counters over the same part, when the runtime gives them.
  */
 data class UiProfile(
     val intervalMs: Int = 0,
@@ -82,9 +93,10 @@ data class UiProfile(
     val kinds: List<Pair<String, Int>> = emptyList(),
     val leaves: List<Pair<String, Int>> = emptyList(),
     val appFrames: List<Pair<String, Int>> = emptyList(),
+    val gc: GcDelta? = null,
 ) {
     fun lines(): List<String> {
-        if (samples == 0) return listOf("The sampler took no samples.")
+        if (samples == 0) return listOfNotNull("The sampler took no samples.", gc?.line())
         fun pct(n: Int) = PerfReport.percent(n.toLong(), busy.toLong())
         val out = mutableListOf(
             "Where the UI thread's time went: its stack was looked at every $intervalMs ms, $samples times; it was busy in $busy of them = " +
@@ -95,7 +107,8 @@ data class UiProfile(
             if (leaves.isNotEmpty()) out += "  The innermost frame, most often: " + leaves.joinToString(", ") { "${it.first} ${pct(it.second)} %" }
             if (appFrames.isNotEmpty()) out += "  The innermost frame of this app's own code, most often: " + appFrames.joinToString(", ") { "${it.first} ${pct(it.second)} %" }
         }
-        out += "  (The sampler itself costs the UI thread a little: read the frame lines of this part as a bit worse than the same scrolling without it.)"
+        gc?.let { out += "  " + it.line() }
+        out += "  (The sampler itself stops the UI thread for a moment at each look; what that costs was not measured: the same scrolling is in the report once without a sampler, compare the frame lines.)"
         return out
     }
 }
@@ -117,9 +130,15 @@ class UiProfileBuilder(private val intervalMs: Int) {
         // waiting for the next message is what a thread with nothing to do looks like
         if (top.className == "android.os.MessageQueue" && top.methodName == "nativePollOnce") return
         busy++
+        // The test moves a list by calling dispatchRawDelta from its own scroll step, so in those parts the frames outside the outermost such
+        // call are the test's own (its lambdas are app.ytlite.ui.Perf...), not work of the app: they would count as "this app's code" and be
+        // named as the innermost app frame whenever the work was in library code. Everything from there outwards is left out.
+        var end = stack.size
+        for (i in stack.indices.reversed()) if (stack[i].methodName == "dispatchRawDelta") { end = i + 1; break }
         var seen = 0
         var app: String? = null
-        for (e in stack) {
+        for (n in 0 until end) {
+            val e = stack[n]
             val c = e.className
             for (i in KINDS.indices) if (seen and (1 shl i) == 0 && KINDS[i].matches(c, e.methodName)) seen = seen or (1 shl i)
             if (app == null && c.startsWith("app.ytlite.")) app = c.removePrefix("app.ytlite.") + "." + e.methodName
