@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.ytlite.engine.Lyrics
+import app.ytlite.engine.Sys
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -279,17 +280,26 @@ private fun Pause(r: Row, on: Boolean, now: () -> Long) {
     }
 }
 
-/** the song's position for the lyrics: the player's, moved on every frame between its reports */
+/**
+ * the song's position for the lyrics: the player's, moved on every frame between its reports. [enabled] false when nothing reads it (no
+ * synced lyrics): the loop below wakes the main thread on every screen refresh for as long as a song plays. [smooth] false: four times a
+ * second, for a line of text that changes every few seconds.
+ */
 @Composable
-fun rememberSongClock(positionMs: Long, playing: Boolean, speed: Float): () -> Long {
+fun rememberSongClock(positionMs: Long, playing: Boolean, speed: Float, enabled: Boolean = true, smooth: Boolean = true): () -> Long {
     val clock = remember { mutableLongStateOf(positionMs) }
-    LaunchedEffect(positionMs, playing, speed) {
+    LaunchedEffect(positionMs, playing, speed, enabled, smooth) {
         // a report a little behind the smoothed time doesn't pull it back (that would flicker the fill)
         val base = if (abs(positionMs - clock.longValue) < 600) maxOf(positionMs, clock.longValue) else positionMs
         clock.longValue = base
-        if (!playing) return@LaunchedEffect
-        val t0 = withFrameMillis { it }
-        while (true) withFrameMillis { clock.longValue = base + ((it - t0) * speed).toLong() }
+        if (!playing || !enabled) return@LaunchedEffect
+        if (smooth) {
+            val t0 = withFrameMillis { it }
+            while (true) withFrameMillis { clock.longValue = base + ((it - t0) * speed).toLong() }
+        } else {
+            val t0 = Sys.nowMs()
+            while (true) { delay(250); clock.longValue = base + ((Sys.nowMs() - t0) * speed).toLong() }
+        }
     }
     return remember { { clock.longValue } }
 }

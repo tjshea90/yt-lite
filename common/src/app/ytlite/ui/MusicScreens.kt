@@ -679,7 +679,8 @@ fun MiniLyricLine(app: AppState, s: Song, fallback: String, modifier: Modifier =
     }
     val f = remember(s.id, lyricsCached, lrclibOn) { lyricsCache[lyricsKey(app, s)]?.takeIf { it.synced } }
     val st by app.player.state.collectAsState()
-    val clock = rememberSongClock(st.positionMs, st.playing, st.speed)
+    // one line of text: four readings a second are plenty, and none at all when the song has no synced lyrics
+    val clock = rememberSongClock(st.positionMs, st.playing, st.speed, enabled = f != null, smooth = false)
     val line by remember(f) { androidx.compose.runtime.derivedStateOf {
         val l = f?.lines ?: return@derivedStateOf ""
         val t = clock()
@@ -963,7 +964,7 @@ private fun LyricsCard(app: AppState, s: Song, tone: Color, open: () -> Unit) {
     val f = remember(s.id, lyricsCached, lrclibOn) { lyricsCache[lyricsKey(app, s)] }
     if (f == null || f.lines.isEmpty()) return
     val st by app.player.state.collectAsState()
-    val clock = rememberSongClock(st.positionMs, st.playing, st.speed)
+    val clock = rememberSongClock(st.positionMs, st.playing, st.speed, enabled = f.synced)
     val cur by remember(f) { androidx.compose.runtime.derivedStateOf { if (!f.synced) -1 else clock().let { t -> f.lines.indexOfLast { it.ms <= t + 150 } } } }
     val from = (cur - 1).coerceAtLeast(0).coerceAtMost((f.lines.size - 6).coerceAtLeast(0))
     val face = androidx.compose.ui.graphics.lerp(tone, Color.White, 0.1f)

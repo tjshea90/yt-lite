@@ -90,6 +90,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -417,12 +418,12 @@ fun VideoRow(v: Video, app: AppState, queue: List<Video> = emptyList(), extra: L
     val calm = app.store.settings.value.calm
     val menu = remember { mutableStateOf(false) }
     // a narrow column (a small window, a split screen): the picture gives way so the title stays readable
-    androidx.compose.foundation.layout.BoxWithConstraints { val tw = minOf(thumbWidth, maxWidth * 0.42f)
+    // (a BoxWithConstraints here put a sub-composition under every row, composed while the list measures: not for four small cores)
     Row(
         Modifier.fillMaxWidth().let { if (onClick == null) it.warmOnPress(app, v) else it }.pressable(RoundedCornerShape(16.dp), onLongClick = { menu.value = true }) { if (onClick != null) onClick() else app.watch(v, queue) }.padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         // big: YouTube's search results on a computer, a large picture and a larger title beside it
-        if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.width(tw), rounded = if (big) 18 else 12)
+        if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.thumbWidthIn(thumbWidth), rounded = if (big) 18 else 12)
         Column(Modifier.weight(1f).padding(start = if (big) 16.dp else 10.dp)) {
             val title = titleOf(v, app)
             if (big) Text(title, fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -432,7 +433,13 @@ fun VideoRow(v: Video, app: AppState, queue: List<Video> = emptyList(), extra: L
         }
         VideoMenu(v, app, extra, openState = menu)
     }
-    }
+}
+
+/** at most [max] wide, and no more than 42 % of the room there is */
+private fun Modifier.thumbWidthIn(max: Dp): Modifier = layout { m, c ->
+    val w = minOf(max.roundToPx(), (c.maxWidth * 0.42f).toInt())
+    val p = m.measure(c.copy(minWidth = w, maxWidth = w))
+    layout(p.width, p.height) { p.place(0, 0) }
 }
 
 @Composable

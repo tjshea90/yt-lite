@@ -1,5 +1,7 @@
 package app.ytlite.engine
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlin.concurrent.Volatile
 
@@ -24,23 +26,25 @@ object YouTube {
     private fun enc(s: String) = urlEncode(s)
 
     // ------------------------------------------------------------------ search
-    suspend fun search(query: String, filter: Filter = Filter.ALL): Page<Item> {
+    // The functions below read an answer of several hundred KB of JSON after it arrives (the walk is the slow part on four small cores).
+    // The screens ask from the main thread, so all of it runs on Default: a video opening or a list scrolling in no longer waits for it.
+    suspend fun search(query: String, filter: Filter = Filter.ALL): Page<Item> = withContext(Dispatchers.Default) {
         val d = InnerTube.call("search", mapOf("query" to query, "params" to filter.params?.let { urlDecode(it) }))
         val root = d.at("contents")
-        return Page(parseItems(root), continuationOf(root))
+        Page(parseItems(root), continuationOf(root))
     }
 
     /** a search with YouTube's filters (upload date, length, live, order) */
-    suspend fun search(query: String, o: SearchOptions): Page<Item> {
+    suspend fun search(query: String, o: SearchOptions): Page<Item> = withContext(Dispatchers.Default) {
         val d = InnerTube.call("search", mapOf("query" to query, "params" to o.params()))
         val root = d.at("contents")
-        return Page(parseItems(root), continuationOf(root))
+        Page(parseItems(root), continuationOf(root))
     }
 
-    suspend fun searchMore(token: String): Page<Item> {
+    suspend fun searchMore(token: String): Page<Item> = withContext(Dispatchers.Default) {
         val d = InnerTube.call("search", mapOf("continuation" to token))
         val root = d.at("onResponseReceivedCommands")
-        return Page(parseItems(root), continuationOf(root))
+        Page(parseItems(root), continuationOf(root))
     }
 
     suspend fun suggestions(q: String): List<String> {
@@ -268,7 +272,7 @@ object YouTube {
     }.getOrNull()
 
     // ------------------------------------------------------------------ watch page
-    suspend fun details(id: String): Details {
+    suspend fun details(id: String): Details = withContext(Dispatchers.Default) {
         val d = InnerTube.call("next", mapOf("videoId" to id))
         val watch = d.at("contents.twoColumnWatchNextResults")
         val primary = watch?.findFirst("videoPrimaryInfoRenderer")
@@ -280,7 +284,7 @@ object YouTube {
         val commentsToken = comments.at("content")?.findFirst("token").str
             ?: watch?.findAll("itemSectionRenderer")?.firstOrNull { it.at("sectionIdentifier").str == "comment-item-section" }
                 ?.findFirst("token").str
-        return Details(
+        Details(
             title = primary.at("title").text ?: "",
             author = owner.at("title").text ?: "",
             channelId = owner.at("navigationEndpoint.browseEndpoint.browseId").str ?: "",
@@ -308,10 +312,10 @@ object YouTube {
         )
     }
 
-    suspend fun relatedMore(token: String): Page<Item> {
+    suspend fun relatedMore(token: String): Page<Item> = withContext(Dispatchers.Default) {
         val d = InnerTube.call("next", mapOf("continuation" to token))
         val root = d.at("onResponseReceivedEndpoints")
-        return Page(parseItems(root), continuationOf(root))
+        Page(parseItems(root), continuationOf(root))
     }
 
     /**
@@ -333,7 +337,7 @@ object YouTube {
     }
 
     /** One page of comments, or of replies when [token] is a thread's replies token. */
-    suspend fun comments(token: String): Page<Comment> {
+    suspend fun comments(token: String): Page<Comment> = withContext(Dispatchers.Default) {
         val d = InnerTube.call("next", mapOf("continuation" to token))
         val payloads = HashMap<String, JsonElement>()
         for (m in d.at("frameworkUpdates.entityBatchUpdate.mutations").arr) {
@@ -371,7 +375,7 @@ object YouTube {
                 cr.findFirst("token").str
             }
         }
-        return Page(out, next)
+        Page(out, next)
     }
 
     // ------------------------------------------------------------------ channels and playlists
@@ -381,7 +385,7 @@ object YouTube {
     suspend fun channel(id: String, tab: Tab = Tab.VIDEOS): ChannelPage = channel(id, tab.params)
 
     /** The tab [params] stands for (one of [ChannelPage.tabs]); null is the channel's first tab, Home. */
-    suspend fun channel(id: String, params: String?): ChannelPage {
+    suspend fun channel(id: String, params: String?): ChannelPage = withContext(Dispatchers.Default) {
         val d = InnerTube.call("browse", mapOf("browseId" to id, "params" to params?.let(::urlDecode)))
         val tabs = d.at("contents.twoColumnBrowseResultsRenderer.tabs").arr
         val sel = selectedTab(d)
@@ -396,7 +400,7 @@ object YouTube {
         val old = d.at("header.c4TabbedHeaderRenderer")
         val meta = d.at("metadata.channelMetadataRenderer")
         val preview = head?.findFirst("descriptionPreviewViewModel")
-        return ChannelPage(
+        ChannelPage(
             id = id,
             name = head.at("title").text ?: old.at("title").str ?: meta.at("title").str ?: "",
             avatar = bestImage(head.at("image") ?: old.at("avatar") ?: meta.at("avatar")),
@@ -436,32 +440,32 @@ object YouTube {
     }
 
     /** more rows of a channel's Home tab */
-    suspend fun shelvesMore(token: String, channelId: String): Page<Shelf> {
+    suspend fun shelvesMore(token: String, channelId: String): Page<Shelf> = withContext(Dispatchers.Default) {
         val d = InnerTube.call("browse", mapOf("continuation" to token))
         val root = d.at("onResponseReceivedActions") ?: d.at("onResponseReceivedEndpoints")
         val sections = root.arr.flatMap { it.at("appendContinuationItemsAction.continuationItems").arr }
-        return Page(parseShelves(sections, channelId), continuationOf(root))
+        Page(parseShelves(sections, channelId), continuationOf(root))
     }
 
     /** more of a channel's posts */
-    suspend fun postsMore(token: String): Page<Post> {
+    suspend fun postsMore(token: String): Page<Post> = withContext(Dispatchers.Default) {
         val d = InnerTube.call("browse", mapOf("continuation" to token))
         val root = d.at("onResponseReceivedActions") ?: d.at("onResponseReceivedEndpoints")
-        return Page(parsePosts(root), continuationOf(root))
+        Page(parsePosts(root), continuationOf(root))
     }
 
     /** the search inside a channel (more pages come from [browseMore]) */
-    suspend fun channelSearch(id: String, query: String): Page<Item> {
+    suspend fun channelSearch(id: String, query: String): Page<Item> = withContext(Dispatchers.Default) {
         val d = InnerTube.call("browse", mapOf("browseId" to id, "params" to urlDecode(CHANNEL_SEARCH), "query" to query))
         val sel = selectedTab(d)
-        return Page(parseItems(sel), continuationOf(sel))
+        Page(parseItems(sel), continuationOf(sel))
     }
 
     /** what "...more" on a channel shows: the whole description, links, country, joined date, views */
-    suspend fun channelAbout(token: String): ChannelAbout {
+    suspend fun channelAbout(token: String): ChannelAbout = withContext(Dispatchers.Default) {
         val d = InnerTube.call("browse", mapOf("continuation" to token))
         val a = d.findFirst("aboutChannelViewModel") ?: throw YtError("This channel has no details", YtError.Kind.UNAVAILABLE)
-        return ChannelAbout(
+        ChannelAbout(
             description = a.at("description").str ?: "",
             links = a.at("links").arr.mapNotNull { l ->
                 val m = l.at("channelExternalLinkViewModel") ?: return@mapNotNull null
@@ -481,20 +485,20 @@ object YouTube {
         )
     }
 
-    suspend fun browseMore(token: String): Page<Item> {
+    suspend fun browseMore(token: String): Page<Item> = withContext(Dispatchers.Default) {
         val d = InnerTube.call("browse", mapOf("continuation" to token))
         val root = d.at("onResponseReceivedActions") ?: d.at("onResponseReceivedEndpoints")
-        return Page(parseItems(root), continuationOf(root))
+        Page(parseItems(root), continuationOf(root))
     }
 
-    suspend fun playlist(id: String): PlaylistPage {
+    suspend fun playlist(id: String): PlaylistPage = withContext(Dispatchers.Default) {
         val d = InnerTube.call("browse", mapOf("browseId" to if (id.startsWith("VL")) id else "VL$id"))
         val head = d.at("header")?.findFirst("pageHeaderViewModel")
         val rows = head.at("metadata.contentMetadataViewModel.metadataRows").arr.map { r ->
             r.at("metadataParts").arr.mapNotNull { it.at("text").text }
         }
         val content = d.at("contents")
-        return PlaylistPage(
+        PlaylistPage(
             id = id,
             title = head.at("title").text ?: d.at("metadata.playlistMetadataRenderer.title").str ?: "",
             author = rows.firstOrNull()?.firstOrNull() ?: "",
