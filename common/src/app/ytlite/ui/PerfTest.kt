@@ -42,8 +42,9 @@ import kotlin.coroutines.CoroutineContext
  * on. The report is kept in a file after every step, so a test that is cut short still leaves what it had.
  *
  * Scrolling is done by the app (the list's own scrollBy, a step a frame), not by an injected touch: it exercises composing, layout, drawing
- * and the GPU the way a finger does, but not the touch handling. The two videos are found by searching and looking at the formats each
- * offers, then kept ([VIDEOS_FILE]) so every later test plays the same two.
+ * and the GPU the way a finger does, but not the touch handling nor the touch boost the tablet may give a finger: the last step ([fingerFlicks])
+ * is the one exception and asks for a real finger. The two videos are found by searching and looking at the formats each offers, then kept
+ * ([VIDEOS_FILE]) so every later test plays the same two.
  */
 class PerfTest(private val app: AppState) {
     private val platform get() = app.platform
@@ -517,6 +518,8 @@ class PerfTest(private val app: AppState) {
         PerfTouch.waiting = true
         handsOn = true
         app.toast(tr("Your turn: flick the list with your finger"))
+        // a buzz as well, for a person who looked away (a tablet without a vibration motor says no and nothing happens)
+        runCatching { platform.vibrate(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) }
         try {
             ask = tr("Your turn: flick the list up and down with your finger, as you normally scroll. The test waits for you for 3 minutes.")
             val t0 = Sys.monoMs()
