@@ -88,6 +88,12 @@ class PerfTest(private val app: AppState) {
     private var readers = ""
     /** a sentence a part's body wants in its note, taken by [phase] when the part is written down */
     private var partNote = ""
+    /** the head line about the compilation of the app's code (is the baseline profile in effect), read at the start */
+    private var compiled = ""
+    /** the last step wants the person's finger on the list: the banner then takes no touch and says what to do (PerfTestUi.kt) */
+    var handsOn by mutableStateOf(false); private set
+    /** what the banner says during that step; "" the rest of the time (it shows [status]) */
+    var ask by mutableStateOf(""); private set
 
     private class Picks(val a: String? = null, val b: String? = null)
 
@@ -102,7 +108,8 @@ class PerfTest(private val app: AppState) {
         phases.clear(); failures.clear()
         peakMb = 0; tempStart = null; tempMax = null; readyAfterMs = -1L; pageNote = ""; picks = Picks(); stopWhy = null
         synchronized(clockLog) { clockLog.clear() }
-        clockFacts = ""; scrollSteps = null; readers = ""; partNote = ""
+        clockFacts = ""; scrollSteps = null; readers = ""; partNote = ""; compiled = ""
+        handsOn = false; ask = ""
         startedAt = Sys.monoMs()
         running = true
         status = tr("Starting…")
@@ -155,7 +162,7 @@ class PerfTest(private val app: AppState) {
         // the same list again under other conditions, after everything above so that what came before them is the same as in the report before
         PerfStep("Scrolling slowly, tabs stay, a second time (15 s)", 60_000) { stayAgain() },
         PerfStep("Scrolling slowly, tabs hidden all the time (15 s)", 60_000) { hiddenAllTheTime() },
-        PerfStep("Fast flicks again, then with the CPU held busy (about 30 s)", 110_000) { flicksHeld() },
+        PerfStep("Fast flicks again, then with the scroll boost, then with the CPU held busy (about 45 s)", 150_000) { flicksHeld() },
         PerfStep("Finding two test videos", 240_000) { pickVideos() },
         PerfStep("Video A in the video page (60 s)", 150_000) { videoA1() },
         PerfStep("Video A full screen (30 s)", 70_000) { videoA2() },
@@ -167,6 +174,8 @@ class PerfTest(private val app: AppState) {
         PerfStep("Video B, default settings again (45 s)", 130_000) { videoB("default settings, second time", async = false, texture = false) },
         // last, so that no video part before it has seen video B opened once already (its streams, its connection): they stay as they were in the report before
         PerfStep("Opening video B, watched from inside (about 10 s)", 60_000) { openBWatched() },
+        // the only step that needs the person, so it is the last: nothing before it waits for anyone, and when nobody comes it is skipped and the report is whole
+        PerfStep("Your turn: flick the list with your finger (about 1 minute)", 330_000) { fingerFlicks() },
     )
 
     private val homeRoot: Screen get() = if (store.settings.value.homeOff) Screen.Subs else Screen.Home
@@ -176,6 +185,8 @@ class PerfTest(private val app: AppState) {
         // the person's own video is closed first, with the resume point it has earned (the store is quiet only from the next line on)
         app.playback.close()
         store.quiet = true
+        // the scroll boost is off in every part that does not say it is on (the parts of 1.5.0 had none; the numbers stay comparable)
+        app.scrollBoostForced = false
         if (app.fullscreen) app.setFull(false)
         app.ahead.clear(); app.lastMove = 0
         app.stack.clear(); app.stack.add(homeRoot)
@@ -185,6 +196,7 @@ class PerfTest(private val app: AppState) {
         peakMb = withContext(Sys.IO) { platform.memoryMb() }
         clockFacts = withContext(Sys.IO) { runCatching { platform.clockFacts() }.getOrDefault("") }
         readers = withContext(Sys.IO) { runCatching { platform.screenReaders() }.getOrDefault("") }
+        compiled = withContext(Sys.IO) { runCatching { platform.compilation() }.getOrDefault("") }
         // the clocks, once a second, on a thread of their own: reading two small files costs no frame anything
         clocker?.cancel()
         clocker = app.scope.launch(Sys.IO) {
@@ -322,6 +334,14 @@ class PerfTest(private val app: AppState) {
         val g = backOnList()
         rewind(g)
         phase(PerfTitles.FLICKS_AGAIN, scrolling = true) { flickScroll(g, 6, tabsMove = true) }
+        // the app's own boost on its own: the same flicks with the clock held up only while the list moves (what a person gets with the setting at its default)
+        rewind(g)
+        app.scrollBoostForced = true
+        try {
+            phase(PerfTitles.FLICKS_BOOSTED, scrolling = true) { flickScroll(g, 6, tabsMove = true) }
+        } finally {
+            app.scrollBoostForced = false
+        }
         rewind(g)
         platform.holdCpu(true)
         try {
@@ -478,6 +498,65 @@ class PerfTest(private val app: AppState) {
             delay((4000 - (Sys.monoMs() - t0)).coerceAtLeast(300))
         }
         closeVideo()
+    }
+
+    // ------------------------------------------------------------------------------------------------ the person's turn
+
+    /**
+     * The last step, the only one that needs a person: a real finger on the list, three times 15 s with the scroll boost forced off, on, off. A scroll
+     * the app makes by itself gets none of the touch boost the tablet may give a finger, so the programmatic flicks cannot say whether the processor's
+     * clock lags under a real one; this can (the clock of the parts without the boost), and whether the app's boost adds anything to a finger's flicks.
+     * It waits [FINGER_WAIT_MS] for the first touch; when nobody comes it is skipped and the report is whole without it. Nothing a finger does here is
+     * remembered ([app.ytlite.data.Store.quiet]): a card that is touched opens a video that is closed again, and the list is brought back.
+     */
+    private suspend fun fingerFlicks() {
+        if (!TOUCH) throw PerfSkip("this device has no touch screen")
+        if (app.current != page || PerfScroll.target?.ready != true) { closeVideo(); backOnList() }
+        rewind(PerfScroll.target ?: throw PerfSkip("the list was gone"))
+        PerfTouch.seen = false
+        PerfTouch.waiting = true
+        handsOn = true
+        app.toast(tr("Your turn: flick the list with your finger"))
+        try {
+            ask = tr("Your turn: flick the list up and down with your finger, as you normally scroll. The test waits for you for 3 minutes.")
+            val t0 = Sys.monoMs()
+            while (!PerfTouch.seen && Sys.monoMs() - t0 < FINGER_WAIT_MS) delay(50)
+            if (!PerfTouch.seen) throw PerfSkip("nobody touched the tablet within ${FINGER_WAIT_MS / 60_000} minutes (this is the one step that needs a person)")
+            PerfTouch.waiting = false
+            val modes = listOf(PerfTitles.FINGER_PLAIN to false, PerfTitles.FINGER_BOOSTED to true, PerfTitles.FINGER_PLAIN_AGAIN to false)
+            for ((i, m) in modes.withIndex()) fingerPart(i + 1, modes.size, m.first, m.second)
+        } finally {
+            PerfTouch.waiting = false
+            handsOn = false
+            ask = ""
+            app.scrollBoostForced = false
+        }
+    }
+
+    /** one 15 s part of the finger step: the frames of the window, how long the list really moved, and the clock; the person goes on flicking across parts */
+    private suspend fun fingerPart(n: Int, of: Int, title: String, boost: Boolean) {
+        // a card touched in the middle of the flicking opened a video: it is closed and the list brought back before the next part
+        if (app.current != page || PerfScroll.target?.ready != true) { closeVideo(); backOnList() }
+        val g = PerfScroll.target ?: throw PerfSkip("the list was gone")
+        app.scrollBoostForced = boost
+        phase(title, scrolling = true) {
+            val t0 = Sys.monoMs()
+            var looks = 0
+            var moving = 0
+            var cut = -1L
+            while (true) {
+                val left = FINGER_PART_MS - (Sys.monoMs() - t0)
+                if (left <= 0) break
+                ask = tr("Your turn, part") + " $n / $of: " + tr("keep flicking the list up and down") + " (${(left + 999) / 1000} s)"
+                if (app.current != page) { cut = Sys.monoMs() - t0; break }
+                delay(100)
+                looks++
+                if (g.state.isScrollInProgress) moving++
+            }
+            partNote = "Flicked by a person's finger; the test switched the scroll boost ${if (boost) "ON" else "OFF"} for this part. " +
+                "The list was moving in $moving of $looks looks taken every 0.1 s (about ${moving / 10} s of ${FINGER_PART_MS / 1000})." +
+                if (cut >= 0) " The page was left after ${cut / 1000} s (a card or a tab was touched), so this part is shorter." else ""
+        }
     }
 
     private suspend fun videoB(config: String, async: Boolean, texture: Boolean) {
@@ -662,6 +741,9 @@ class PerfTest(private val app: AppState) {
         store.quiet = false
         runCatching { platform.keepScreenOn(false) }
         runCatching { platform.perfEnd() }
+        // the boost goes back to what Settings says, and the app stops listening for the person's finger
+        app.scrollBoostForced = null
+        PerfTouch.waiting = false
         // back where the test was started from
         runCatching { app.ahead.clear(); app.stack.clear(); app.stack.add(homeRoot); app.go(Screen.Settings) }
     }
@@ -677,6 +759,8 @@ class PerfTest(private val app: AppState) {
             app.toast(tr("Performance test finished"))
         } finally {
             // whatever went wrong above, the banner (whose scrim takes every touch) must go
+            handsOn = false
+            ask = ""
             running = false
             status = ""
             job = null
@@ -697,15 +781,18 @@ class PerfTest(private val app: AppState) {
             if (tempStart != null && tempMax != null) append("Battery temperature: ").append(tempStart).append(" °C at the start, ").append(tempMax).append(" °C the highest.\n")
             if (clockFacts.isNotEmpty()) append(clockFacts).append('\n')
             if (readers.isNotEmpty()) append(readers).append('\n')
+            if (compiled.isNotEmpty()) append(compiled).append('\n')
             append("Settings in force: quality ").append(Quality.label(set.quality)).append(", codec ").append(set.codec.ifEmpty { "automatic" })
                 .append("; hide the tabs while scrolling ").append(if (set.autoHideNav) "on" else "off")
                 .append("; smoother video decoding ").append(if (set.asyncDecode) "on" else "off")
                 .append("; compatible video picture ").append(if (set.textureSurface) "on" else "off")
+                .append("; scroll boost ").append(when (set.scrollBoost) { null -> "automatic (" + (if (platform.weak) "on" else "off") + " on this device)"; true -> "on"; false -> "off" })
                 .append("; DeArrow ").append(if (set.dearrow) "on" else "off")
                 .append("; smart downloads ").append(if (set.smartDownloads) "on" else "off")
                 .append("; auto-save channels ").append(set.autoSave.size)
                 .append("; signed in to YouTube ").append(if (Account.signedIn.value) "yes" else "no").append(".\n")
-            append("The test scrolled the lists itself (the app moved them, not a finger), played video A (720p, 30 fps) and video B (720p, 60 fps) and remembered nothing.\n")
+            append("The test scrolled the lists itself (the app moved them, not a finger) and played video A (720p, 30 fps) and video B (720p, 60 fps), with the scroll boost forced off ")
+                .append("except in the parts that say it was on, and remembered nothing; its last step asked for a finger on the list.\n")
             if (readyAfterMs >= 0) append("The list was ready ").append(seconds(readyAfterMs)).append(" after the test began.\n")
         }
         return PerfReport.build(head, phases.toList(), failures.toList(), peakMb, tail)
@@ -743,6 +830,9 @@ class PerfTest(private val app: AppState) {
         /** most readings of the clocks kept (one a second: 25 minutes) and most scroll steps timed in one part (5 minutes at 60 a second) */
         private const val CLOCK_LOG_MAX = 1500
         private const val STEP_LOG_MAX = 20_000
+        /** the finger step: how long it waits for the first touch, and each of its three parts */
+        private const val FINGER_WAIT_MS = 180_000L
+        private const val FINGER_PART_MS = 15_000L
         /** the search whose results are scrolled where Home has no list */
         private const val LIST_QUERY = "tech reviews"
         private const val SEARCH_QUERY = "science documentary"
@@ -751,4 +841,17 @@ class PerfTest(private val app: AppState) {
         /** a normal video with a 720p picture at 60 frames a second */
         private val B_QUERIES = listOf("60fps gameplay", "1080p 60fps gameplay no commentary", "60 fps sports highlights", "60fps drone footage", "60fps racing game")
     }
+}
+
+/**
+ * Whether a finger has touched the screen since the performance test's last step began to wait for one. The activity tells it from
+ * dispatchTouchEvent (the first thing a touch meets, whatever sits on top of the list); outside that step [waiting] is false and a touch only
+ * reads one flag.
+ */
+object PerfTouch {
+    @Volatile var waiting = false
+    @Volatile var seen = false
+
+    /** a finger went down */
+    fun down() { if (waiting) seen = true }
 }

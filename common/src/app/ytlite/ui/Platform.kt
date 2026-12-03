@@ -109,6 +109,11 @@ interface Platform {
      */
     fun screenReaders(): String = ""
     /**
+     * one line for the report: whether Android has compiled the app's code with its baseline profile yet (until it has, the first scrolls run
+     * slower: the code is interpreted and compiled as it is used; the system does it when the tablet is idle and charging); "" where there is no such thing
+     */
+    fun compilation(): String = ""
+    /**
      * an experiment of the test only: while on, one low-priority thread keeps a core busy so that the clock governor, which slows the cores while
      * they have little to do and gets no touch boost from a scroll the app makes itself, keeps them fast; off puts it back
      */

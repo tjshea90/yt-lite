@@ -21,7 +21,37 @@ object ScreenReaders {
         parts += runCatching { accessibility(c) }.getOrElse { "accessibility could not be read" }
         parts += runCatching { contentCapture(c) }.getOrElse { "content capture could not be read" }
         parts += runCatching { autofill(c) }.getOrElse { "autofill could not be read" }
-        return "Screen readers (what makes the app walk the whole screen tree at every change): " + parts.joinToString("; ") + "."
+        val head = "Screen readers (what makes the app walk the whole screen tree at every change): " + parts.joinToString("; ") + "."
+        val detail = runCatching { details(c) }.getOrDefault("")
+        return if (detail.isEmpty()) head else head + "\n" + detail
+    }
+
+    /** what each enabled service asked Android for: the report of 1.5.0 knew only that two were on, not what they were reading */
+    private fun details(c: Context): String {
+        val am = c.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager ?: return ""
+        val list = am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+        if (list.isEmpty()) return ""
+        return "What those services asked Android for: " + list.joinToString("; ") {
+            service(it.id.orEmpty().take(100), it.feedbackType, it.eventTypes, it.capabilities, it.flags, it.packageNames?.toList(), c.packageName)
+        } + "."
+    }
+
+    /** one service as a phrase; the numbers are AccessibilityServiceInfo's and AccessibilityEvent's own constants (spelled out so that it can be tried without a device) */
+    internal fun service(id: String, feedback: Int, events: Int, capabilities: Int, flags: Int, packages: List<String>?, ours: String): String {
+        val kinds = listOf(1 to "spoken", 2 to "haptic", 4 to "audible", 8 to "visual", 16 to "generic", 32 to "braille").filter { feedback and it.first != 0 }.map { it.second }
+        val seen = when {
+            events == -1 -> "all event types"
+            else -> Integer.bitCount(events).toString() + " event type(s)" + (if (events and 2048 != 0) " (screen content changes" + (if (events and 4096 != 0) " and scrolls)" else ")") else if (events and 4096 != 0) " (scrolls)" else "")
+        }
+        fun yn(b: Boolean) = if (b) "yes" else "no"
+        val apps = when {
+            packages.isNullOrEmpty() -> "all apps"
+            ours in packages -> "${packages.size} named app(s), this one among them"
+            else -> "${packages.size} named app(s), not this one"
+        }
+        return "$id (feedback: ${kinds.joinToString("/").ifEmpty { "none" }}; events: $seen; may read the window's content: ${yn(capabilities and 1 != 0)}; " +
+            "asks for views marked not important too: ${yn(flags and 2 != 0)}; follows the other windows: ${yn(flags and 64 != 0)}; " +
+            "touch exploration: ${yn(flags and 4 != 0)}; for: $apps)"
     }
 
     private fun accessibility(c: Context): String {

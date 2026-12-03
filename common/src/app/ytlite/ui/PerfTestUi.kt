@@ -67,7 +67,8 @@ private fun PerfConfirm(app: AppState) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(tr("The app tests itself for about 10 minutes and writes one report, which you send to Claude. It scrolls the lists and plays two videos several times (about 250 to 300 MB of data), and measures dropped frames, start-up of the picture, memory and heat."))
-                Text(tr("Leave the tablet on its charger and don't touch it until it is done: a touch changes the numbers. The screen stays on, and the video may turn sideways for a moment. Nothing goes into your history or into what the app learned about you, and no setting is changed."))
+                Text(tr("Leave the tablet on its charger and don't touch it until the bar at the top says it is your turn: a touch changes the numbers. The screen stays on, and the video may turn sideways for a moment. Nothing goes into your history or into what the app learned about you, and no setting is changed."))
+                Text(tr("The very last step, after about 9 minutes, asks you to flick the list with your finger for about 45 seconds. It waits 3 minutes for you; if nobody comes it is skipped and the report is complete without it."))
                 if (metered) Text(tr("This connection is metered (mobile data): the test uses a lot of it."), color = MaterialTheme.colorScheme.error)
                 if (lowBattery) Text(tr("The battery is low and not charging: plug the tablet in first."), color = MaterialTheme.colorScheme.error)
                 if (now.text.isNotEmpty()) Text(tr("Now:") + " " + now.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -83,12 +84,15 @@ private fun PerfConfirm(app: AppState) {
     )
 }
 
-/** the strip at the top while the test runs; the rest of the screen takes no touch (the test drives it, a finger would change what is measured) */
+/**
+ * the strip at the top while the test runs; the rest of the screen takes no touch (the test drives it, a finger would change what is measured),
+ * except in the last step, which asks for a finger on the list ([PerfTest.handsOn]): then nothing stands between the finger and the list
+ */
 @Composable
 private fun PerfBanner(app: AppState) {
     val t = app.perf
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().pointerInput(Unit) {
+        if (!t.handsOn) Box(Modifier.fillMaxSize().pointerInput(Unit) {
             awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
         })
         Surface(
@@ -98,8 +102,8 @@ private fun PerfBanner(app: AppState) {
             Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(tr("Performance test: please don't touch"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Text(t.status, fontSize = 12.sp, maxLines = 2, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (t.handsOn) tr("Performance test: your turn") else tr("Performance test: please don't touch"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(t.ask.ifEmpty { t.status }, fontSize = 12.sp, maxLines = if (t.handsOn) 3 else 2, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     TextButton(onClick = { t.stop("the Stop button") }) { Text(tr("Stop")) }
                 }

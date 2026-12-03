@@ -38,6 +38,12 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val state get() = tube.state
+
+    /** the performance test's last step waits for a finger: this is the first place a touch is seen, whatever is on top of the list (one flag read otherwise) */
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) app.ytlite.ui.PerfTouch.down()
+        return super.dispatchTouchEvent(ev)
+    }
     private var controller: ListenableFuture<MediaController>? = null
 
     private var pendingSave: Pair<ByteArray, (Boolean) -> Unit>? = null

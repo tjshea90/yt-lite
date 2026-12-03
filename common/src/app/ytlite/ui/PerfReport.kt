@@ -79,6 +79,12 @@ object PerfTitles {
     const val FLICKS = "Fast flicks, tabs hide and show"
     const val FLICKS_AGAIN = "Fast flicks, tabs hide and show, a second time (after the others, straight before the held ones)"
     const val FLICKS_HELD = "Fast flicks, tabs hide and show, the CPU held busy by a low-priority thread"
+    /** the same flicks with the app's own scroll boost (the clock held up only while a list moves) */
+    const val FLICKS_BOOSTED = "Fast flicks, tabs hide and show, with the app's own scroll boost"
+    /** the last step: a person's finger on the list, three times 15 s, the boost forced off, on, off */
+    const val FINGER_PLAIN = "Your finger flicking the list, the scroll boost off"
+    const val FINGER_BOOSTED = "Your finger flicking the list, the scroll boost on"
+    const val FINGER_PLAIN_AGAIN = "Your finger flicking the list, the scroll boost off, a second time"
 }
 
 /** one finished part of the test */
@@ -188,6 +194,7 @@ object PerfReport {
     /** what a reader should look at first */
     fun verdict(phases: List<PerfPhase>): List<String> {
         val out = mutableListOf<String>()
+        bridgeLine(phases)?.let { out += it }
         for (p in phases) {
             val f = p.frames
             // a scrolling part (also one with a video in the mini player); the window frames of a video's own page are only its few position updates
@@ -208,6 +215,29 @@ object PerfReport {
         if (out.isEmpty()) out += "Nothing stood out: no scrolling part missed a refresh on 5 % of its frames, no video dropped 2 % of its frames, nothing stopped to buffer."
         out += scrollComparisons(phases)
         return out
+    }
+
+    /**
+     * The biggest single finding of the report of 1.5.0: Compose walks everything on the screen after every change and tells the accessibility
+     * services that are switched on, and in the watched parts that took a third of the UI thread. Said when it took a tenth of it or more in some
+     * watched part; the part where it took most is named. The head's "Screen readers" line says which services are on.
+     */
+    fun bridgeLine(phases: List<PerfPhase>): String? {
+        var best: PerfPhase? = null
+        var bestShare = 0L
+        for (p in phases) {
+            val pr = p.profile ?: continue
+            if (pr.samples < 50) continue
+            val n = pr.kinds.firstOrNull { it.first == UiProfileBuilder.KIND_BRIDGE }?.second?.toLong() ?: continue
+            val share = n * 1000 / pr.samples
+            if (share > bestShare) { bestShare = share; best = p }
+        }
+        val p = best?.takeIf { bestShare >= 100 } ?: return null
+        val pr = p.profile!!
+        val n = pr.kinds.first { it.first == UiProfileBuilder.KIND_BRIDGE }.second.toLong()
+        return "The screen-reader bridge took ${percent(n, pr.samples.toLong())} % of the UI thread's time (${percent(n, pr.busy.toLong())} % of its busy time) in \"${p.title}\": " +
+            "Compose walks everything on the screen after every change and tells the accessibility service(s) that are switched on (the head's \"Screen readers\" line names them). " +
+            "The app cannot switch that off. Turning those services off in Android Settings > Accessibility and running the test again shows what it costs; a service that asks for less (fewer event types, no window content) costs less."
     }
 
     /**
@@ -257,7 +287,52 @@ object PerfReport {
             out += lead + clock + " A big drop from the plain flicks to the held ones with the clock up: the lagging clock is part of why flicks miss refreshes; no drop: it is not the cause." +
                 if (first != null && again != null) " The first two differing a lot: the order of the parts matters (warming up, heat) and the first cannot be set beside the later ones." else ""
         }
+        val boosted = part(PerfTitles.FLICKS_BOOSTED)
+        if (plain != null && boosted != null) {
+            val clock = if (mhz(plain) > 0 && mhz(boosted) > 0) {
+                if (mhz(boosted) * 100L < mhz(plain) * 105L) " The clock did not go up with the boost (${mhz(plain)} to ${mhz(boosted)} MHz): it did not work on this tablet."
+                else " The clock went up with the boost (${mhz(plain)} to ${mhz(boosted)} MHz)."
+            } else " The clock was not readable, so it cannot be said whether the boost raised it."
+            val most = held?.let { "; with the CPU held busy all the time, the most that can be had: ${share(it)}${cpu(it)}" } ?: ""
+            out += "The same fast flicks with the app's own scroll boost (the clock is held up only while a list moves): ${share(boosted)}${cpu(boosted)}, against ${share(plain)}${cpu(plain)} without it$most." +
+                clock + " A clear drop from the plain flicks to the boosted ones: the boost works (it is on by default on a weak device); no drop: it gives nothing here."
+        }
+        fingerComparison(::part, ::share, ::mhz)?.let { out += it }
         return out
+    }
+
+    /**
+     * The last step, a person's own finger on the list: 15 s with the boost forced off, 15 s on, 15 s off again (the second "off" is what one person's
+     * flicks vary by from one time to the next). Whether a real finger already gets a boost from the tablet itself (a touch boost the app's own
+     * scrolling never gets) shows in the clock without the app's boost, and decides whether the app's is needed at all.
+     */
+    private fun fingerComparison(part: (String) -> PerfPhase?, share: (PerfPhase) -> String, mhz: (PerfPhase) -> Int): String? {
+        val off1 = part(PerfTitles.FINGER_PLAIN)
+        val on = part(PerfTitles.FINGER_BOOSTED)
+        val off2 = part(PerfTitles.FINGER_PLAIN_AGAIN)
+        val parts = listOf("boost off" to off1, "boost on" to on, "boost off again" to off2).mapNotNull { (n, p) -> p?.let { n to it } }
+        if (parts.size < 2) return null
+        fun clock(p: PerfPhase): String = mhz(p).takeIf { it > 0 }?.let { ", CPU clock on average $it MHz" } ?: ""
+        val told = parts.joinToString("; ") { "${it.first}: ${share(it.second)}, ${it.second.frames!!.frames} frames drawn${clock(it.second)}" }
+        val offs = listOfNotNull(off1, off2)
+        val verdict = if (on != null && offs.isNotEmpty()) {
+            val a = on.frames!!.over33Tenths
+            val low = offs.minOf { it.frames!!.over33Tenths }
+            val high = offs.maxOf { it.frames!!.over33Tenths }
+            when {
+                a * 10 <= low * 7 && low - a >= 20 -> "With the boost on, clearly fewer frames missed a refresh than both times without it: it helps under a finger too."
+                a * 10 >= high * 13 && a - high >= 20 -> "With the boost on, clearly more frames missed a refresh than without it: here it did not help."
+                else -> "No clear difference between with and without the boost (one person's flicks differ from one time to the next, so only a big difference counts)."
+            }
+        } else ""
+        val clocks = offs.map { mhz(it) }.filter { it > 0 }
+        val touch = if (clocks.isEmpty()) "" else {
+            val avg = clocks.sum() / clocks.size
+            if (avg >= 1700) " Without the boost the clock already stayed high under a finger ($avg MHz on average): the tablet boosts for a touch by itself, so the app's boost adds little for a finger."
+            else if (avg <= 1400) " Without the boost the clock stayed low under a finger ($avg MHz on average): nothing raised it for a touch."
+            else " Without the boost the clock averaged $avg MHz under a finger."
+        }
+        return "Your finger on the list, 15 s each, in the order they ran (the boost was switched by the test, you did not know which was which): $told. $verdict$touch".trimEnd()
     }
 
     /**

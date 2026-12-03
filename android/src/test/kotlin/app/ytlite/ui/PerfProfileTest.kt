@@ -199,4 +199,24 @@ class PerfProfileTest {
         ))
         assertEquals(listOf("LazyLayoutMeasureScope.measure < LazyListState.dispatchRawDelta" to 1), b.build().paths)
     }
+
+    @Test fun a_name_the_optimizer_made_up_is_marked_as_saying_nothing_about_whose_work_it_was() {
+        assertTrue(merged("app.ytlite.ui.UiProfileBuilder\$build\$\$inlined\$sortedByDescending\$1.compare"))
+        assertTrue(merged("app.ytlite.cast.Mdns\$\$ExternalSyntheticLambda1.run"))
+        assertFalse(merged("androidx.compose.ui.platform.AndroidComposeView.dispatchDraw"))
+        val b = UiProfileBuilder(20)
+        repeat(4) { b.add(arrayOf(e("app.ytlite.ui.UiProfileBuilder\$build\$\$inlined\$sortedByDescending\$1", "compare"), e("java.util.TimSort", "sort"))) }
+        val text = b.build().lines().joinToString("\n")
+        assertTrue(text, text.contains("is a small function that the optimizer folded into one class with others"))
+        // a profile whose frames are all real names has no such note
+        val plain = UiProfileBuilder(20)
+        repeat(4) { plain.add(arrayOf(e("androidx.compose.ui.node.LayoutNode", "measure"))) }
+        assertFalse(plain.build().lines().joinToString("\n").contains("folded into one class"))
+    }
+
+    @Test fun the_bridge_kind_has_one_name_that_the_report_can_look_for() {
+        val b = UiProfileBuilder(20)
+        b.add(arrayOf(e("android.graphics.Region", "nativeOp"), e("androidx.compose.ui.platform.AndroidComposeViewAccessibilityDelegateCompat", "checkForSemanticsChanges")))
+        assertEquals(listOf(UiProfileBuilder.KIND_BRIDGE), b.build().kinds.map { it.first }.filter { it == UiProfileBuilder.KIND_BRIDGE })
+    }
 }

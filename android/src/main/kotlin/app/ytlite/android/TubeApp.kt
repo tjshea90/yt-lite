@@ -255,6 +255,7 @@ class AndroidPlatform(private val app: Application) : Platform {
     override fun profileBegin() = UiSampler.begin()
     override fun profileEnd() = UiSampler.end()
     override fun screenReaders() = ScreenReaders.line(activity ?: app)
+    override fun compilation() = Compilation.line()
     override fun holdCpu(on: Boolean) = CpuHold.set(on)
     override fun boostCpu(on: Boolean) = CpuHold.scroll(on, app)
 

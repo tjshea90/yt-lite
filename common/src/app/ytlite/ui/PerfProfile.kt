@@ -113,11 +113,16 @@ data class UiProfile(
                 paths.forEach { out += "    ${pct(it.second)} %  ${it.first}" }
             }
         }
+        if (busy > 0 && (leaves + appFrames + paths).any { merged(it.first) })
+            out += "  (A name with \$\$inlined\$ or ExternalSyntheticLambda in it is a small function that the optimizer folded into one class with others: the name is one of several, it does not say whose work it was; read the frames around it.)"
         gc?.let { out += "  " + it.line() }
         out += "  (The sampler itself stops the UI thread for a moment at each look; what that costs was not measured: the same scrolling is in the report once without a sampler, compare the frame lines.)"
         return out
     }
 }
+
+/** a frame name that R8 made up when it folded small functions into one class (a comparator, a lambda): it says nothing about who owned the work */
+internal fun merged(name: String): Boolean = name.contains("\$\$inlined\$") || name.contains("ExternalSyntheticLambda")
 
 /**
  * Collects the samples. The sampler (android/UiSampler.kt) hands over the main thread's stack, innermost frame first; this decides what it
@@ -185,10 +190,12 @@ class UiProfileBuilder(private val intervalMs: Int) {
         private const val LIMIT = 3000
         /** how many of the innermost frames make a path (see [UiProfile.paths]) */
         const val PATH_DEPTH = 5
+        /** the kind that is Compose's accessibility bridge: the report's verdict names its share of the UI thread */
+        const val KIND_BRIDGE = "screen reader: accessibility bridge"
         private val KINDS = listOf(
             // the walk of the whole screen tree that a screen reader, content capture or autofill makes at every change: the first report's profile
             // had 15 to 19 % of the busy looks in it (Region.nativeOp, SemanticsNode.fillOneLayerOfSemanticsWrappers), these say which consumer asked
-            Kind("screen reader: accessibility bridge", listOf("androidx.compose.ui.platform.AndroidComposeViewAccessibilityDelegateCompat", "androidx.compose.ui.platform.AndroidAccessibilityManager")),
+            Kind(KIND_BRIDGE, listOf("androidx.compose.ui.platform.AndroidComposeViewAccessibilityDelegateCompat", "androidx.compose.ui.platform.AndroidAccessibilityManager")),
             Kind("screen reader: content capture", listOf("androidx.compose.ui.contentcapture.", "androidx.compose.ui.platform.coreshims.")),
             Kind("screen reader: autofill", listOf("androidx.compose.ui.autofill.")),
             Kind("semantics tree (what all three read)", listOf("androidx.compose.ui.semantics.")),
