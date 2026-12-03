@@ -80,6 +80,15 @@ android {
     }
 }
 
+// ./gradlew :android:compileReleaseKotlin -PcomposeReports=1  ->  build/compose_reports + build/compose_metrics: which composables are
+// skippable/restartable and which parameters the Compose compiler thinks are unstable (a tool for audits; off in normal builds)
+if (providers.gradleProperty("composeReports").isPresent) {
+    composeCompiler {
+        reportsDestination = layout.buildDirectory.dir("compose_reports")
+        metricsDestination = layout.buildDirectory.dir("compose_metrics")
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
