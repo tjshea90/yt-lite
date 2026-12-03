@@ -104,23 +104,7 @@ import app.ytlite.rec.Learn
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 
-/**
- * clickable as in YouTube's app: the card sinks a little and a soft grey shape comes up behind it (no ripple),
- * quickly in and slowly out; [onLongClick] is holding it (the card's ⋮ menu).
- */
-@Composable
-fun Modifier.pressable(shape: Shape = RoundedCornerShape(12.dp), onLongClick: (() -> Unit)? = null, sink: Float = 0.97f, onClick: () -> Unit): Modifier {
-    val touch = remember { MutableInteractionSource() }
-    val pressed by touch.collectIsPressedAsState()
-    // let go: a button springs back (the web's buttons), a card settles
-    val sink by animateFloatAsState(if (pressed) sink else 1f,
-        if (pressed) tween(Motion.SHORT, easing = Motion.standard) else if (sink < 0.96f) spring(0.5f, Spring.StiffnessMedium) else tween(Motion.MEDIUM, easing = Motion.standard))
-    val shade by animateFloatAsState(if (pressed) 0.1f else 0f, tween(if (pressed) 90 else Motion.LONG, easing = Motion.standard))
-    val ink = MaterialTheme.colorScheme.onSurface
-    return graphicsLayer { scaleX = sink; scaleY = sink }
-        .drawBehind { if (shade > 0f) drawOutline(shape.createOutline(size, layoutDirection, this), ink.copy(alpha = shade)) }
-        .combinedClickable(touch, indication = null, role = Role.Button, onLongClick = onLongClick, onClick = onClick)
-}
+// Modifier.pressable (the press feel of every card, row and button) is in Press.kt
 
 /**
  * A chip as the web app 1.0 draws them: a pill, the chosen one filled with the text color (white on
@@ -176,10 +160,18 @@ fun Video.badge(): String {
     }
 }
 
-/** The line under a title; with thumbnails switched off it starts with the length they would show. */
+/**
+ * The line under a title; with thumbnails switched off it starts with the length they would show. The length (and the lookup that finds a
+ * missing one) is asked only then: with thumbnails on, the picture's badge already asks, and a second effect per card for the same answer
+ * was a coroutine more for every card of a subscription feed.
+ */
 @Composable
-fun Video.details(app: AppState, calm: Boolean): String =
-    listOf(badge().takeIf { app.store.settings.value.hideThumbs } ?: "", subline(calm)).filter { it.isNotEmpty() }.joinToString(" · ")
+fun Video.details(app: AppState, calm: Boolean): String {
+    val line = subline(calm)
+    if (!app.store.settings.value.hideThumbs) return line
+    val length = badge()
+    return if (length.isEmpty()) line else if (line.isEmpty()) length else "$length · $line"
+}
 
 /**
  * A channel's picture for a card whose list came without one (YouTube leaves it out of many lists):
@@ -221,22 +213,34 @@ private object ChannelAvatars {
     }
 }
 
-/** DeArrow's title and thumbnail for [v] while switched on: asked once per video, then kept */
+/**
+ * DeArrow's title and thumbnail for [v] while switched on: asked once per video, then kept. A card asks ONCE and hands the answer to its
+ * picture and its title (the two used to ask for themselves: two remembered states and two coroutines per card, and no coroutine at all is
+ * needed when the answer is already kept).
+ */
 @Composable
 fun branded(v: Video, app: AppState): DeArrow.Brand? {
     if (!app.store.settings.value.dearrow || v.short || v.id.isEmpty()) return null
     var b by remember(v.id) { mutableStateOf(DeArrow.cached(v.id)) }
-    LaunchedEffect(v.id) { if (b == null) b = DeArrow.brand(v.id) }
+    // the lookup is part of the composition only while there is nothing to show: a kept answer starts no coroutine
+    if (b == null) LaunchedEffect(v.id) { b = DeArrow.brand(v.id) }
     return b
 }
 
 /** the title to show: DeArrow's when it has one */
 @Composable
-fun titleOf(v: Video, app: AppState): String = branded(v, app)?.title?.ifEmpty { null } ?: v.title
+fun titleOf(v: Video, app: AppState): String = brandedTitle(v, branded(v, app))
+
+/** the title to show when [brand] (from [branded]) is already at hand */
+fun brandedTitle(v: Video, brand: DeArrow.Brand?): String = brand?.title?.ifEmpty { null } ?: v.title
 
 /** Thumbnail with the length badge and a red bar for how much you've watched. */
 @Composable
-fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int = 16) {
+fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int = 16) = Thumb(v, app, branded(v, app), modifier, rounded)
+
+/** The same, with DeArrow's answer for [v] ([branded]) from the caller, which asked once for the picture and the title together. */
+@Composable
+fun Thumb(v: Video, app: AppState, brand: DeArrow.Brand?, modifier: Modifier = Modifier, rounded: Int = 16) {
     // not observed (as in the original): the bar shows the position as of when the card was built; observing it would recompose
     // every card on screen each time a position is saved
     @Suppress("StateFlowValueCalledInComposition")
@@ -252,7 +256,7 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
             Img(art, Modifier.fillMaxHeight().aspectRatio(1f).align(Alignment.Center))
         } else Img(v.thumb, Modifier.fillMaxSize())
         // DeArrow's frame laid over YouTube's picture: it shows once it has loaded, and not at all if it can't
-        val sec = branded(v, app)?.timeSec?.takeIf { app.store.settings.value.dearrowThumbs && !v.live }
+        val sec = brand?.timeSec?.takeIf { app.store.settings.value.dearrowThumbs && !v.live }
         if (sec != null) AsyncImage(DeArrow.thumbUrl(v.id, sec), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         val label = v.badge()
         if (label.isNotEmpty()) {
