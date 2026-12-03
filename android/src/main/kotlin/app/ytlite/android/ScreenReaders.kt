@@ -42,32 +42,3 @@ object ScreenReaders {
         return "autofill " + (if (af.isEnabled) "ON" else "off")
     }
 }
-
-/**
- * The performance test's experiment "are the flicks slow because the CPU clock lags?": one thread of the lowest priority that only counts, so
- * that one core is never idle and the governor (schedutil: the clock follows how busy the cores have been) keeps the cluster's clock high. A
- * programmatic scroll gets none of the touch boost a finger's scroll gets. It runs only between [set] on and off, at most 40 s whatever happens,
- * and is a daemon: it can never outlive the app, and it is not part of the app's normal work.
- */
-object CpuHold {
-    @Volatile private var spinner: Thread? = null
-    @Volatile private var turns = 0L
-
-    @Synchronized fun set(on: Boolean) {
-        if (!on) { spinner = null; return }      // the thread sees this and ends
-        if (spinner?.isAlive == true) return      // one at a time (a thread that ran out its 40 s is dead and does not count)
-        val t = Thread({
-            val me = Thread.currentThread()
-            val end = System.nanoTime() + 40_000_000_000L
-            var x = 1.0
-            while (spinner === me && System.nanoTime() < end) {
-                repeat(20_000) { x = x * 1.0000001 + 1e-9; if (x > 1e6) x = 1.0 }
-            }
-            turns += x.toLong()      // a read of the work: it cannot be removed as unused
-        }, "perf-cpu-hold")
-        t.isDaemon = true
-        t.priority = Thread.MIN_PRIORITY
-        spinner = t
-        t.start()
-    }
-}

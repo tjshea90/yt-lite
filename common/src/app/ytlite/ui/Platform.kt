@@ -113,6 +113,12 @@ interface Platform {
      * they have little to do and gets no touch boost from a scroll the app makes itself, keeps them fast; off puts it back
      */
     fun holdCpu(on: Boolean) {}
+    /**
+     * the scroll boost: [on] while a list is being scrolled keeps the processor's clock up (the governor lets a fling run slow: the performance
+     * report of 1.5.0 had the fast flicks miss 7.8 % of the refreshes at the clock it chose and 2.5 % with the clock held); off lets go a moment
+     * later. Nothing where there is no such thing (a computer).
+     */
+    fun boostCpu(on: Boolean) {}
 }
 
 data class PlayerState(

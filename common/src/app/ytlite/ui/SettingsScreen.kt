@@ -1,6 +1,7 @@
 package app.ytlite.ui
 
 import app.ytlite.engine.Account
+import app.ytlite.engine.ScrollGate
 import app.ytlite.engine.Quality
 import app.ytlite.engine.SponsorBlock
 import app.ytlite.data.Store
@@ -396,6 +397,10 @@ private fun SettingsRows(
         }
         if (touch) r.row("display", tr("Hide the tabs while scrolling") + tr("The tabs and the top bar slide away as you scroll down")) {
             Toggle(tr("Hide the tabs while scrolling"), tr("The tabs and the top bar slide away as you scroll down"), s.autoHideNav) { b -> set { it.copy(autoHideNav = b) } }
+        }
+        if (touch && android) r.row("display", tr("Keep the processor fast while scrolling") + " boost clock cpu governor flick stutter jank battery") {
+            Toggle(tr("Keep the processor fast while scrolling"), tr("A small tablet lets its processor run slow while a list moves, and a fast flick then drops frames. On: it is kept fast while you scroll, and a moment after. Uses a little more battery; not while the power saver is on or the tablet is hot"),
+                ScrollGate.boostWanted(null, s.scrollBoost, app.platform.weak)) { b -> set { it.copy(scrollBoost = b) } }
         }
         if (touch) r.row("display", tr("Search box at the bottom") + tr("Within reach of your thumb")) {
             Toggle(tr("Search box at the bottom"), tr("Within reach of your thumb"), s.searchAtBottom) { b -> set { it.copy(searchAtBottom = b) } }

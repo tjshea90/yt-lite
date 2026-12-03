@@ -3,7 +3,7 @@ package app.ytlite.engine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -22,13 +22,22 @@ object ScrollGate {
     private val moving = MutableStateFlow(0)
     @Volatile private var lastEnd = 0L
 
+    /**
+     * told when the first list starts moving (true) and when the last one that moved has stopped (false), from the thread that called [begin] or
+     * [end] (the main one): the app raises the processor's clock meanwhile (Platform.boostCpu, AppState)
+     */
+    @Volatile var onMoving: ((Boolean) -> Unit)? = null
+
+    /** whether a moving list raises the processor's clock: the performance test's say ([forced]), else the person's ([setting]), else on for a weak device */
+    fun boostWanted(forced: Boolean?, setting: Boolean?, weak: Boolean): Boolean = forced ?: setting ?: weak
+
     /** a list started moving (a finger down, a fling) */
-    fun begin() { moving.update { it + 1 } }
+    fun begin() { if (moving.getAndUpdate { it + 1 } == 0) onMoving?.invoke(true) }
 
     /** ... and stopped */
     fun end() {
         lastEnd = Sys.monoMs()
-        moving.update { (it - 1).coerceAtLeast(0) }
+        if (moving.getAndUpdate { (it - 1).coerceAtLeast(0) } == 1) onMoving?.invoke(false)
     }
 
     /** returns at once when no list is moving or was just now; otherwise when they have been still for [quietMs], or after [maxWaitMs] */
@@ -44,6 +53,7 @@ object ScrollGate {
     }
 
     internal fun reset() {
+        onMoving = null
         moving.value = 0
         lastEnd = 0L
         quietMs = 250L

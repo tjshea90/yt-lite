@@ -256,6 +256,7 @@ class AndroidPlatform(private val app: Application) : Platform {
     override fun profileEnd() = UiSampler.end()
     override fun screenReaders() = ScreenReaders.line(activity ?: app)
     override fun holdCpu(on: Boolean) = CpuHold.set(on)
+    override fun boostCpu(on: Boolean) = CpuHold.scroll(on, app)
 
     override fun keepScreenOn(on: Boolean) {
         val a = activity ?: return

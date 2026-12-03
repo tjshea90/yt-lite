@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import app.ytlite.data.Store
 import app.ytlite.engine.InnerTube
 import app.ytlite.engine.Remote
+import app.ytlite.engine.ScrollGate
 import app.ytlite.engine.Video
 import app.ytlite.engine.urlDecode
 import app.ytlite.rec.Feed
@@ -77,7 +78,15 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         InnerTube.identityFile = platform.dataDir / "identity.json"
         Remote.clientsFile = platform.dataDir / "clients.json"
         Remote.restoreClients()
+        // the scroll boost: the processor's clock stays up while a list is being scrolled (one hook for the whole app: the first window sets it);
+        // letting go is always passed on, so a switch turned off in the middle of a scroll cannot leave it up
+        if (parent == null) ScrollGate.onMoving = { on -> if (!on || scrollBoostOn()) platform.boostCpu(on) }
     }
+
+    /** the performance test's: the scroll boost forced on or off for the parts that must run one way or the other, whatever Settings says (null: Settings) */
+    @Volatile var scrollBoostForced: Boolean? = null
+    /** whether a list that starts moving raises the processor's clock: the test's say, else Settings, else on where the device is a weak one */
+    fun scrollBoostOn(): Boolean = ScrollGate.boostWanted(scrollBoostForced, store.settings.value.scrollBoost, platform.weak)
 
     /** full screen on a wide screen: the comments beside the video */
     var fsComments by mutableStateOf(false)

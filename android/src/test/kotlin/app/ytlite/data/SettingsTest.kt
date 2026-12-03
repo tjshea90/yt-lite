@@ -30,6 +30,17 @@ class SettingsTest {
         assertTrue(storeJson.decodeFromString(Settings.serializer(), text).asyncDecode)
     }
 
+    @Test fun the_scroll_boost_is_automatic_until_the_person_chooses_and_the_choice_round_trips() {
+        // null = automatic (on for a weak device, see ScrollGate.boostWanted): an old file without the key gets it, and a choice, either way, is kept
+        assertEquals(null, Settings().scrollBoost)
+        assertEquals(null, storeJson.decodeFromString(Settings.serializer(), """{"longBuffer":true}""").scrollBoost)
+        for (b in listOf(true, false)) {
+            val text = storeJson.encodeToString(Settings.serializer(), Settings().copy(scrollBoost = b))
+            assertTrue(text, text.contains("\"scrollBoost\":$b"))
+            assertEquals(b, storeJson.decodeFromString(Settings.serializer(), text).scrollBoost)
+        }
+    }
+
     @Test fun the_default_file_does_not_mention_the_switch() {
         // encodeDefaults = false: a default value is not written, so a later change of the default reaches this install too
         assertEquals("{}", storeJson.encodeToString(Settings.serializer(), Settings()))
