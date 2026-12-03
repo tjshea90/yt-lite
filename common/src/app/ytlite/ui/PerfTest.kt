@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import app.ytlite.engine.Account
 import app.ytlite.engine.Quality
+import app.ytlite.engine.ScrollGate
 import app.ytlite.engine.Stream
 import app.ytlite.engine.Sys
 import app.ytlite.engine.Video
@@ -491,6 +492,8 @@ class PerfTest(private val app: AppState) {
         // how long each step took on the UI thread (the list measuring, laying out and composing what comes into view), for the part's report
         val took = LongArray(STEP_LOG_MAX)
         var n = 0
+        // a finger on the list shuts the lookups' gate (ScrollGate): this moves the list without one, so it does it itself
+        ScrollGate.begin()
         try {
             PerfScrolling.slow(
                 ms, speed, inFrame = { body -> withFrameNanos { body(it) } },
@@ -503,6 +506,7 @@ class PerfTest(private val app: AppState) {
                 turned = { down -> if (tabsMove) app.perfBars?.invoke(!down) },
             )
         } finally {
+            ScrollGate.end()
             scrollSteps = StepTimes.of(took, n)
         }
     }

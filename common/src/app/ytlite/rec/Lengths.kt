@@ -1,6 +1,7 @@
 package app.ytlite.rec
 
 import androidx.compose.runtime.mutableStateMapOf
+import app.ytlite.engine.ScrollGate
 import app.ytlite.engine.Sys
 import app.ytlite.engine.Video
 import app.ytlite.engine.YouTube
@@ -29,6 +30,8 @@ object Lengths {
         if (v.lengthSec > 0 || v.live || v.short || v.channelId.isEmpty() || v.id in known) return
         if (asked.put(v.channelId, true) != null) return
         scope.launch {
+            // not while a list is being scrolled: the answer is a whole channel page
+            ScrollGate.idle()
             gate.withPermit {
                 val found = runCatching { YouTube.channel(v.channelId, YouTube.Tab.VIDEOS) }.getOrNull()
                     ?.items?.items?.filterIsInstance<Video>()?.filter { it.lengthSec > 0 }?.associate { it.id to it.lengthSec }

@@ -178,6 +178,7 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
     val phone = LocalCompact.current
     val list = rememberLazyListState()
     PerfTrack(list)     // the performance test scrolls the list in front (PerfScroll.kt)
+    ScrollGateFor(list)
     val scope = rememberCoroutineScope()
     LaunchedEffect(list, items.size) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
@@ -207,7 +208,7 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
             if (shelves.isEmpty() && "shorts" !in off) item(key = "shorts") { ShortsShelf(app, edge) }
             if (rest.isNotEmpty()) item(key = "more") { Heading(tr("More for you"), edge) }
             val rows = rest.chunked(cols)
-            items(rows.size, key = { "row:" + rows[it].first().id }) { r ->
+            items(rows.size, key = { "row:" + rows[it].first().id }, contentType = { "row" }) { r ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = if (phone) 0.dp else edge - 5.dp).arrive("row:" + rows[r].first().id, r, seen)) {
                     for (v in rows[r]) Box(Modifier.weight(1f)) { BigCard(v, app) }
                     repeat(cols - rows[r].size) { Spacer(Modifier.weight(1f)) }
@@ -229,6 +230,7 @@ private fun YtFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: su
     val shorts = "shorts" !in app.store.settings.state.collectAsState().value.homeHidden
     val list = rememberLazyListState()
     PerfTrack(list)     // the performance test scrolls the list in front (PerfScroll.kt)
+    ScrollGateFor(list)
     val scope = rememberCoroutineScope()
     LaunchedEffect(list, items.size) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
@@ -240,13 +242,14 @@ private fun YtFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: su
         list.animateScrollToItem(0)
     }) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
-            item(key = "head") { header() }
+            // contentType: a card's composition is reused for another card, not for the header or the Shorts row
+            item(key = "head", contentType = "head") { header() }
             for ((i, v) in videos.withIndex()) {
-                if (i == 2 && shorts) item(key = "shorts") { ShortsShelf(app, 12.dp) }
-                item(key = v.id) { VideoCard(v, app, videos) }
+                if (i == 2 && shorts) item(key = "shorts", contentType = "shorts") { ShortsShelf(app, 12.dp) }
+                item(key = v.id, contentType = "video") { VideoCard(v, app, videos) }
             }
-            if (videos.size <= 2 && shorts) item(key = "shorts") { ShortsShelf(app, 12.dp) }
-            if (loading) item(key = "busy") { Busy() }
+            if (videos.size <= 2 && shorts) item(key = "shorts", contentType = "shorts") { ShortsShelf(app, 12.dp) }
+            if (loading) item(key = "busy", contentType = "busy") { Busy() }
         }
     }
 }

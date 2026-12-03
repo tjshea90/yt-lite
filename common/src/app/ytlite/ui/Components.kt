@@ -15,6 +15,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.CancellationException
 import app.ytlite.engine.YouTube
 import app.ytlite.engine.Sys
+import app.ytlite.engine.ScrollGate
 import app.ytlite.engine.DeArrow
 import androidx.compose.runtime.collectAsState
 import androidx.compose.animation.animateColorAsState
@@ -188,7 +189,9 @@ fun Video.details(app: AppState, calm: Boolean): String =
 fun channelAvatar(app: AppState, channelId: String, given: String): String {
     if (given.isNotEmpty() || channelId.isEmpty()) return given
     app.store.lib.value.subs[channelId]?.thumb?.takeIf { it.isNotEmpty() }?.let { return it }
-    val known = app.store.avatars.state.collectAsState().value[channelId]
+    // the page frame collects the kept pictures once for all the cards (CardData); a card outside it collects its own
+    val cards = LocalCards.current
+    val known = if (cards != null) cards.avatar(channelId) else app.store.avatars.state.collectAsState().value[channelId]
     if (known != null) return known
     LaunchedEffect(channelId) { ChannelAvatars.fetch(app, channelId) }
     return ""
@@ -203,6 +206,8 @@ private object ChannelAvatars {
         if (asking.containsKey(id)) return
         asking[id] = true
         try {
+            // not while a list is being scrolled (a whole channel page is read for this one picture): the card that is still there when it stops
+            ScrollGate.idle()
             val url = gate.withPermit { YouTube.channel(id).avatar }
             if (url.isNotEmpty()) app.store.avatars.update { m -> (if (m.size > 3000) m.entries.drop(500).associate { it.key to it.value } else m) + (id to url) }
         } catch (e: CancellationException) {
@@ -272,6 +277,13 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
  */
 @Composable
 fun AppState.dismissed(v: Video): Boolean {
+    // the page frame collects these once for all the cards (CardData); a card outside it collects its own, below
+    val cards = LocalCards.current
+    if (cards != null) {
+        if (cards.own.value) return false
+        // the resume points are read only when "Hide watched videos" is on: every position saved would redraw every card otherwise
+        return v.id in cards.hidden.value || cards.hideWatched.value && seenToEnd(cards.resumePoint(v.id))
+    }
     val hidden = store.taste.state.collectAsState().value.hiddenVideos
     val hideWatched = store.settings.state.collectAsState().value.hideWatched
     val pos = if (hideWatched) store.lib.state.collectAsState().value.pos else emptyMap()
@@ -635,6 +647,7 @@ fun ItemGrid(
     val scope = rememberCoroutineScope()
     // the performance test scrolls the list in front (PerfScroll)
     PerfTrack(state)
+    ScrollGateFor(state)
     if (onEnd != null) {
         LaunchedEffect(state, items.size) {
             snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
@@ -681,9 +694,12 @@ fun ItemGrid(
                 }
             }
         }
-        itemsIndexed(list.take(cut), key = { _, it -> it.id }, span = { i, it -> if (it is Video && !rows && !(hero && i == 0)) GridItemSpan(1) else GridItemSpan(maxLineSpan) }) { i, it -> cell(i, it) }
+        // contentType: a card's composition is reused for a card of its own kind (a video's for a video), not for a channel's row
+        itemsIndexed(list.take(cut), key = { _, it -> it.id }, span = { i, it -> if (it is Video && !rows && !(hero && i == 0)) GridItemSpan(1) else GridItemSpan(maxLineSpan) },
+            contentType = { i, it -> if (hero && i == 0) "hero" else it::class }) { i, it -> cell(i, it) }
         if (shelf != null && list.isNotEmpty()) item(key = "shelf", span = { GridItemSpan(maxLineSpan) }) { shelf() }
-        itemsIndexed(list.drop(cut), key = { _, it -> it.id }, span = { i, it -> if (it is Video && !rows && !(hero && i + cut == 0)) GridItemSpan(1) else GridItemSpan(maxLineSpan) }) { i, it -> cell(i + cut, it) }
+        itemsIndexed(list.drop(cut), key = { _, it -> it.id }, span = { i, it -> if (it is Video && !rows && !(hero && i + cut == 0)) GridItemSpan(1) else GridItemSpan(maxLineSpan) },
+            contentType = { i, it -> if (hero && i + cut == 0) "hero" else it::class }) { i, it -> cell(i + cut, it) }
         if (loading) item(span = { GridItemSpan(maxLineSpan) }) { Busy() }
     }
     }
@@ -1048,8 +1064,9 @@ fun Modifier.arrive(key: Any, order: Int, seen: MutableSet<Any>): Modifier {
     }
     if (!fresh) return this
     // with a mouse, only the cards the page opens with come in this way; the ones the wheel brings are simply
-    // there, as on a web page (cards rising under a turning wheel looked like a phone)
-    if (!TOUCH) {
+    // there, as on a web page (cards rising under a turning wheel looked like a phone). The same on a small-memory device: a card that fades
+    // in is a layer of its own for half a second, a picture-sized buffer the GPU fills each frame, and a flick brings a card every few frames
+    if (!TOUCH || platform.weak) {
         val start = seen.firstNotNullOfOrNull { it as? ArriveStart }?.at ?: 0L
         if (remember(key) { Sys.nowMs() - start } > ARRIVE_FIRST_MS) return this
     }

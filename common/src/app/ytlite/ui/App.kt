@@ -160,6 +160,8 @@ fun App(app: AppState) {
         }
         CompositionLocalProvider(
             LocalPlatform provides app.platform,
+            // what the video cards read from the stores, collected once here and not by each card (CardData.kt)
+            LocalCards provides rememberCardData(app),
             androidx.compose.ui.platform.LocalHapticFeedback provides haptic,
             // TV: buttons, tabs and menu rows the remote has selected glow teal, clearly enough for the sofa
             LocalRippleConfiguration provides if (tv) RippleConfiguration(Teal, RippleAlpha(0.16f, 0.34f, 0.08f, 0.2f)) else LocalRippleConfiguration.current,
