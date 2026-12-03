@@ -340,7 +340,11 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             (ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).registerDefaultNetworkCallback(netCallback)
         }
         exo.addListener(object : Player.Listener {
-            override fun onEvents(player: Player, events: Player.Events) { if (exo.isPlaying) lastPos = exo.currentPosition; sync() }
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (exo.isPlaying) lastPos = exo.currentPosition
+                sync()
+                if (exo.isPlaying || exo.isLoading) tick()
+            }
             override fun onCues(cueGroup: CueGroup) { captions?.setCues(placed(cueGroup.cues)) }
             override fun onPlayerError(error: PlaybackException) {
                 st.update { it.copy(error = error.message ?: error.errorCodeName) }
@@ -387,13 +391,18 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 caption?.let { setCaptions(it, null) }
             }
         })
-        scope.launch {
-            // the position moves only while playing or loading; every player event also calls sync(), so a paused player needs no 2 Hz wake-up
-            while (true) {
-                val busy = exo.isPlaying || exo.isLoading
-                if (busy) sync()
-                delay(if (busy) 500 else 2_000)
-            }
+        // the position moves only while playing or loading, and every player event calls sync() as well: the clock below runs just then.
+        // (Before M5 a loop woke the main thread every 2 s for ever, also with the app in the background and nothing playing.)
+    }
+
+    private var ticker: kotlinx.coroutines.Job? = null
+
+    /** the position clock: twice a second while the player plays or loads, started by the first event that says so, gone when it stops */
+    private fun tick() {
+        if (ticker?.isActive == true) return
+        ticker = scope.launch {
+            while (exo.isPlaying || exo.isLoading) { sync(); delay(500) }
+            sync()
         }
     }
 
