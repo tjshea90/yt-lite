@@ -158,10 +158,13 @@ fun App(app: AppState) {
                 }
             }
         }
+        // the ⋮ of every card is this one picture (Components.kt MoreButton), not a vector picture built by each card
+        val moreIcon = androidx.compose.ui.graphics.vector.rememberVectorPainter(Sym.MoreVert.fill)
         CompositionLocalProvider(
             LocalPlatform provides app.platform,
             // what the video cards read from the stores, collected once here and not by each card (CardData.kt)
             LocalCards provides rememberCardData(app),
+            LocalMoreIcon provides moreIcon,
             androidx.compose.ui.platform.LocalHapticFeedback provides haptic,
             // TV: buttons, tabs and menu rows the remote has selected glow teal, clearly enough for the sofa
             LocalRippleConfiguration provides if (tv) RippleConfiguration(Teal, RippleAlpha(0.16f, 0.34f, 0.08f, 0.2f)) else LocalRippleConfiguration.current,

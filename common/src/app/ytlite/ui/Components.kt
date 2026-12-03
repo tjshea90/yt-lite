@@ -74,8 +74,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -343,6 +345,22 @@ private fun videoMenuEntries(v: Video, app: AppState, extra: List<Pair<String, (
     })
 }
 
+/** the ⋮ picture, built once for the whole app (App.kt provides it): every card used to build a vector picture of its own for it */
+val LocalMoreIcon = staticCompositionLocalOf<androidx.compose.ui.graphics.painter.Painter?> { null }
+
+/**
+ * The ⋮ of a card. It used to be a Material IconButton: a ripple (a coroutine collecting the touches), a clip, a background and a vector
+ * picture of its own, for every card on screen. This is a plain box with the cards' own press feel and the one shared picture, the same
+ * 32 dp, the same 48 dp touch area and the same label for a screen reader.
+ */
+@Composable
+private fun MoreButton(onClick: () -> Unit) {
+    val icon = LocalMoreIcon.current ?: androidx.compose.ui.graphics.vector.rememberVectorPainter(Sym.MoreVert.fill)
+    Box(Modifier.size(32.dp).minimumInteractiveComponentSize().pressable(CircleShape, sink = 0.88f, onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, tr("More"), Modifier.size(18.dp))
+    }
+}
+
 /**
  * A video's ⋮. On a phone it opens a sheet from the bottom with a picture beside each line and the video
  * at the top, as YouTube's app; with a mouse or a remote a menu drops down beside the button.
@@ -354,9 +372,7 @@ fun VideoMenu(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>> = e
     var pick by remember { mutableStateOf(false) }
     val sheet = LocalCompact.current && TOUCH
     Box {
-        IconButton(onClick = { open = true }, modifier = Modifier.size(32.dp)) {
-            Icon(Sym.MoreVert.fill, tr("More"), modifier = Modifier.size(18.dp))
-        }
+        MoreButton { open = true }
         if (!sheet) DropdownMenu(open, onDismissRequest = { open = false }) {
             if (open) for (e in videoMenuEntries(v, app, extra, app.store.inList("wl", v.id), app.ownList()) { pick = true }) {
                 DropdownMenuItem(text = { Text(e.label) }, onClick = { open = false; e.act() })
@@ -403,6 +419,8 @@ fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     if (app.dismissed(v)) return
     val calm = app.store.settings.value.calm
     val menu = remember { mutableStateOf(false) }
+    // DeArrow's answer, asked once for the picture and the title together
+    val brand = branded(v, app)
     // as the web app 1.0 draws them: a rounded picture (on a phone inside the page's 12dp margin,
     // one video per row), the avatar lined up with its edge, a bold title, the rows well apart
     val phone = LocalCompact.current
@@ -410,7 +428,7 @@ fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     Column(Modifier.fillMaxWidth().padding(horizontal = if (phone && !bleed) 12.dp else 0.dp)
         .warmOnPress(app, v).pressable(RoundedCornerShape(if (bleed) 0.dp else 18.dp), onLongClick = { menu.value = true }) { app.watch(v, queue) }.padding(bottom = if (bleed) 20.dp else if (phone) 22.dp else 32.dp)
         .let { m -> if (app.store.settings.value.dimWatched && app.current == Screen.Subs && app.store.lib.state.value.hist.any { it.id == v.id }) m.alpha(0.45f) else m }) {
-        if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = if (bleed) 0 else 16)
+        if (!app.store.settings.value.hideThumbs) Thumb(v, app, brand, Modifier.fillMaxWidth(), rounded = if (bleed) 0 else 16)
         Row(Modifier.padding(top = if (phone) 10.dp else 12.dp, start = if (bleed) 12.dp else 0.dp, end = if (bleed) 4.dp else 0.dp)) {
             if (v.channelId.isNotEmpty()) {
                 Avatar(channelAvatar(app, v.channelId, v.avatar), 36,
@@ -418,7 +436,7 @@ fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
                 Spacer(Modifier.width(12.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(titleOf(v, app), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(brandedTitle(v, brand), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(v.details(app, calm), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
@@ -434,15 +452,16 @@ fun VideoRow(v: Video, app: AppState, queue: List<Video> = emptyList(), extra: L
     if (app.dismissed(v)) return
     val calm = app.store.settings.value.calm
     val menu = remember { mutableStateOf(false) }
+    val brand = branded(v, app)
     // a narrow column (a small window, a split screen): the picture gives way so the title stays readable
     // (a BoxWithConstraints here put a sub-composition under every row, composed while the list measures: not for four small cores)
     Row(
         Modifier.fillMaxWidth().let { if (onClick == null) it.warmOnPress(app, v) else it }.pressable(RoundedCornerShape(16.dp), onLongClick = { menu.value = true }) { if (onClick != null) onClick() else app.watch(v, queue) }.padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         // big: YouTube's search results on a computer, a large picture and a larger title beside it
-        if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.thumbWidthIn(thumbWidth), rounded = if (big) 18 else 12)
+        if (!app.store.settings.value.hideThumbs) Thumb(v, app, brand, Modifier.thumbWidthIn(thumbWidth), rounded = if (big) 18 else 12)
         Column(Modifier.weight(1f).padding(start = if (big) 16.dp else 10.dp)) {
-            val title = titleOf(v, app)
+            val title = brandedTitle(v, brand)
             if (big) Text(title, fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             else Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(v.details(app, calm), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

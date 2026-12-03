@@ -114,6 +114,16 @@ class MainActivity : ComponentActivity() {
 
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
+    /**
+     * Compose's content capture offers the screen's text and boxes to a system service (Android's "content capture") and, while one listens,
+     * walks the whole tree of what is on screen at every change. Nothing in this app wants it. (Whether a service listens on the tablet is
+     * not known; the performance report's "Screen readers" line and profile kinds say which of the two tree walkers is the busy one.)
+     */
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    private fun noContentCapture() {
+        androidx.compose.ui.contentcapture.ContentCaptureManager.isEnabled = false
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // the navigation bar clear, the app's own colour under it: no grey band behind the three buttons
         enableEdgeToEdge(navigationBarStyle = androidx.activity.SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
@@ -127,6 +137,7 @@ class MainActivity : ComponentActivity() {
                 androidx.compose.runtime.snapshotFlow { listOf(state.playback.video?.id, state.playback.music, state.playback.withVideo, state.casting.link != null) },
             ) { _, _ -> }.collect { if (Build.VERSION.SDK_INT >= 26) runCatching { setPictureInPictureParams(pipParams()) } }
         }
+        noContentCapture()
         setContent {
             // not the bottom: the pages run under the clear navigation bar and keep their own last rows above it
             Box(Modifier.fillMaxSize().let { if (state.fullscreen || state.pip) it else it.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing.only(androidx.compose.foundation.layout.WindowInsetsSides.Top + androidx.compose.foundation.layout.WindowInsetsSides.Horizontal)) }) { App(state) }
