@@ -31,6 +31,7 @@ object FrameStats {
     private const val MS = 1_000_000L
     private const val LATE_NS = 17 * MS            // one frame of a 60 Hz panel (16.7 ms)
     private const val WORST = 5
+    private const val HIST_MS = 100                // frames are counted by whole milliseconds up to here (the last bucket: this long or more)
 
     /** frames counted by length and by the step that took longest: one for the whole run of the app, one for a part of the performance test */
     private class Counts {
@@ -41,15 +42,20 @@ object FrameStats {
         var over100 = 0L
         var over700 = 0L
         val byStep = LongArray(STEPS.size)
+        /** the same for the frames that missed a refresh of the screen (over 33 ms): the ones a person sees */
+        val byStep33 = LongArray(STEPS.size)
+        /** frames by length, rounded up to whole milliseconds: bucket i = "i ms or less" */
+        val hist = IntArray(HIST_MS + 1)
         val worstNs = LongArray(WORST)
         val worstStep = Array(WORST) { "" }
 
         fun add(total: Long, step: Int) {
             frames++
             totalNs += total
+            hist[minOf((total + MS - 1) / MS, HIST_MS.toLong()).toInt()]++
             if (total <= LATE_NS) return
             late++
-            if (total > 2 * LATE_NS) over33++
+            if (total > 2 * LATE_NS) { over33++; byStep33[step]++ }
             if (total > 100 * MS) over100++
             if (total > 700 * MS) over700++
             byStep[step]++
@@ -64,7 +70,17 @@ object FrameStats {
 
         /** the lines of the report: what the late frames spent most time on, and the slowest */
         fun steps(): List<Pair<String, Long>> = STEPS.indices.filter { byStep[it] > 0 }.sortedByDescending { byStep[it] }.map { STEPS[it].second to byStep[it] }
+        fun steps33(): List<Pair<String, Long>> = STEPS.indices.filter { byStep33[it] > 0 }.sortedByDescending { byStep33[it] }.map { STEPS[it].second to byStep33[it] }
         fun worst(): List<Pair<Long, String>> = (0 until WORST).filter { worstNs[it] > 0 }.map { worstNs[it] / MS to worstStep[it] }
+
+        /** how long a frame took, in ms, that [q] of the frames did not take longer than (0.5: the middle one, 0.9: nine in ten) */
+        fun quantileMs(q: Double): Long {
+            if (frames == 0L) return 0
+            val need = kotlin.math.ceil(frames * q).toLong().coerceAtLeast(1)
+            var cum = 0L
+            for (i in hist.indices) { cum += hist[i]; if (cum >= need) return i.toLong() }
+            return HIST_MS.toLong()
+        }
     }
 
     private val lock = Any()
@@ -126,6 +142,7 @@ object FrameStats {
             frames = c.frames, avgMs = if (c.frames > 0) c.totalNs / c.frames / MS else 0,
             late = c.late, over33 = c.over33, over100 = c.over100, over700 = c.over700,
             steps = c.steps(), worst = c.worst(),
+            medianMs = c.quantileMs(0.5), p90Ms = c.quantileMs(0.9), steps33 = c.steps33(),
         )
     }
 
