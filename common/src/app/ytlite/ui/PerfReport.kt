@@ -146,16 +146,27 @@ object PerfReport {
             if (p.video != null) append("The window meanwhile: ")
             frameLines(f).forEach { append(it).append('\n') }
         }
+        p.steps?.let { append(it.line()).append('\n') }
+        p.clocks?.let { append(it.line()).append('\n') }
+        p.profile?.lines()?.forEach { append(it).append('\n') }
     }
 
-    /** the same video under each setting: which dropped the fewest frames */
+    /**
+     * The same video under each setting: which dropped the fewest frames, or that none did (a difference under half a point is noise: the
+     * first real report had 0.0 % under all four and still named a "winner"), and how many frames the window drew meanwhile under each:
+     * a video on a TextureView makes the screen draw every video frame, on a SurfaceView it does not.
+     */
     private fun comparison(phases: List<PerfPhase>): String? {
         val c = phases.filter { it.config.isNotEmpty() && it.video != null && (it.video.rendered + it.video.dropped) > 0 }
         if (c.size < 2) return null
         fun rate(p: PerfPhase): Double = p.video!!.dropped.toDouble() / (p.video.rendered + p.video.dropped)
-        val best = c.minWith(compareBy<PerfPhase>({ rate(it) }, { -(it.video!!.meanEarlyMs ?: Double.NEGATIVE_INFINITY) }))
         val all = c.joinToString("; ") { "${it.config}: ${percent(it.video!!.dropped.toLong(), (it.video.rendered + it.video.dropped).toLong())} % dropped" }
-        return "The same video under each setting: $all. Fewest dropped frames: ${best.config}."
+        val spread = c.maxOf { rate(it) } - c.minOf { rate(it) }
+        val result = if (spread < 0.005) "No setting dropped noticeably more frames than another."
+            else "Fewest dropped frames: ${c.minWith(compareBy<PerfPhase>({ rate(it) }, { -(it.video!!.meanEarlyMs ?: Double.NEGATIVE_INFINITY) })).config}."
+        val windows = c.filter { it.frames != null }.joinToString("; ") { "${it.config}: ${it.frames!!.frames}" }
+        val screen = if (windows.isNotEmpty()) " Frames the window drew meanwhile (a high number: that picture setting makes the screen work for every video frame): $windows." else ""
+        return "The same video under each setting: $all. $result$screen"
     }
 
     /** what a reader should look at first */
@@ -163,8 +174,10 @@ object PerfReport {
         val out = mutableListOf<String>()
         for (p in phases) {
             val f = p.frames
-            if (p.video == null && f != null && f.frames >= 30 && f.latePercent >= 10)
-                out += "${p.title}: ${f.latePercent} % of the frames were late" + (f.steps.firstOrNull()?.let { ", most often slowest in: ${it.first}" } ?: "") + "."
+            // a scrolling part (also one with a video in the mini player); the window frames of a video's own page are only its few position updates
+            if ((p.video == null || p.scrolling) && f != null && f.frames >= 30 && (f.over33Tenths >= 50 || f.over100 >= 3))
+                out += "${p.title}: ${percent(f.over33, f.frames)} % of the frames took over 33 ms (a refresh of the screen missed; ${f.over100} over 100 ms)" +
+                    ((f.steps33.firstOrNull() ?: f.steps.firstOrNull())?.let { ", most often slowest in: ${it.first}" } ?: "") + "."
             val label = p.title + if (p.config.isNotEmpty()) " [${p.config}]" else ""
             p.firstPictureMs?.let { ms ->
                 if (ms < 0) out += "$label: no picture came."
@@ -176,7 +189,7 @@ object PerfReport {
             if (v.stalls > 0) out += "$label: stopped to buffer ${v.stalls} time(s), ${v.stallMs} ms in all (the network, unless dropped frames are high too)."
         }
         comparison(phases)?.let { out += it }
-        if (out.isEmpty()) out += "Nothing stood out: no scrolling part had 10 % late frames, no video dropped 2 % of its frames, nothing stopped to buffer."
+        if (out.isEmpty()) out += "Nothing stood out: no scrolling part missed a refresh on 5 % of its frames, no video dropped 2 % of its frames, nothing stopped to buffer."
         return out
     }
 

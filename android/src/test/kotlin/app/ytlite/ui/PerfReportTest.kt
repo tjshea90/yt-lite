@@ -26,15 +26,27 @@ class PerfReportTest {
         assertEquals(listOf("The window drew no frames (nothing on the screen changed)."), PerfReport.frameLines(FrameTimes()))
     }
 
-    @Test fun late_frames_come_with_their_step_and_the_slowest() {
+    @Test fun frames_that_missed_a_refresh_come_first_with_their_step_and_the_slowest() {
         val lines = PerfReport.frameLines(
-            FrameTimes(frames = 100, avgMs = 12, late = 5, over33 = 2, over100 = 1, over700 = 0, steps = listOf("layout" to 3L, "GPU commands" to 2L), worst = listOf(120L to "layout")),
+            FrameTimes(
+                frames = 100, avgMs = 12, late = 5, over33 = 2, over100 = 1, over700 = 0, medianMs = 9, p90Ms = 15,
+                steps = listOf("layout" to 3L, "GPU commands" to 2L), steps33 = listOf("layout" to 2L), worst = listOf(120L to "layout"),
+            ),
         )
-        assertEquals("The window drew 100 frames, 12 ms on average. Late (over 17 ms): 5 = 5.0 %; over 33 ms 2, over 100 ms 1, over 700 ms 0.", lines[0])
-        assertEquals("  The step that took longest in the late frames: layout (3), GPU commands (2)", lines[1])
-        assertEquals("  Slowest frames: 120 ms (layout)", lines[2])
-        // no late frames: no step lines
-        assertEquals(1, PerfReport.frameLines(FrameTimes(frames = 10, avgMs = 5)).size)
+        assertEquals("The window drew 100 frames, 12 ms on average (half took 9 ms or less, nine in ten 15 ms or less). Missed a refresh (over 33 ms): 2 = 2.0 %; over 100 ms 1, over 700 ms 0.", lines[0])
+        assertEquals("  Over the 60 Hz budget (over 17 ms): 5 = 5.0 % (often still shown on time).", lines[1])
+        assertEquals("  The step that took longest in the frames over 33 ms: layout (2)", lines[2])
+        assertEquals("  The step that took longest in the frames over 17 ms: layout (3), GPU commands (2)", lines[3])
+        assertEquals("  Slowest frames: 120 ms (layout)", lines[4])
+        // no late frames: no step lines; no median known (an older count): no spread in brackets
+        val calm = PerfReport.frameLines(FrameTimes(frames = 10, avgMs = 5))
+        assertEquals(2, calm.size)
+        assertFalse(calm[0].contains("half took"))
+    }
+
+    @Test fun over_33_ms_is_counted_in_tenths_of_a_percent() {
+        assertEquals(34, FrameTimes(frames = 958, over33 = 33).over33Tenths)
+        assertEquals(0, FrameTimes().over33Tenths)
     }
 
     @Test fun video_lines_tell_the_picture_the_stalls_and_the_drops() {
@@ -80,18 +92,38 @@ class PerfReportTest {
 
     @Test fun what_is_wrong_is_named_with_its_part() {
         val phases = listOf(
-            PerfPhase("Scrolling slowly", 15, frames = FrameTimes(frames = 200, avgMs = 30, late = 60, steps = listOf("layout" to 40L))),
-            PerfPhase("Few frames", 10, frames = FrameTimes(frames = 5, avgMs = 30, late = 5)),
+            PerfPhase("Scrolling slowly", 15, frames = FrameTimes(frames = 200, avgMs = 30, late = 60, over33 = 20, steps33 = listOf("layout" to 15L), steps = listOf("GPU commands" to 40L))),
+            PerfPhase("Few frames", 10, frames = FrameTimes(frames = 5, avgMs = 30, late = 5, over33 = 5)),
             PerfPhase("Video B", 45, video = video(2600, 100, stalls = 2, stallMs = 3000), videoId = "abcdefghijk", firstPictureMs = 6200, config = "default settings"),
             PerfPhase("Video C", 45, video = null, videoId = "abcdefghijk", firstPictureMs = -1),
         )
         val v = PerfReport.verdict(phases)
-        assertTrue(v.toString(), v.contains("Scrolling slowly: 30 % of the frames were late, most often slowest in: layout."))
+        assertTrue(v.toString(), v.contains("Scrolling slowly: 10.0 % of the frames took over 33 ms (a refresh of the screen missed; 0 over 100 ms), most often slowest in: layout."))
         assertFalse("under 30 frames is no basis", v.any { it.startsWith("Few frames") })
         assertTrue(v.toString(), v.contains("Video B [default settings]: 3.7 % of the frames were dropped."))
         assertTrue(v.toString(), v.any { it.startsWith("Video B [default settings]: stopped to buffer 2 time(s), 3000 ms in all") })
         assertTrue(v.toString(), v.contains("Video B [default settings]: the first picture took 6.2 s."))
         assertTrue(v.toString(), v.contains("Video C: no picture came."))
+    }
+
+    @Test fun frames_over_17_ms_alone_are_not_a_stutter() {
+        // the first real report: 958 frames, 54 % over the 60 Hz budget, 3.4 % over 33 ms, none over 100: smooth enough, and not flagged
+        val slow = PerfPhase("Scrolling slowly", 15, frames = FrameTimes(frames = 958, avgMs = 19, late = 519, over33 = 33, steps = listOf("recomposition and animation" to 251L)))
+        val v = PerfReport.verdict(listOf(slow))
+        assertEquals(v.toString(), 1, v.size)
+        assertTrue(v[0], v[0].startsWith("Nothing stood out"))
+        // five percent over 33 ms is a stutter; so are three frames over 100 ms
+        assertTrue(PerfReport.verdict(listOf(slow.copy(frames = slow.frames!!.copy(over33 = 48)))).single().startsWith("Scrolling slowly: 5.0 %"))
+        assertTrue(PerfReport.verdict(listOf(slow.copy(frames = slow.frames!!.copy(over100 = 3)))).single().startsWith("Scrolling slowly:"))
+    }
+
+    @Test fun a_scroll_with_a_video_in_the_mini_player_is_judged_by_its_window_frames_and_a_video_page_is_not() {
+        val frames = FrameTimes(frames = 1152, avgMs = 22, late = 748, over33 = 73, steps33 = listOf("GPU commands" to 50L))
+        val mini = PerfPhase("Scrolling the list while video A plays in the mini player", 22, frames = frames, video = video(569, 0), videoId = "abcdefghijk", scrolling = true)
+        val page = PerfPhase("Video A in the video page", 63, frames = FrameTimes(frames = 149, avgMs = 41, late = 149, over33 = 30, over100 = 10), video = video(1511, 0), videoId = "abcdefghijk", firstPictureMs = 2600)
+        val v = PerfReport.verdict(listOf(mini, page))
+        assertTrue(v.toString(), v.any { it.startsWith("Scrolling the list while video A plays in the mini player: 6.3 %") && it.endsWith("most often slowest in: GPU commands.") })
+        assertFalse("the video page's own few position updates are not a scroll", v.any { it.startsWith("Video A in the video page") })
     }
 
     @Test fun the_same_video_under_each_setting_is_compared() {
@@ -102,6 +134,35 @@ class PerfReportTest {
         assertEquals("The same video under each setting: default settings: 1.8 % dropped; Smoother video decoding ON: 0.1 % dropped. Fewest dropped frames: Smoother video decoding ON.", line)
         // one setting alone is no comparison
         assertFalse(PerfReport.verdict(listOf(a)).any { it.startsWith("The same video") })
+    }
+
+    @Test fun when_no_setting_dropped_more_no_winner_is_named_and_the_window_frames_are_told() {
+        // the first real report: 0.0 % under all four, 112 / 105 / 1771 / 105 frames drawn by the window; the old line named the TextureView
+        fun cfg(name: String, window: Long) = PerfPhase("Video B", 45, frames = FrameTimes(frames = window, avgMs = 30), video = video(2700, 0), videoId = "abcdefghijk", config = name)
+        val v = PerfReport.verdict(listOf(cfg("default settings", 112), cfg("Smoother video decoding ON", 105), cfg("Compatible video picture ON", 1771), cfg("default settings, second time", 105)))
+        val line = v.last()
+        assertTrue(line, line.contains("No setting dropped noticeably more frames than another."))
+        assertFalse(line, line.contains("Fewest dropped frames"))
+        assertTrue(line, line.contains("default settings: 112; Smoother video decoding ON: 105; Compatible video picture ON: 1771; default settings, second time: 105."))
+        // half a point or more is a difference again
+        val worse = PerfPhase("Video B", 45, video = video(2650, 50), videoId = "abcdefghijk", config = "Compatible video picture ON")
+        assertTrue(PerfReport.verdict(listOf(cfg("default settings", 112), worse)).last().contains("Fewest dropped frames: default settings."))
+    }
+
+    @Test fun a_part_tells_its_step_times_clocks_and_profile() {
+        val p = PerfPhase(
+            "Scrolling", 15, frames = FrameTimes(frames = 100, avgMs = 9),
+            steps = StepTimes(count = 900, avgUs = 3100, p95Us = 9400, maxUs = 61000, over8ms = 40, over16ms = 12),
+            clocks = ClockStats(readings = 7, cpuMin = 1100, cpuAvg = 1500, cpuMax = 1500),
+            profile = UiProfile(intervalMs = 20, samples = 10, busy = 5, kinds = listOf("text" to 4), leaves = listOf("android.text.StaticLayout.<init>" to 2)),
+        )
+        val text = PerfReport.phase(3, p)
+        for (s in listOf("The app's own scroll step", "900 steps, 3.1 ms on average, 95 in 100 took 9.4 ms or less, slowest 61.0 ms; over 8 ms: 40, over 16 ms: 12.",
+            "Clocks while this part ran (7 readings): CPU (core 0) lowest 1100 MHz, average 1500, highest 1500.", "Where the UI thread's time went", "text 80.0 %", "android.text.StaticLayout.<init> 40.0 %"))
+            assertTrue("'$s' in:\n$text", text.contains(s))
+        // without them the part is as before
+        val plain = PerfReport.phase(1, PerfPhase("x", 1, frames = FrameTimes(frames = 1)))
+        assertFalse(plain.contains("scroll step")); assertFalse(plain.contains("Clocks")); assertFalse(plain.contains("UI thread"))
     }
 
     @Test fun the_whole_report_has_its_parts_in_order() {
