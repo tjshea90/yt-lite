@@ -144,7 +144,9 @@ class MainActivity : ComponentActivity() {
             ) { _, _ -> }.collect { if (Build.VERSION.SDK_INT >= 26) runCatching { setPictureInPictureParams(pipParams()) } }
         }
         noContentCapture()
-        ComposeA11y.setting = { state.store.settings.value.skipReaderWork }
+        // the store belongs to the application: a lambda that read it through the activity would keep a destroyed activity alive in a static
+        val store = state.store
+        ComposeA11y.setting = { store.settings.value.skipReaderWork }
         setContent {
             ComposeA11yEffect() // Compose's screen-reader work is left out while no screen reader is on (Settings can bring it back)
             // not the bottom: the pages run under the clear navigation bar and keep their own last rows above it
