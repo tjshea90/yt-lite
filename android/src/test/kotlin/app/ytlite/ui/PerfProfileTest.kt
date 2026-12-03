@@ -83,6 +83,55 @@ class PerfProfileTest {
         assertEquals(listOf("The sampler took no samples."), UiProfile().lines())
     }
 
+    @Test fun the_tests_own_scroll_step_is_not_counted_as_work_of_the_app() {
+        val b = UiProfileBuilder(20)
+        // the slow scroll moves the list from its own frame callback: the harness (app.ytlite.ui.Perf...) sits OUTSIDE dispatchRawDelta
+        val harness = arrayOf(e("app.ytlite.ui.PerfScrolling\$slow\$1", "invoke"), e("app.ytlite.ui.PerfTest\$run\$2", "invokeSuspend"), e("android.os.Looper", "loop"))
+        // work in library code only (a lazy list measuring), under two dispatchRawDelta frames (the list's and the scrollable state's)
+        val library = arrayOf(
+            e("androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope", "measure"), e("androidx.compose.foundation.lazy.LazyListState", "dispatchRawDelta"),
+            e("androidx.compose.foundation.gestures.DefaultScrollableState", "dispatchRawDelta"),
+        ) + harness
+        // a card's own composable inside the same call
+        val card = arrayOf(
+            e("androidx.compose.runtime.ComposerImpl", "doCompose"), e("app.ytlite.ui.ComponentsKt", "VideoCard"),
+            e("androidx.compose.foundation.lazy.LazyListState", "dispatchRawDelta"),
+        ) + harness
+        repeat(3) { b.add(library) }
+        repeat(2) { b.add(card) }
+        val p = b.build()
+        assertEquals(5, p.busy)
+        val kinds = p.kinds.toMap()
+        assertEquals("only the two looks inside a card are this app's code", 2, kinds["this app's code"])
+        assertEquals(3, kinds["lazy list"])
+        assertEquals(listOf("ui.ComponentsKt.VideoCard" to 2), p.appFrames)
+        assertTrue(p.leaves.toString(), p.leaves.contains("androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope.measure" to 3))
+    }
+
+    @Test fun a_stack_without_the_scroll_call_is_read_whole() {
+        val b = UiProfileBuilder(20)
+        b.add(arrayOf(e("android.text.StaticLayout", "<init>"), e("app.ytlite.ui.PerfTest\$step", "run"), e("android.os.Looper", "loop")))
+        val p = b.build()
+        assertEquals(1, p.kinds.toMap()["this app's code"])
+        assertEquals(listOf("ui.PerfTest\$step.run" to 1), p.appFrames)
+    }
+
+    @Test fun garbage_collection_is_told_from_the_runtimes_counters_not_from_a_stack() {
+        // 39,322 KB = 38.4 MB
+        val gc = GcDelta(runs = 12, blockingRuns = 1, blockingMs = 14, allocatedKb = 39_322)
+        assertEquals("Garbage collection while this part ran: 12 collections, 1 of them made a thread wait (14 ms in all); the app allocated 38.4 MB.", gc.line())
+        val b = UiProfileBuilder(20)
+        b.add(arrayOf(e("java.lang.Daemons\$FinalizerDaemon", "runInternal"), e("java.lang.Thread", "run")))
+        b.add(arrayOf(e("android.os.MessageQueue", "nativePollOnce")))
+        val p = b.build().copy(gc = gc)
+        assertTrue("no stack kind is called garbage collection: " + p.kinds, p.kinds.none { it.first.contains("garbage") })
+        val lines = p.lines()
+        assertTrue(lines.toString(), lines.contains("  " + gc.line()))
+        assertTrue(lines.toString(), lines.last().contains("what that costs was not measured"))
+        assertEquals(listOf("The sampler took no samples.", gc.line()), UiProfile(gc = gc).lines())
+        assertEquals(listOf("The sampler took no samples."), UiProfile().lines())
+    }
+
     @Test fun the_sampler_keeps_a_bounded_number_of_names() {
         val b = UiProfileBuilder(20)
         // many different innermost frames cannot grow the maps without end

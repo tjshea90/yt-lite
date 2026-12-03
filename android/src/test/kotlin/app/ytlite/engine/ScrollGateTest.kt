@@ -15,7 +15,9 @@ class ScrollGateTest {
     @Before @After fun clean() = ScrollGate.reset()
 
     @Test fun a_lookup_is_not_held_when_no_list_has_moved() = runBlocking<Unit> {
-        withTimeout(2000) { ScrollGate.idle() }
+        // a long quiet time that is NOT waited for when nothing has moved: the gate must not hold a lookup "just in case"
+        ScrollGate.quietMs = 5_000
+        withTimeout(1000) { ScrollGate.idle() }
     }
 
     @Test fun a_lookup_waits_while_a_list_moves_and_goes_on_a_moment_after_it_stops() = runBlocking<Unit> {

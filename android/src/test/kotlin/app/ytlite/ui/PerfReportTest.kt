@@ -44,6 +44,14 @@ class PerfReportTest {
         assertFalse(calm[0].contains("half took"))
     }
 
+    @Test fun the_last_bucket_of_the_frame_lengths_is_told_as_more_than_99_ms_not_as_100_or_less() {
+        assertEquals("15 ms or less", PerfReport.upTo(15))
+        assertEquals("99 ms or less", PerfReport.upTo(99))
+        assertEquals("more than 99 ms", PerfReport.upTo(100))
+        val l = PerfReport.frameLines(FrameTimes(frames = 50, avgMs = 150, late = 50, over33 = 50, over100 = 40, medianMs = 140, p90Ms = 100))[0]
+        assertTrue(l, l.contains("(half took more than 99 ms, nine in ten more than 99 ms)"))
+    }
+
     @Test fun over_33_ms_is_counted_in_tenths_of_a_percent() {
         assertEquals(34, FrameTimes(frames = 958, over33 = 33).over33Tenths)
         assertEquals(0, FrameTimes().over33Tenths)
