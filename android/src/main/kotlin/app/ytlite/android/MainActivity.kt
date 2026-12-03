@@ -347,6 +347,8 @@ class MainActivity : ComponentActivity() {
         FrameStats.detach()
         state.perf.stop("the app left the screen")
         tube.platform.appOnScreen = false
+        // a fling that was under way when the app went away never reports its end (Compose pauses its frames meanwhile): the processor is let go here
+        CpuHold.scroll(false, applicationContext)
         // the resume point is kept every 15 s while a video plays: bring it up to the second before the files are written
         state.playback.saveResume()
         state.store.flush()

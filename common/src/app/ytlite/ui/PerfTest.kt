@@ -326,10 +326,22 @@ class PerfTest(private val app: AppState) {
     }
 
     /**
-     * The fast flicks again, once plain and straight after it once with one low-priority thread keeping a core busy ([Platform.holdCpu]): a scroll the
-     * app makes itself gets none of the touch boost a finger's does, and the flick parts ran at about 1.1 GHz of 2.0. The two follow each other because
-     * the order of the parts alone moved the slow scrolls' numbers before (the flicks of the first part are minutes earlier): a big drop from the plain
-     * one to the held one, with the clock up, says the clock was part of the cause. Test only: nothing like it is in the app's own work.
+     * The scroll boost forced on or off ([AppState.scrollBoostForced]) for the parts that must run one way or the other. The app asks for the boost
+     * only when a list starts to move, so a list that is moving right now (a finger flicking across the border of two parts) is told at once, or the
+     * first second or so of the part would carry the label of the part before it.
+     */
+    private fun boost(forced: Boolean?) {
+        app.scrollBoostForced = forced
+        if (ScrollGate.isMoving) runCatching { platform.boostCpu(app.scrollBoostOn()) }
+    }
+
+    /**
+     * The fast flicks again, three ways in a row: plain, with the app's own scroll boost (what a person gets with the setting at its default), and with
+     * one low-priority thread keeping a core busy all the time ([Platform.holdCpu]): a scroll the app makes itself gets none of the touch boost a finger's
+     * does, and the flick parts ran at about 1.1 GHz of 2.0. They follow each other, not minutes apart, because the order of the parts alone moved the
+     * slow scrolls' numbers before (the flicks of the first part are minutes earlier): a big drop from the plain one to the boosted or the held one, with
+     * the clock up, says the clock was part of the cause. The plain part and the boosted one are next to each other; the held one is a part later (the
+     * report says "a little apart"). The boost's own hold only lasts while a list moves; the held part's is the test's own and lasts the whole part.
      */
     private suspend fun flicksHeld() {
         val g = backOnList()
@@ -337,11 +349,11 @@ class PerfTest(private val app: AppState) {
         phase(PerfTitles.FLICKS_AGAIN, scrolling = true) { flickScroll(g, 6, tabsMove = true) }
         // the app's own boost on its own: the same flicks with the clock held up only while the list moves (what a person gets with the setting at its default)
         rewind(g)
-        app.scrollBoostForced = true
+        boost(true)
         try {
             phase(PerfTitles.FLICKS_BOOSTED, scrolling = true) { flickScroll(g, 6, tabsMove = true) }
         } finally {
-            app.scrollBoostForced = false
+            boost(false)
         }
         rewind(g)
         platform.holdCpu(true)
@@ -512,8 +524,7 @@ class PerfTest(private val app: AppState) {
      */
     private suspend fun fingerFlicks() {
         if (!TOUCH) throw PerfSkip("this device has no touch screen")
-        if (app.current != page || PerfScroll.target?.ready != true) { closeVideo(); backOnList() }
-        rewind(PerfScroll.target ?: throw PerfSkip("the list was gone"))
+        startPlace(listAgain())
         PerfTouch.seen = false
         PerfTouch.waiting = true
         handsOn = true
@@ -521,7 +532,7 @@ class PerfTest(private val app: AppState) {
         // a buzz as well, for a person who looked away (a tablet without a vibration motor says no and nothing happens)
         runCatching { platform.vibrate(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) }
         try {
-            ask = tr("Your turn: flick the list up and down with your finger, as you normally scroll. The test waits for you for 3 minutes.")
+            ask = tr("Your turn: flick the list with your finger as you normally scroll, mostly down the feed and back up. The test waits for you for 3 minutes. Back or Stop ends the whole test.")
             val t0 = Sys.monoMs()
             while (!PerfTouch.seen && Sys.monoMs() - t0 < FINGER_WAIT_MS) delay(50)
             if (!PerfTouch.seen) throw PerfSkip("nobody touched the tablet within ${FINGER_WAIT_MS / 60_000} minutes (this is the one step that needs a person)")
@@ -532,16 +543,37 @@ class PerfTest(private val app: AppState) {
             PerfTouch.waiting = false
             handsOn = false
             ask = ""
-            app.scrollBoostForced = false
+            boost(false)
         }
     }
 
-    /** one 15 s part of the finger step: the frames of the window, how long the list really moved, and the clock; the person goes on flicking across parts */
-    private suspend fun fingerPart(n: Int, of: Int, title: String, boost: Boolean) {
+    /**
+     * The list of the page in front with nothing open over it. A card touched in the middle of the flicking opened a video, whole or folded into the
+     * mini player (back arrow), and that video would go on playing under the parts that follow: it is closed first.
+     */
+    private suspend fun listAgain(): PerfList {
+        if (app.current == page && app.playback.video == null) PerfScroll.target?.takeIf { it.ready }?.let { return it }
+        closeVideo()
+        return backOnList()
+    }
+
+    /**
+     * Where the person starts: the list a little way down (two screens), so that a first flick downward is a scroll and never the pull from the top
+     * that reloads the page (a feed that reloads in the middle of the first part is not what the part is for).
+     */
+    private suspend fun startPlace(g: PerfList) {
+        rewind(g)
+        g.state.animateScrollBy(g.height() * 2f, tween(600, easing = LinearOutSlowInEasing))
+        delay(400)
+    }
+
+    /** one part of the finger step: the frames of the window, how long the list really moved, and the clock; the person goes on flicking across parts */
+    private suspend fun fingerPart(n: Int, of: Int, title: String, withBoost: Boolean) {
         // a card touched in the middle of the flicking opened a video: it is closed and the list brought back before the next part
-        if (app.current != page || PerfScroll.target?.ready != true) { closeVideo(); backOnList() }
-        val g = PerfScroll.target ?: throw PerfSkip("the list was gone")
-        app.scrollBoostForced = boost
+        val brought = app.current != page || app.playback.video != null || PerfScroll.target?.ready != true
+        val g = listAgain()
+        if (brought) startPlace(g)
+        boost(withBoost)
         phase(title, scrolling = true) {
             val t0 = Sys.monoMs()
             var looks = 0
@@ -551,14 +583,14 @@ class PerfTest(private val app: AppState) {
                 val left = FINGER_PART_MS - (Sys.monoMs() - t0)
                 if (left <= 0) break
                 ask = tr("Your turn, part") + " $n / $of: " + tr("keep flicking the list up and down") + " (${(left + 999) / 1000} s)"
-                if (app.current != page) { cut = Sys.monoMs() - t0; break }
+                if (app.current != page || app.playback.video != null) { cut = Sys.monoMs() - t0; break }
                 delay(100)
                 looks++
                 if (g.state.isScrollInProgress) moving++
             }
-            partNote = "Flicked by a person's finger; the test switched the scroll boost ${if (boost) "ON" else "OFF"} for this part. " +
+            partNote = "Flicked by a person's finger; the test switched the scroll boost ${if (withBoost) "ON" else "OFF"} for this part. " +
                 "The list was moving in $moving of $looks looks taken every 0.1 s (about ${moving / 10} s of ${FINGER_PART_MS / 1000})." +
-                if (cut >= 0) " The page was left after ${cut / 1000} s (a card or a tab was touched), so this part is shorter." else ""
+                if (cut >= 0) " The page was left or a video was opened after ${cut / 1000} s (a card or a tab was touched), so this part is shorter." else ""
         }
     }
 
@@ -789,7 +821,7 @@ class PerfTest(private val app: AppState) {
                 .append("; hide the tabs while scrolling ").append(if (set.autoHideNav) "on" else "off")
                 .append("; smoother video decoding ").append(if (set.asyncDecode) "on" else "off")
                 .append("; compatible video picture ").append(if (set.textureSurface) "on" else "off")
-                .append("; scroll boost ").append(when (set.scrollBoost) { null -> "automatic (" + (if (platform.weak) "on" else "off") + " on this device)"; true -> "on"; false -> "off" })
+                .append("; scroll boost ").append(when (set.scrollBoost) { null -> "automatic (" + (if (platform.lowRam) "on" else "off") + " on this device)"; true -> "on"; false -> "off" })
                 .append("; DeArrow ").append(if (set.dearrow) "on" else "off")
                 .append("; smart downloads ").append(if (set.smartDownloads) "on" else "off")
                 .append("; auto-save channels ").append(set.autoSave.size)

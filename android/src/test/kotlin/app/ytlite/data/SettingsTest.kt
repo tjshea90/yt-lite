@@ -31,7 +31,7 @@ class SettingsTest {
     }
 
     @Test fun the_scroll_boost_is_automatic_until_the_person_chooses_and_the_choice_round_trips() {
-        // null = automatic (on for a weak device, see ScrollGate.boostWanted): an old file without the key gets it, and a choice, either way, is kept
+        // null = automatic (on for a low-RAM device, see ScrollGate.boostWanted): an old file without the key gets it, and a choice, either way, is kept
         assertEquals(null, Settings().scrollBoost)
         assertEquals(null, storeJson.decodeFromString(Settings.serializer(), """{"longBuffer":true}""").scrollBoost)
         for (b in listOf(true, false)) {

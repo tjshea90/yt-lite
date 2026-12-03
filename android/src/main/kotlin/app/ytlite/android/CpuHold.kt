@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 
 /**
  * One thread of the lowest priority that only counts, so that one core is never idle and the governor (schedutil: the clock follows how busy the
@@ -13,17 +14,26 @@ import android.os.PowerManager
  * the test's experiment ([set]) and the scroll boost ([scroll], Settings → "Keep the processor fast while scrolling"). The thread runs while either
  * of them wants it and each one letting go leaves the other's want alone (the boost's delayed stop must not end the test's hold). It is a daemon,
  * ends by itself after 40 s whatever happens, and can never outlive the app.
+ *
+ * The main thread only flips two flags and posts one delayed message: the questions to the system (power saver? too hot?) and the starting of the
+ * thread's own work are asked from the thread itself, or guarded, so that a scroll never waits for the system's answer.
  */
 object CpuHold {
     private const val CAP_NS = 40_000_000_000L
     /** a flick is often followed by another, and a clock that fell back takes a while to climb again: the boost outlasts the scroll a little */
     private const val TAIL_MS = 400L
+    /** the thread looks at the power state when it starts and then this often (its own work, not the main thread's) */
+    private const val LOOK_NS = 2_000_000_000L
+    /** after "no" (power saver, or the system asks to cool down) the boost is not tried again for this long: no thread per scroll on a tablet that says no */
+    private const val AWAY_MS = 5_000L
 
     @Volatile private var spinner: Thread? = null
     @Volatile private var turns = 0L
     /** the test's hold ([set]) and the scroll boost ([scroll]): the thread runs while either is on */
     @Volatile private var held = false
     @Volatile private var scrolling = false
+    @Volatile private var app: Context? = null
+    @Volatile private var awayUntil = 0L
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private val stopLater = Runnable { setScrolling(false) }
 
@@ -35,32 +45,47 @@ object CpuHold {
     @Synchronized private fun update(change: () -> Unit) {
         change()
         if (!(held || scrolling)) { spinner = null; return }      // the thread sees this and ends
-        if (spinner?.isAlive == true) return                       // one at a time (a thread that ran out its 40 s is dead and does not count)
-        val t = Thread({
-            val me = Thread.currentThread()
-            val end = System.nanoTime() + CAP_NS
-            var x = 1.0
-            while (spinner === me && (held || scrolling) && System.nanoTime() < end) {
-                repeat(20_000) { x = x * 1.0000001 + 1e-9; if (x > 1e6) x = 1.0 }
-            }
-            turns += x.toLong()      // a read of the work: it cannot be removed as unused
-        }, "perf-cpu-hold")
+        if (spinner?.isAlive == true) return                       // one at a time (a thread that ran out its 40 s, or gave way, is dead and does not count)
+        val t = Thread({ spin(Thread.currentThread()) }, "perf-cpu-hold")
         t.isDaemon = true
         t.priority = Thread.MIN_PRIORITY
         spinner = t
-        t.start()
+        // a process short of memory can fail to make a thread (an OutOfMemoryError, "pthread_create failed"): the boost is a help, never a need, so it does without
+        try { t.start() } catch (_: Throwable) { spinner = null }
+    }
+
+    private fun spin(me: Thread) {
+        val end = System.nanoTime() + CAP_NS
+        var look = 0L                      // the first look is at once
+        var x = 1.0
+        while (spinner === me && (held || scrolling)) {
+            val now = System.nanoTime()
+            if (now >= end) break
+            if (now >= look) {
+                look = now + LOOK_NS
+                // only the boost gives way to power saver and to the system's call to cool down; the test's hold is an experiment that asked for it
+                if (!held && !spare()) { awayUntil = SystemClock.elapsedRealtime() + AWAY_MS; break }
+            }
+            repeat(20_000) { x = x * 1.0000001 + 1e-9; if (x > 1e6) x = 1.0 }
+        }
+        turns += x.toLong()      // a read of the work: it cannot be removed as unused
+    }
+
+    /** best effort: a failed read is "go on" */
+    private fun spare(): Boolean {
+        val pm = app?.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
+        return runCatching { !pm.isPowerSaveMode && pm.currentThermalStatus < PowerManager.THERMAL_STATUS_MODERATE }.getOrDefault(true)
     }
 
     /**
      * The scroll boost: [on] when the first list starts moving, off when the last one stops (ends [TAIL_MS] later). Not while the tablet is on
-     * power saver or has been told by the system to cool down. Called on the main thread.
+     * power saver or has been told by the system to cool down (the thread asks, see [spin]). Called on the main thread.
      */
     fun scroll(on: Boolean, c: Context) {
         main.removeCallbacks(stopLater)
         if (!on) { main.postDelayed(stopLater, TAIL_MS); return }
-        val pm = c.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        // best effort: a failed read is "go on"
-        val spare = runCatching { pm == null || (!pm.isPowerSaveMode && pm.currentThermalStatus < PowerManager.THERMAL_STATUS_MODERATE) }.getOrDefault(true)
-        if (spare) setScrolling(true)
+        app = c.applicationContext
+        if (SystemClock.elapsedRealtime() < awayUntil) return
+        setScrolling(true)
     }
 }

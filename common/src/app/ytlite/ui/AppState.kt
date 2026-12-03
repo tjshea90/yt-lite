@@ -85,8 +85,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
 
     /** the performance test's: the scroll boost forced on or off for the parts that must run one way or the other, whatever Settings says (null: Settings) */
     @Volatile var scrollBoostForced: Boolean? = null
-    /** whether a list that starts moving raises the processor's clock: the test's say, else Settings, else on where the device is a weak one */
-    fun scrollBoostOn(): Boolean = ScrollGate.boostWanted(scrollBoostForced, store.settings.value.scrollBoost, platform.weak)
+    /** whether a list that starts moving raises the processor's clock: the test's say, else Settings, else on where Android calls the device low-RAM (a Go tablet) */
+    fun scrollBoostOn(): Boolean = ScrollGate.boostWanted(scrollBoostForced, store.settings.value.scrollBoost, platform.lowRam)
 
     /** full screen on a wide screen: the comments beside the video */
     var fsComments by mutableStateOf(false)

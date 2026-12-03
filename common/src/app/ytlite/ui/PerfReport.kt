@@ -77,7 +77,7 @@ object PerfTitles {
     const val STAY_AGAIN = "Scrolling slowly, tabs stay in place, a second time (after the others)"
     const val HIDDEN = "Scrolling slowly, tabs hidden all the time"
     const val FLICKS = "Fast flicks, tabs hide and show"
-    const val FLICKS_AGAIN = "Fast flicks, tabs hide and show, a second time (after the others, straight before the held ones)"
+    const val FLICKS_AGAIN = "Fast flicks, tabs hide and show, a second time (after the others, just before the boosted and the held ones)"
     const val FLICKS_HELD = "Fast flicks, tabs hide and show, the CPU held busy by a low-priority thread"
     /** the same flicks with the app's own scroll boost (the clock held up only while a list moves) */
     const val FLICKS_BOOSTED = "Fast flicks, tabs hide and show, with the app's own scroll boost"
@@ -245,7 +245,9 @@ object PerfReport {
      * the pass with the tabs staying in place at three times the late frames of the pass in which they hide and show, and could not tell the tabs
      * on the screen from the order the passes ran in, so "stay" runs a second time after the others, and once with the tabs hidden the whole time.
      * The flicks with the CPU held busy say whether the clock that lags in a scroll the app makes itself is part of why flicks miss refreshes; they
-     * are set against plain flicks that ran straight before them (the first flicks are minutes earlier and the order alone moved numbers before).
+     * are set against the plain flicks that ran a little before them (the first flicks are minutes earlier and the order alone moved numbers before).
+     * The flicks with the app's own boost ran between those two. A clock that was already near the highest this report saw without the hold or the
+     * boost had nothing to be raised to: that is said instead of "it did not work".
      */
     fun scrollComparisons(phases: List<PerfPhase>): List<String> {
         fun part(title: String): PerfPhase? = phases.firstOrNull { it.title == title && (it.frames?.frames ?: 0L) >= 30L }
@@ -255,6 +257,9 @@ object PerfReport {
         }
         fun mhz(p: PerfPhase): Int = p.clocks?.takeIf { it.cpuMax > 0 }?.cpuAvg ?: 0
         fun cpu(p: PerfPhase): String = mhz(p).takeIf { it > 0 }?.let { ", CPU clock on average $it MHz" } ?: ""
+        // the highest clock any part of this report saw: what "already as fast as it gets" means on this device (nothing is assumed about the chip)
+        val top = phases.mapNotNull { it.clocks?.cpuMax }.maxOrNull() ?: 0
+        fun nearTop(m: Int): Boolean = top > 0 && m * 100L >= top * 93L
         val out = mutableListOf<String>()
         val bars = listOf(
             "tabs stay in place" to PerfTitles.STAY, "tabs hide and show" to PerfTitles.HIDE_SHOW,
@@ -270,69 +275,85 @@ object PerfReport {
         val first = part(PerfTitles.FLICKS)
         val again = part(PerfTitles.FLICKS_AGAIN)
         val held = part(PerfTitles.FLICKS_HELD)
+        val boosted = part(PerfTitles.FLICKS_BOOSTED)
         val plain = again ?: first
+        // the boosted flicks ran between the plain ones and the held ones, so those two are a little apart, not one straight after the other
+        val apart = if (boosted != null) "a little apart (the flicks with the app's own boost ran between them)" else "one straight after the other"
         if (plain != null && held != null) {
             val lead = when {
                 first != null && again != null ->
-                    "The same fast flicks three times, in the order they ran: ${share(first)}${cpu(first)}; minutes later, ${share(again)}${cpu(again)}; then, straight after that, with the CPU held busy by a low-priority thread: ${share(held)}${cpu(held)}."
+                    "The same fast flicks three times, in the order they ran: ${share(first)}${cpu(first)}; minutes later, ${share(again)}${cpu(again)}; then, ${if (boosted != null) "after the flicks with the app's own boost" else "straight after that"}, with the CPU held busy by a low-priority thread: ${share(held)}${cpu(held)}."
                 again != null ->
-                    "The same fast flicks without and with the CPU held busy by a low-priority thread, one straight after the other: ${share(again)}${cpu(again)}; then ${share(held)}${cpu(held)}."
+                    "The same fast flicks without and with the CPU held busy by a low-priority thread, $apart: ${share(again)}${cpu(again)}; then ${share(held)}${cpu(held)}."
                 else ->
                     "The same fast flicks without and with the CPU held busy by a low-priority thread (the plain ones minutes earlier, so only a big difference counts): ${share(plain)}${cpu(plain)}; then ${share(held)}${cpu(held)}."
             }
             val clock = if (mhz(plain) > 0 && mhz(held) > 0) {
-                if (mhz(held) * 100L < mhz(plain) * 105L) " The clock did not go up with the CPU held (${mhz(plain)} to ${mhz(held)} MHz): the hold did not work on this tablet, so this says nothing about the clock."
-                else " The clock went up with the CPU held (${mhz(plain)} to ${mhz(held)} MHz)."
+                when {
+                    mhz(held) * 100L >= mhz(plain) * 105L -> " The clock went up with the CPU held (${mhz(plain)} to ${mhz(held)} MHz)."
+                    nearTop(mhz(plain)) -> " The clock was already near the highest this report saw without the hold (${mhz(plain)} of $top MHz), so the hold had little to raise (${mhz(plain)} to ${mhz(held)} MHz): the clock was not what held these flicks back."
+                    else -> " The clock did not go up with the CPU held (${mhz(plain)} to ${mhz(held)} MHz): the hold did not work on this tablet, so this says nothing about the clock."
+                }
             } else " The clock was not readable, so it cannot be said whether the hold raised it."
             out += lead + clock + " A big drop from the plain flicks to the held ones with the clock up: the lagging clock is part of why flicks miss refreshes; no drop: it is not the cause." +
                 if (first != null && again != null) " The first two differing a lot: the order of the parts matters (warming up, heat) and the first cannot be set beside the later ones." else ""
         }
-        val boosted = part(PerfTitles.FLICKS_BOOSTED)
         if (plain != null && boosted != null) {
             val clock = if (mhz(plain) > 0 && mhz(boosted) > 0) {
-                if (mhz(boosted) * 100L < mhz(plain) * 105L) " The clock did not go up with the boost (${mhz(plain)} to ${mhz(boosted)} MHz): it did not work on this tablet."
-                else " The clock went up with the boost (${mhz(plain)} to ${mhz(boosted)} MHz)."
+                when {
+                    mhz(boosted) * 100L >= mhz(plain) * 105L -> " The clock went up with the boost (${mhz(plain)} to ${mhz(boosted)} MHz)."
+                    nearTop(mhz(plain)) -> " The clock was already near the highest this report saw without the boost (${mhz(plain)} of $top MHz), so it had little to raise (${mhz(plain)} to ${mhz(boosted)} MHz): the clock was not what held these flicks back."
+                    else -> " The clock did not go up with the boost (${mhz(plain)} to ${mhz(boosted)} MHz): it did not work on this tablet."
+                }
             } else " The clock was not readable, so it cannot be said whether the boost raised it."
             val most = held?.let { "; with the CPU held busy all the time, the most that can be had: ${share(it)}${cpu(it)}" } ?: ""
             out += "The same fast flicks with the app's own scroll boost (the clock is held up only while a list moves): ${share(boosted)}${cpu(boosted)}, against ${share(plain)}${cpu(plain)} without it$most." +
-                clock + " A clear drop from the plain flicks to the boosted ones: the boost works (it is on by default on a weak device); no drop: it gives nothing here."
+                clock + " A clear drop from the plain flicks to the boosted ones: the boost works (it is on by default on a low-RAM device like this one); no drop: it gives nothing here."
         }
-        fingerComparison(::part, ::share, ::mhz)?.let { out += it }
+        fingerComparison(::part, ::share, ::mhz, top)?.let { out += it }
         return out
     }
 
     /**
-     * The last step, a person's own finger on the list: 15 s with the boost forced off, 15 s on, 15 s off again (the second "off" is what one person's
-     * flicks vary by from one time to the next). Whether a real finger already gets a boost from the tablet itself (a touch boost the app's own
-     * scrolling never gets) shows in the clock without the app's boost, and decides whether the app's is needed at all.
+     * The last step, a person's own finger on the list: a part with the boost forced off, one on, one off again (the second "off" is what one
+     * person's flicks vary by from one time to the next). Whether a real finger already gets a fast clock without the app's boost (the tablet's
+     * own touch boost, or just a steady load) shows in the clock of the parts without it, and decides whether the app's boost is needed at all.
+     * A verdict about the boost is given only when the parts drew a similar number of frames (a list that moved much less in one part is not the
+     * same test), and says "both times" only when there were two parts without it. [top] is the highest clock any part of the report saw.
      */
-    private fun fingerComparison(part: (String) -> PerfPhase?, share: (PerfPhase) -> String, mhz: (PerfPhase) -> Int): String? {
+    private fun fingerComparison(part: (String) -> PerfPhase?, share: (PerfPhase) -> String, mhz: (PerfPhase) -> Int, top: Int): String? {
         val off1 = part(PerfTitles.FINGER_PLAIN)
         val on = part(PerfTitles.FINGER_BOOSTED)
         val off2 = part(PerfTitles.FINGER_PLAIN_AGAIN)
         val parts = listOf("boost off" to off1, "boost on" to on, "boost off again" to off2).mapNotNull { (n, p) -> p?.let { n to it } }
         if (parts.size < 2) return null
         fun clock(p: PerfPhase): String = mhz(p).takeIf { it > 0 }?.let { ", CPU clock on average $it MHz" } ?: ""
-        val told = parts.joinToString("; ") { "${it.first}: ${share(it.second)}, ${it.second.frames!!.frames} frames drawn${clock(it.second)}" }
+        // each part says how long it ran (one cut short by a card that was touched is shorter than the others)
+        val told = parts.joinToString("; ") { "${it.first} (${it.second.seconds} s): ${share(it.second)}, ${it.second.frames!!.frames} frames drawn${clock(it.second)}" }
         val offs = listOfNotNull(off1, off2)
+        val drawn = parts.map { it.second.frames!!.frames }
+        val similar = drawn.min() * 10L >= drawn.max() * 7L
         val verdict = if (on != null && offs.isNotEmpty()) {
             val a = on.frames!!.over33Tenths
             val low = offs.minOf { it.frames!!.over33Tenths }
             val high = offs.maxOf { it.frames!!.over33Tenths }
+            val than = if (offs.size >= 2) "both times without it" else "the time without it (one part only, so how much your flicks differ from one time to the next is not known)"
             when {
-                a * 10 <= low * 7 && low - a >= 20 -> "With the boost on, clearly fewer frames missed a refresh than both times without it: it helps under a finger too."
+                !similar -> "The parts drew different numbers of frames (${drawn.min()} to ${drawn.max()}): the list moved much more in some than in others, so they cannot be compared fairly."
+                a * 10 <= low * 7 && low - a >= 20 -> "With the boost on, clearly fewer frames missed a refresh than $than: it helps under a finger too."
                 a * 10 >= high * 13 && a - high >= 20 -> "With the boost on, clearly more frames missed a refresh than without it: here it did not help."
                 else -> "No clear difference between with and without the boost (one person's flicks differ from one time to the next, so only a big difference counts)."
             }
         } else ""
         val clocks = offs.map { mhz(it) }.filter { it > 0 }
-        val touch = if (clocks.isEmpty()) "" else {
+        val touch = if (clocks.isEmpty() || top <= 0) "" else {
             val avg = clocks.sum() / clocks.size
-            if (avg >= 1700) " Without the boost the clock already stayed high under a finger ($avg MHz on average): the tablet boosts for a touch by itself, so the app's boost adds little for a finger."
-            else if (avg <= 1400) " Without the boost the clock stayed low under a finger ($avg MHz on average): nothing raised it for a touch."
-            else " Without the boost the clock averaged $avg MHz under a finger."
+            val most = "the highest this report saw: $top"
+            if (avg * 100L >= top * 85L) " Without the boost the clock already averaged $avg MHz under a finger ($most): the tablet raised it for a touch by itself, or your flicks kept it busy; either way the app's boost has little left to add for a finger."
+            else if (avg * 100L <= top * 70L) " Without the boost the clock averaged only $avg MHz under a finger ($most; the moments between flicks are in the average): nothing kept it up."
+            else " Without the boost the clock averaged $avg MHz under a finger ($most)."
         }
-        return "Your finger on the list, 15 s each, in the order they ran (the boost was switched by the test, you did not know which was which): $told. $verdict$touch".trimEnd()
+        return "Your finger on the list, in the order the parts ran (the boost was switched by the test, you did not know which was which): $told. $verdict$touch".trimEnd()
     }
 
     /**

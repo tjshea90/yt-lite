@@ -260,6 +260,8 @@ class PerfReportTest {
         )
         val lines = PerfReport.scrollComparisons(parts)
         assertEquals(lines.toString(), 2, lines.size)
+        assertTrue(lines[0], lines[0].startsWith("The same fast flicks without and with the CPU held busy by a low-priority thread, a little apart (the flicks with the app's own boost ran between them): 23.0 % over 33 ms"))
+        assertFalse("the boosted flicks sit between them: " + lines[0], lines[0].contains("straight after"))
         val boost = lines[1]
         assertTrue(boost, boost.startsWith("The same fast flicks with the app's own scroll boost (the clock is held up only while a list moves): 6.6 % over 33 ms, 33.3 % over 17 ms, CPU clock on average 1850 MHz, " +
             "against 23.0 % over 33 ms, 50.0 % over 17 ms, CPU clock on average 1120 MHz without it; with the CPU held busy all the time, the most that can be had: 5.7 % over 33 ms"))
@@ -280,24 +282,27 @@ class PerfReportTest {
         val better = PerfReport.scrollComparisons(listOf(
             finger(PerfTitles.FINGER_PLAIN, 500, 60, 1000), finger(PerfTitles.FINGER_BOOSTED, 520, 15, 1900), finger(PerfTitles.FINGER_PLAIN_AGAIN, 480, 54, 1040),
         )).single()
-        assertTrue(better, better.startsWith("Your finger on the list, 15 s each, in the order they ran (the boost was switched by the test, you did not know which was which): " +
-            "boost off: 12.0 % over 33 ms, 24.0 % over 17 ms, 500 frames drawn, CPU clock on average 1000 MHz; boost on: 2.8 % over 33 ms, 5.7 % over 17 ms, 520 frames drawn, CPU clock on average 1900 MHz; " +
-            "boost off again: 11.2 % over 33 ms, 22.5 % over 17 ms, 480 frames drawn, CPU clock on average 1040 MHz."))
+        assertTrue(better, better.startsWith("Your finger on the list, in the order the parts ran (the boost was switched by the test, you did not know which was which): " +
+            "boost off (15 s): 12.0 % over 33 ms, 24.0 % over 17 ms, 500 frames drawn, CPU clock on average 1000 MHz; boost on (15 s): 2.8 % over 33 ms, 5.7 % over 17 ms, 520 frames drawn, CPU clock on average 1900 MHz; " +
+            "boost off again (15 s): 11.2 % over 33 ms, 22.5 % over 17 ms, 480 frames drawn, CPU clock on average 1040 MHz."))
         assertTrue(better, better.contains("clearly fewer frames missed a refresh than both times without it: it helps under a finger too."))
-        assertTrue(better, better.contains("Without the boost the clock stayed low under a finger (1020 MHz on average): nothing raised it for a touch."))
+        // the clock is judged against the highest this report saw (2000 here), not against numbers of one chip
+        assertTrue(better, better.contains("Without the boost the clock averaged only 1020 MHz under a finger (the highest this report saw: 2000; the moments between flicks are in the average): nothing kept it up."))
     }
 
-    @Test fun a_finger_that_already_gets_a_fast_clock_says_the_tablet_boosts_for_a_touch_by_itself() {
+    @Test fun a_finger_that_already_gets_a_fast_clock_says_the_boost_has_little_left_to_add_without_naming_a_cause() {
         val same = PerfReport.scrollComparisons(listOf(
             finger(PerfTitles.FINGER_PLAIN, 500, 14, 1900), finger(PerfTitles.FINGER_BOOSTED, 520, 13, 1990), finger(PerfTitles.FINGER_PLAIN_AGAIN, 480, 16, 1850),
         )).single()
         assertTrue(same, same.contains("No clear difference between with and without the boost"))
-        assertTrue(same, same.contains("the tablet boosts for a touch by itself, so the app's boost adds little for a finger."))
+        assertTrue(same, same.contains("Without the boost the clock already averaged 1875 MHz under a finger (the highest this report saw: 2090)"))
+        assertTrue(same, same.contains("the tablet raised it for a touch by itself, or your flicks kept it busy; either way the app's boost has little left to add for a finger."))
+        assertFalse("a cause is not claimed: $same", same.contains("boosts for a touch by itself"))
         val worse = PerfReport.scrollComparisons(listOf(
-            finger(PerfTitles.FINGER_PLAIN, 500, 10, 1500), finger(PerfTitles.FINGER_BOOSTED, 500, 60, 1500), finger(PerfTitles.FINGER_PLAIN_AGAIN, 500, 12, 1500),
+            finger(PerfTitles.FINGER_PLAIN, 500, 10, 1500), finger(PerfTitles.FINGER_BOOSTED, 500, 60, 1990), finger(PerfTitles.FINGER_PLAIN_AGAIN, 500, 12, 1500),
         )).single()
         assertTrue(worse, worse.contains("clearly more frames missed a refresh than without it: here it did not help."))
-        assertTrue(worse, worse.contains("Without the boost the clock averaged 1500 MHz under a finger."))
+        assertTrue(worse, worse.contains("Without the boost the clock averaged 1500 MHz under a finger (the highest this report saw: 2090)."))
     }
 
     @Test fun a_finger_part_that_drew_too_few_frames_is_not_compared_and_one_part_alone_is_nothing() {
@@ -306,8 +311,53 @@ class PerfReportTest {
         assertEquals(emptyList<String>(), PerfReport.scrollComparisons(listOf(finger(PerfTitles.FINGER_PLAIN, 500, 60))))
         // two parts are enough to be told side by side; the verdict about the boost waits for one with it and one without
         val two = PerfReport.scrollComparisons(listOf(finger(PerfTitles.FINGER_PLAIN, 500, 60), finger(PerfTitles.FINGER_PLAIN_AGAIN, 500, 58))).single()
-        assertTrue(two, two.contains("boost off: 12.0 % over 33 ms") && two.contains("boost off again: 11.6 % over 33 ms"))
+        assertTrue(two, two.contains("boost off (15 s): 12.0 % over 33 ms") && two.contains("boost off again (15 s): 11.6 % over 33 ms"))
         assertFalse(two, two.contains("clearly") || two.contains("No clear difference"))
+    }
+
+    @Test fun a_finger_verdict_needs_parts_that_drew_a_similar_number_of_frames() {
+        // the list moved much less in the part with the boost: fewer misses there prove nothing
+        val uneven = PerfReport.scrollComparisons(listOf(
+            finger(PerfTitles.FINGER_PLAIN, 500, 60, 1000), finger(PerfTitles.FINGER_BOOSTED, 200, 5, 1900), finger(PerfTitles.FINGER_PLAIN_AGAIN, 480, 54, 1040),
+        )).single()
+        assertTrue(uneven, uneven.contains("The parts drew different numbers of frames (200 to 500): the list moved much more in some than in others, so they cannot be compared fairly."))
+        assertFalse(uneven, uneven.contains("clearly") || uneven.contains("No clear difference"))
+        // the frames are still told, and so is the clock
+        assertTrue(uneven, uneven.contains("200 frames drawn"))
+    }
+
+    @Test fun with_one_part_without_the_boost_it_is_not_called_both_times() {
+        val one = PerfReport.scrollComparisons(listOf(finger(PerfTitles.FINGER_PLAIN, 500, 60, 1000), finger(PerfTitles.FINGER_BOOSTED, 520, 15, 1900))).single()
+        assertTrue(one, one.contains("clearly fewer frames missed a refresh than the time without it (one part only, so how much your flicks differ from one time to the next is not known): it helps under a finger too."))
+        assertFalse(one, one.contains("both times"))
+    }
+
+    @Test fun a_part_cut_short_says_how_long_it_ran() {
+        val short = PerfPhase(PerfTitles.FINGER_PLAIN_AGAIN, 6, frames = FrameTimes(frames = 400, avgMs = 12, late = 100, over33 = 40), scrolling = true)
+        val long = finger(PerfTitles.FINGER_PLAIN, 500, 60)
+        val line = PerfReport.scrollComparisons(listOf(long, short)).single()
+        assertTrue(line, line.contains("boost off (15 s): 12.0 % over 33 ms") && line.contains("boost off again (6 s): 10.0 % over 33 ms"))
+        assertFalse(line, line.contains("15 s each"))
+    }
+
+    @Test fun a_clock_that_was_already_near_the_highest_is_not_called_a_boost_that_did_not_work() {
+        // plain 1950 MHz, boost 1990 (the highest the report saw is 2090): nothing was left to raise
+        val line = PerfReport.scrollComparisons(listOf(scroll(PerfTitles.FLICKS_AGAIN, 200, 30, 100, cpuAvg = 1950), scroll(PerfTitles.FLICKS_BOOSTED, 200, 28, 100, cpuAvg = 1990))).single()
+        assertTrue(line, line.contains("The clock was already near the highest this report saw without the boost (1950 of 2090 MHz), so it had little to raise (1950 to 1990 MHz): the clock was not what held these flicks back."))
+        assertFalse(line, line.contains("it did not work on this tablet"))
+        val held = PerfReport.scrollComparisons(listOf(scroll(PerfTitles.FLICKS_AGAIN, 200, 30, 100, cpuAvg = 1950), scroll(PerfTitles.FLICKS_HELD, 200, 28, 100, cpuAvg = 1990))).single()
+        assertTrue(held, held.contains("The clock was already near the highest this report saw without the hold (1950 of 2090 MHz), so the hold had little to raise"))
+        assertFalse(held, held.contains("the hold did not work on this tablet"))
+    }
+
+    @Test fun the_three_flicks_say_the_held_ones_came_after_the_boosted_ones_when_there_were_boosted_ones() {
+        val parts = listOf(
+            scroll(PerfTitles.FLICKS, 200, 48, 100, cpuAvg = 1100), scroll(PerfTitles.FLICKS_AGAIN, 200, 46, 100, cpuAvg = 1120),
+            scroll(PerfTitles.FLICKS_BOOSTED, 210, 14, 70, cpuAvg = 1850), scroll(PerfTitles.FLICKS_HELD, 210, 12, 60, cpuAvg = 1990),
+        )
+        val three = PerfReport.scrollComparisons(parts)[0]
+        assertTrue(three, three.contains("minutes later, 23.0 % over 33 ms, 50.0 % over 17 ms, CPU clock on average 1120 MHz; then, after the flicks with the app's own boost, with the CPU held busy by a low-priority thread: 5.7 % over 33 ms"))
+        assertFalse(three, three.contains("straight after"))
     }
 
     private fun profiled(title: String, samples: Int, busy: Int, bridge: Int?) = PerfPhase(

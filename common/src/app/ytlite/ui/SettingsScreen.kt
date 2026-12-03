@@ -400,7 +400,7 @@ private fun SettingsRows(
         }
         if (touch && android) r.row("display", tr("Keep the processor fast while scrolling") + " boost clock cpu governor flick stutter jank battery") {
             Toggle(tr("Keep the processor fast while scrolling"), tr("A small tablet lets its processor run slow while a list moves, and a fast flick then drops frames. On: it is kept fast while you scroll, and a moment after. Uses a little more battery; not while the power saver is on or the tablet is hot"),
-                ScrollGate.boostWanted(null, s.scrollBoost, app.platform.weak)) { b -> set { it.copy(scrollBoost = b) } }
+                ScrollGate.boostWanted(null, s.scrollBoost, app.platform.lowRam)) { b -> set { it.copy(scrollBoost = b) } }
         }
         if (touch) r.row("display", tr("Search box at the bottom") + tr("Within reach of your thumb")) {
             Toggle(tr("Search box at the bottom"), tr("Within reach of your thumb"), s.searchAtBottom) { b -> set { it.copy(searchAtBottom = b) } }

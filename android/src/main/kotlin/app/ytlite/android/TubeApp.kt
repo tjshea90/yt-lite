@@ -104,6 +104,10 @@ class AndroidPlatform(private val app: Application) : Platform {
         val am = app.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         Runtime.getRuntime().maxMemory() <= 300L * 1024 * 1024 || am.isLowRamDevice
     }
+    /** what Android itself says: a Go device (the scroll boost's default) */
+    override val lowRam: Boolean by lazy {
+        (app.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
+    }
     private val playerLazy = lazy {
         runCatching { (app as TubeApp).state.store.settings.value.let { AndroidPlayer.longBuffer = it.longBuffer; AndroidPlayer.textureSurface = it.textureSurface } }
         AndroidPlayer(app).also { it.onScreen(appOnScreen) }

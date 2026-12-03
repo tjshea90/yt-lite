@@ -26,6 +26,8 @@ interface Platform {
     val cacheDir: Path
     /** a device with little memory (small TV sticks): lighter pictures, fewer animations */
     val weak: Boolean get() = false
+    /** a device Android itself calls low-RAM (the Go edition): the scroll boost is on for it unless the person says otherwise; elsewhere it is off (measured on one tablet of this kind only) */
+    val lowRam: Boolean get() = weak
     /** videos can be saved to watch without internet (every app does; a platform without it can say so) */
     val canDownload: Boolean get() = true
     val player: VideoPlayer
