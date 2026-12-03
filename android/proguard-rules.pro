@@ -19,6 +19,8 @@
 
 # ComposeA11y (leaves Compose's screen-reader work out while no screen reader is on) reaches two fields and two methods of Compose by name; a Compose
 # update that moves them makes ComposeA11yTest fail, and these rules keep R8 from renaming or dropping them in the meantime
+-keepnames class androidx.compose.ui.platform.AndroidComposeView
+-keepnames class androidx.compose.ui.platform.AndroidComposeViewAccessibilityDelegateCompat
 -keepclassmembers class androidx.compose.ui.platform.AndroidComposeView {
     private androidx.compose.ui.platform.AndroidComposeViewAccessibilityDelegateCompat composeAccessibilityDelegate;
 }

@@ -12,7 +12,8 @@ package app.ytlite.engine
  * What the app can do is look at what is on: a screen reader gives its feedback by speaking, by vibrating, by tones or on a braille display (or asks
  * for touch exploration), and only that needs the screen described after every change. Services that give none of those (a helper that draws, taps
  * or watches windows) do not need it from this app; their own calls for the screen's content are answered whenever they ask, with or without the
- * work. So the work is left out unless a screen reader is on, and Settings can bring it back.
+ * work. What they do not get while it is left out is this app's events about its own cards, so a service that follows the screen's content without
+ * speaking (Switch Access, Voice Access) loses that: the work is left out unless a screen reader is on, and Settings brings it back for good.
  */
 object A11yLite {
     /** AccessibilityServiceInfo.FEEDBACK_SPOKEN (1) | HAPTIC (2) | AUDIBLE (4) | BRAILLE (32); GENERIC (16) and VISUAL (8) are what helpers and flashing alerts use */

@@ -7,8 +7,9 @@ import org.junit.Test
 
 /**
  * When the app leaves Compose's screen-reader work out. The numbers are AccessibilityServiceInfo's own constants (FEEDBACK_SPOKEN 1, HAPTIC 2,
- * AUDIBLE 4, VISUAL 8, GENERIC 16, BRAILLE 32, ALL_MASK -1), so this runs without a device. The two helper services of the owner's tablet declare
- * "generic" feedback (read from their configuration files, which are in the owner's other repositories).
+ * AUDIBLE 4, VISUAL 8, GENERIC 16, BRAILLE 32, ALL_MASK -1), so this runs without a device. The launcher helper of the owner's tablet declares
+ * "generic" feedback (read from its configuration file, which is in the owner's other repository); the floating phone declared generic feedback until
+ * LinkMeter 0.2.214 and declares none now, so Android lists it to no other app at all.
  */
 class A11yLiteTest {
     private val generic = 16
@@ -54,8 +55,8 @@ class A11yLiteTest {
         assertTrue(A11yLite.words(true, false, emptyList()).startsWith("nothing to skip"))
     }
 
-    @Test fun every_sequence_of_states_agrees_with_the_words() {
-        // 2 x 2 x (all subsets of the six feedback bits and the mask) services, by hand: the decision and its words never disagree
+    @Test fun the_words_agree_with_the_decision_for_every_combination_of_two_services() {
+        // 2 x 2 x 8 x 8 combinations (each service one of: none, one of the six bits, the whole mask): the decision and its words never disagree
         val kinds = listOf(0, 1, 2, 4, 8, 16, 32, -1)
         for (setting in listOf(true, false)) for (touch in listOf(true, false)) for (a in kinds) for (b in kinds) {
             val list = listOf(a, b)

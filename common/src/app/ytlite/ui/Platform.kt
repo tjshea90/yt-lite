@@ -126,8 +126,6 @@ interface Platform {
      * later. Nothing where there is no such thing (a computer).
      */
     fun boostCpu(on: Boolean) {}
-    /** the Settings switch "Skip the screen-reader work" moved: Android puts it in force at once (ComposeA11y); nothing where there is no such thing */
-    fun a11yLiteChanged() {}
 }
 
 data class PlayerState(

@@ -189,8 +189,8 @@ data class Settings(
      */
     val scrollBoost: Boolean? = null,
     /**
-     * Android: leave Compose's screen-reader work out while no screen reader is on ([app.ytlite.engine.A11yLite], ComposeA11y.kt). On the tablet it was a
-     * third of the UI thread while scrolling, because two helper services are switched on that read nothing aloud. On unless the person says otherwise;
+     * Android: leave Compose's screen-reader work out while no screen reader is on ([app.ytlite.engine.A11yLite], ComposeA11y.kt). On the tablet it was 8 to
+     * 37 % of the UI thread while scrolling (one test), because two helper services are switched on that read nothing aloud. On unless the person says otherwise;
      * a screen reader (speech, vibration, tones, braille, touch exploration) always gets it.
      */
     val skipReaderWork: Boolean = true,

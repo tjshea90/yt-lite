@@ -403,8 +403,8 @@ private fun SettingsRows(
                 ScrollGate.boostWanted(null, s.scrollBoost, app.platform.lowRam)) { b -> set { it.copy(scrollBoost = b) } }
         }
         if (touch && android) r.row("display", tr("Skip the screen-reader work") + " accessibility talkback semantics screen reader helper service compose scroll jank battery") {
-            Toggle(tr("Skip the screen-reader work"), tr("Android tells every app when any accessibility helper is switched on (a floating button, a launcher helper, TalkBack), and the app then describes each card on the screen to it after every scroll step: about a third of a small tablet's scrolling time. On: that is left out unless a screen reader (speech, vibration, tones, braille or touch exploration) is on. Off: always done"),
-                s.skipReaderWork) { b -> set { it.copy(skipReaderWork = b) }; app.platform.a11yLiteChanged() }
+            Toggle(tr("Skip the screen-reader work"), tr("Android tells every app when any accessibility helper is switched on (a floating button, a launcher helper, TalkBack), and the app then describes each card on the screen to it after every scroll step: 8 to 37 % of a small tablet's UI-thread time while scrolling in one test. On: that is left out unless a screen reader (speech, vibration, tones, braille or touch exploration) is on. Off: always done (leave it off if you use Switch Access or Voice Access)"),
+                s.skipReaderWork) { b -> set { it.copy(skipReaderWork = b) } }
         }
         if (touch) r.row("display", tr("Search box at the bottom") + tr("Within reach of your thumb")) {
             Toggle(tr("Search box at the bottom"), tr("Within reach of your thumb"), s.searchAtBottom) { b -> set { it.copy(searchAtBottom = b) } }

@@ -401,6 +401,7 @@ class PerfReportTest {
         assertTrue(v.toString(), v.first().startsWith("The screen-reader bridge took 37.2 % of the UI thread's time (55.0 % of its busy time) in \"Watched from inside: scrolling slowly, tabs stay in place\""))
         assertTrue(v.first(), v.first().contains("From 1.7.0 the app leaves that work out in its main window unless a screen reader is on"))
         assertTrue(v.first(), v.first().contains("where it says OFF and this share is still large, the cut did not reach what was sampled"))
+        assertTrue(v.first(), v.first().contains("says what it was when the test started"))
         assertFalse(v.first(), v.first().contains("cannot switch that off"))
         // a finding, so "nothing stood out" is not said
         assertFalse(v.toString(), v.any { it.startsWith("Nothing stood out") })

@@ -237,9 +237,9 @@ object PerfReport {
         val n = pr.kinds.first { it.first == UiProfileBuilder.KIND_BRIDGE }.second.toLong()
         return "The screen-reader bridge took ${percent(n, pr.samples.toLong())} % of the UI thread's time (${percent(n, pr.busy.toLong())} % of its busy time) in \"${p.title}\": " +
             "Compose walks everything on the screen after every change and tells the accessibility service(s) that are switched on (the head's \"Screen readers\" line names them). " +
-            "From 1.7.0 the app leaves that work out in its main window unless a screen reader is on or the Settings switch \"Skip the screen-reader work\" is off, and the head's \"Compose's screen-reader work\" line says what happened in this run: " +
+            "From 1.7.0 the app leaves that work out in its main window unless a screen reader is on or the Settings switch \"Skip the screen-reader work\" is off, and the head's \"Compose's screen-reader work\" line says what it was when the test started: " +
             "where it says ON, switching those services off in Android Settings > Accessibility and running the test again shows what they cost; " +
-            "where it says OFF and this share is still large, the cut did not reach what was sampled (a dialog or pop-up window keeps Compose's own handling)."
+            "where it says OFF and this share is still large, the cut did not reach what was sampled (a dialog or pop-up window keeps Compose's own handling, and a service that asks for the screen's content itself is answered whatever the switch says)."
     }
 
     /**

@@ -147,6 +147,8 @@ class MainActivity : ComponentActivity() {
         // the store belongs to the application: a lambda that read it through the activity would keep a destroyed activity alive in a static
         val store = state.store
         ComposeA11y.setting = { store.settings.value.skipReaderWork }
+        // the value belongs to the person (switching person replaces the whole settings value without a click on the switch): look again whenever it changes
+        lifecycleScope.launch { store.settings.state.map { it.skipReaderWork }.distinctUntilChanged().collect { ComposeA11y.changed() } }
         setContent {
             ComposeA11yEffect() // Compose's screen-reader work is left out while no screen reader is on (Settings can bring it back)
             // not the bottom: the pages run under the clear navigation bar and keep their own last rows above it

@@ -262,7 +262,6 @@ class AndroidPlatform(private val app: Application) : Platform {
     override fun compilation() = Compilation.line()
     override fun holdCpu(on: Boolean) = CpuHold.set(on)
     override fun boostCpu(on: Boolean) = CpuHold.scroll(on, app)
-    override fun a11yLiteChanged() = ComposeA11y.changed()
 
     override fun keepScreenOn(on: Boolean) {
         val a = activity ?: return
