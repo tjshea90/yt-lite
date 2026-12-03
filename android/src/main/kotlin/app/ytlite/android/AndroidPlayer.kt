@@ -223,11 +223,12 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     /** the captions, drawn by a view of ours over the video in place of the PlayerView's own (see [youTubeLook]) */
     private var captions: SubtitleView? = null
 
+    /** every decoder of the device, listed once: a MediaCodecList is a call to the media service that asks the chip's codecs one by one (it ran twice, on first play) */
+    private val decoders by lazy { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { !it.isEncoder } }
+
     /** codec families this phone decodes in hardware, best first */
     private val codecs: List<String> by lazy {
-        val hw = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
-            .filter { !it.isEncoder && isHardware(it) }
-            .flatMap { it.supportedTypes.toList() }.map { it.lowercase() }.toSet()
+        val hw = decoders.filter { isHardware(it) }.flatMap { it.supportedTypes.toList() }.map { it.lowercase() }.toSet()
         buildList {
             // a weak device decodes AV1 and VP9 in hardware on paper, yet stutters on them (#99): H.264 first there
             if (weak) add("h264")
@@ -238,10 +239,14 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         }.distinct()
     }
 
-    private val decoders by lazy { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { !it.isEncoder } }
-
-    /** the screen in pixels (a TV's panel, not its smaller menu resolution) */
-    private val screen by lazy { Util.getCurrentDisplayModeSize(ctx) }
+    /** the size and rate limits of the hardware decoders of one type, read once (getCapabilitiesForType copies them on every call); null = the decoder did not say */
+    private val capsOf = java.util.concurrent.ConcurrentHashMap<String, List<MediaCodecInfo.VideoCapabilities?>>()
+    private fun limits(type: String): List<MediaCodecInfo.VideoCapabilities?> = capsOf.getOrPut(type) {
+        decoders.filter { c -> isHardware(c) && c.supportedTypes.any { it.equals(type, true) } }
+            .map { c -> runCatching { c.getCapabilitiesForType(type).videoCapabilities }.getOrNull() }
+    }
+    /** the answer for a type, size and frame rate: the same few combinations come up for every video, and a stream is asked about ~25 formats */
+    private val taken = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
     /**
      * Whether a hardware decoder takes this size at this frame rate (some devices freeze on 8K, and software decoding 1080p stutters on a
@@ -250,14 +255,17 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private fun decodes(f: Format): Boolean {
         val type = when (f.codecFamily) { "av1" -> "video/av01"; "vp9" -> "video/x-vnd.on2.vp9"; "h264" -> "video/avc"; else -> return true }
         if (f.width <= 0 || f.height <= 0) return true
-        return decoders.any { c ->
-            isHardware(c) && type in c.supportedTypes.map { it.lowercase() } &&
-                runCatching {
-                    val v = c.getCapabilitiesForType(type).videoCapabilities ?: return@runCatching true
+        return taken.getOrPut("$type ${f.width}x${f.height}@${f.fps}") {
+            limits(type).any { v ->
+                v == null || runCatching {
                     if (f.fps > 0) v.areSizeAndRateSupported(f.width, f.height, f.fps.toDouble()) else v.isSizeSupported(f.width, f.height)
                 }.getOrDefault(true)
+            }
         }
     }
+
+    /** the screen in pixels (a TV's panel, not its smaller menu resolution) */
+    private val screen by lazy { Util.getCurrentDisplayModeSize(ctx) }
 
     /** whether the picture is worth sending to the panel (short sides, up to a quarter over: see [Quality.fitsPanel]): what "Best available" holds to */
     private fun fitsScreen(f: Format): Boolean = Quality.fitsPanel(f, if (screen.x <= 0 || screen.y <= 0) 0 else minOf(screen.x, screen.y))
@@ -338,6 +346,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         runCatching {
             (ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).registerDefaultNetworkCallback(netCallback)
         }
+        // the first video of the run used to wait on the system's codec list (and the one thing it decides, the picture's size): read now, off the main thread
+        Thread({ runCatching { codecs; limits("video/avc"); limits("video/x-vnd.on2.vp9") } }, "codec-list").apply { isDaemon = true }.start()
         exo.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
                 if (exo.isPlaying) lastPos = exo.currentPosition

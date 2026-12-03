@@ -93,4 +93,7 @@ object Infos {
         if (kept != null && Sys.nowMs() - kept.first < 30 * 60_000L) return
         request(scope, id).invokeOnCompletion { }
     }
+
+    /** everything kept (the system is short of memory) */
+    fun clear() { done.clear() }
 }

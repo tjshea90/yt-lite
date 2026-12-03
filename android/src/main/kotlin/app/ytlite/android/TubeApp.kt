@@ -8,7 +8,10 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import android.content.pm.PackageManager
 import app.ytlite.engine.Cipher
+import app.ytlite.engine.Net
 import app.ytlite.engine.SolverChain
+import app.ytlite.ui.Infos
+import app.ytlite.ui.Streams
 import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -41,6 +44,8 @@ class TubeApp : Application() {
     override fun onCreate() {
         super.onCreate()
         platform = AndroidPlatform(this)
+        // the one HTTP client (building it reads the system's certificate store) is made here, beside the start-up, not by whoever asks first on the main thread
+        Thread({ runCatching { Net.client } }, "net-warm").apply { isDaemon = true }.start()
     }
 
     /** 2 GB tablet: hand memory back as soon as the system asks (decoded images are the biggest thing that can be dropped) */
@@ -49,6 +54,8 @@ class TubeApp : Application() {
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             runCatching { coil3.SingletonImageLoader.get(this).memoryCache?.clear() }
             Cipher.solver?.trim()
+            // what was asked for ahead of time (the next video's links and page: up to 12 and 30 of them) is asked again when it is wanted
+            Streams.clear(); Infos.clear()
         }
     }
 }
