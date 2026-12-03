@@ -111,7 +111,7 @@ class UiProfileBuilder(private val intervalMs: Int) {
     private val leaves = HashMap<String, Int>()
     private val appFrames = HashMap<String, Int>()
 
-    fun add(stack: Array<StackTraceElement>) {
+    @Synchronized fun add(stack: Array<StackTraceElement>) {
         samples++
         val top = stack.firstOrNull() ?: return
         // waiting for the next message is what a thread with nothing to do looks like
@@ -133,7 +133,7 @@ class UiProfileBuilder(private val intervalMs: Int) {
         if (m.size < LIMIT || key in m) m[key] = (m[key] ?: 0) + 1
     }
 
-    fun build(): UiProfile = UiProfile(
+    @Synchronized fun build(): UiProfile = UiProfile(
         intervalMs = intervalMs, samples = samples, busy = busy,
         kinds = KINDS.indices.filter { kindCounts[it] > 0 }.sortedByDescending { kindCounts[it] }.map { KINDS[it].name to kindCounts[it] },
         leaves = top(leaves, 12), appFrames = top(appFrames, 10),

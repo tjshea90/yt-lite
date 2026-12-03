@@ -23,6 +23,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -50,7 +51,7 @@ class PerfTest(private val app: AppState) {
     /** the page asking "Run the test?" is open */
     var asking by mutableStateOf(false)
     var running by mutableStateOf(false); private set
-    /** "5 of 17: Home, scrolling slowly" */
+    /** "5 of 18: Home, scrolling slowly" */
     var status by mutableStateOf(""); private set
     var stepNo by mutableIntStateOf(0); private set
     var stepTotal by mutableIntStateOf(0); private set
@@ -76,6 +77,12 @@ class PerfTest(private val app: AppState) {
     /** the page whose list the test scrolls: Home, or a search where Home has no list */
     private var page: Screen = Screen.Home
     private var pageNote = ""
+    /** the CPU and GPU clocks read once a second while the test runs (when, reading): each part takes the readings of its own time */
+    private val clockLog = ArrayList<Pair<Long, ClockReading>>()
+    private var clocker: Job? = null
+    private var clockFacts = ""
+    /** how long the steps of the last slow scroll took, until the part that scrolled it has been written down */
+    private var scrollSteps: StepTimes? = null
 
     private class Picks(val a: String? = null, val b: String? = null)
 
@@ -89,6 +96,8 @@ class PerfTest(private val app: AppState) {
         result = null
         phases.clear(); failures.clear()
         peakMb = 0; tempStart = null; tempMax = null; readyAfterMs = -1L; pageNote = ""; picks = Picks(); stopWhy = null
+        synchronized(clockLog) { clockLog.clear() }
+        clockFacts = ""; scrollSteps = null
         startedAt = Sys.monoMs()
         running = true
         status = tr("Starting…")
@@ -137,6 +146,7 @@ class PerfTest(private val app: AppState) {
         PerfStep("Scrolling slowly, tabs hide and show (15 s)", 45_000) { scrollPass("Scrolling slowly, tabs hide and show", tabsMove = true) },
         PerfStep("Fast flicks (about 15 s)", 60_000) { flickPass("Fast flicks, tabs hide and show", 6) },
         PerfStep("Search results (about 30 s)", 120_000) { searchPass() },
+        PerfStep("Where the time goes, scrolling watched from inside (about 50 s)", 150_000) { profile() },
         PerfStep("Finding two test videos", 240_000) { pickVideos() },
         PerfStep("Video A in the video page (60 s)", 150_000) { videoA1() },
         PerfStep("Video A full screen (30 s)", 70_000) { videoA2() },
@@ -162,8 +172,20 @@ class PerfTest(private val app: AppState) {
         startNow = withContext(Sys.IO) { platform.deviceNow() }
         tempStart = startNow.temperatureC; tempMax = startNow.temperatureC
         peakMb = withContext(Sys.IO) { platform.memoryMb() }
+        clockFacts = withContext(Sys.IO) { runCatching { platform.clockFacts() }.getOrDefault("") }
+        // the clocks, once a second, on a thread of their own: reading two small files costs no frame anything
+        clocker?.cancel()
+        clocker = app.scope.launch(Sys.IO) {
+            while (isActive) {
+                runCatching { platform.clocks() }.getOrNull()?.let { r -> synchronized(clockLog) { if (clockLog.size < CLOCK_LOG_MAX) clockLog += Sys.monoMs() to r } }
+                delay(1000)
+            }
+        }
         delay(500)
     }
+
+    /** what the clocks were while the part that began at [t0] ran; null when none could be read */
+    private fun clocksSince(t0: Long): ClockStats? = ClockStats.of(synchronized(clockLog) { clockLog.filter { it.first >= t0 }.map { it.second } })
 
     /**
      * the memory and the heat, looked at between the measured parts (never during one: the memory figure takes the app's memory lock, which would
@@ -224,6 +246,23 @@ class PerfTest(private val app: AppState) {
         phase("Search results, scrolling slowly", scrolling = true) { slowScroll(g, 15_000, tabsMove = true) }
         rewind(g)
         phase("Search results, fast flicks", scrolling = true) { flickScroll(g, 4, tabsMove = true) }
+    }
+
+    /**
+     * the same three scrolls again with a sampler looking at the UI thread's stack every 20 ms: what it spends its time on is in the report beside
+     * the frame times. Run on a list whose pictures are already in the cache, so what is seen is the app's own work and not the network's.
+     */
+    private suspend fun profile() {
+        // the list of the page left is told apart, unless the page in front is the one asked for (then nothing is replaced)
+        val leaving = PerfScroll.target.takeIf { app.current != page }
+        app.stack.clear(); app.stack.add(page)
+        val g = awaitList(30_000, except = leaving) ?: throw PerfSkip("the list was gone")
+        rewind(g)
+        phase("Watched from inside: scrolling slowly, tabs stay in place", scrolling = true, profiled = true) { slowScroll(g, 12_000, tabsMove = false) }
+        rewind(g)
+        phase("Watched from inside: scrolling slowly, tabs hide and show", scrolling = true, profiled = true) { slowScroll(g, 12_000, tabsMove = true) }
+        rewind(g)
+        phase("Watched from inside: fast flicks, tabs hide and show", scrolling = true, profiled = true) { flickScroll(g, 5, tabsMove = true) }
     }
 
     // ------------------------------------------------------------------------------------------------ the videos
@@ -329,6 +368,7 @@ class PerfTest(private val app: AppState) {
         rewind(g)
         val before = stats(a)
         val t0 = Sys.monoMs()
+        scrollSteps = null
         platform.perfBegin()
         var note = ""
         try {
@@ -448,10 +488,23 @@ class PerfTest(private val app: AppState) {
     private suspend fun slowScroll(g: PerfList, ms: Long, tabsMove: Boolean) {
         // one screenful in about two seconds: a slow drag of a finger; each step is taken inside the frame that draws it (PerfScrolling.slow)
         val speed = g.height() * 0.45f
-        PerfScrolling.slow(
-            ms, speed, inFrame = { body -> withFrameNanos { body(it) } }, by = { g.state.dispatchRawDelta(it) },
-            turned = { down -> if (tabsMove) app.perfBars?.invoke(!down) },
-        )
+        // how long each step took on the UI thread (the list measuring, laying out and composing what comes into view), for the part's report
+        val took = LongArray(STEP_LOG_MAX)
+        var n = 0
+        try {
+            PerfScrolling.slow(
+                ms, speed, inFrame = { body -> withFrameNanos { body(it) } },
+                by = { px ->
+                    val t = System.nanoTime()
+                    val got = g.state.dispatchRawDelta(px)
+                    if (n < took.size) took[n++] = System.nanoTime() - t
+                    got
+                },
+                turned = { down -> if (tabsMove) app.perfBars?.invoke(!down) },
+            )
+        } finally {
+            scrollSteps = StepTimes.of(took, n)
+        }
     }
 
     private suspend fun flickScroll(g: PerfList, n: Int, tabsMove: Boolean) {
@@ -466,17 +519,21 @@ class PerfTest(private val app: AppState) {
     // ------------------------------------------------------------------------------------------------ recording
 
     /** a part of the test that is only the window drawing: the frames it took are the result */
-    private suspend fun phase(title: String, config: String = "", scrolling: Boolean = false, body: suspend () -> Unit) {
+    private suspend fun phase(title: String, config: String = "", scrolling: Boolean = false, profiled: Boolean = false, body: suspend () -> Unit) {
         val t0 = Sys.monoMs()
+        scrollSteps = null
         platform.perfBegin()
+        if (profiled) platform.profileBegin()
         var done = false
         try {
             body()
             done = true
         } finally {
+            val profile = if (profiled) platform.profileEnd() else null
             val f = platform.perfEnd()
             phases += PerfPhase(
                 title, ((Sys.monoMs() - t0) / 1000).toInt(), frames = f, config = config, scrolling = scrolling,
+                steps = scrollSteps.also { scrollSteps = null }, clocks = clocksSince(t0), profile = profile,
                 note = if (done) "" else "This part was cut short.",
             )
             sample()
@@ -491,7 +548,8 @@ class PerfTest(private val app: AppState) {
         sample(dev)
         phases += PerfPhase(
             title, ((Sys.monoMs() - t0) / 1000).toInt(), frames = frames, video = now?.since(before), videoId = id, firstPictureMs = firstMs,
-            config = config, scrolling = scrolling, note = (note + " The tablet then: " + dev.text + ".").trim(),
+            config = config, scrolling = scrolling, steps = scrollSteps.also { scrollSteps = null }, clocks = clocksSince(t0),
+            note = (note + " The tablet then: " + dev.text + ".").trim(),
         )
     }
 
@@ -509,6 +567,8 @@ class PerfTest(private val app: AppState) {
         runCatching { app.perfBars?.invoke(true) }
         store.quiet = false
         platform.keepScreenOn(false)
+        clocker?.cancel(); clocker = null
+        runCatching { platform.profileEnd() }
         runCatching { platform.perfEnd() }
         // back where the test was started from
         runCatching { app.ahead.clear(); app.stack.clear(); app.stack.add(homeRoot); app.go(Screen.Settings) }
@@ -543,6 +603,7 @@ class PerfTest(private val app: AppState) {
             append("Tablet at the start: ").append(startNow.text.ifEmpty { "?" }).append(".\n")
             if (end != null) append("Tablet at the end: ").append(end.text.ifEmpty { "?" }).append(".\n")
             if (tempStart != null && tempMax != null) append("Battery temperature: ").append(tempStart).append(" °C at the start, ").append(tempMax).append(" °C the highest.\n")
+            if (clockFacts.isNotEmpty()) append(clockFacts).append('\n')
             append("Settings in force: quality ").append(Quality.label(set.quality)).append(", codec ").append(set.codec.ifEmpty { "automatic" })
                 .append("; hide the tabs while scrolling ").append(if (set.autoHideNav) "on" else "off")
                 .append("; smoother video decoding ").append(if (set.asyncDecode) "on" else "off")
@@ -586,6 +647,9 @@ class PerfTest(private val app: AppState) {
     companion object {
         const val REPORT_FILE = "perftest-last.txt"
         const val VIDEOS_FILE = "perftest-videos.txt"
+        /** most readings of the clocks kept (one a second: over 20 minutes) and most scroll steps timed in one part (over 6 minutes at 60 a second) */
+        private const val CLOCK_LOG_MAX = 1500
+        private const val STEP_LOG_MAX = 20_000
         /** the search whose results are scrolled where Home has no list */
         private const val LIST_QUERY = "tech reviews"
         private const val SEARCH_QUERY = "science documentary"
