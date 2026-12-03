@@ -91,6 +91,15 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     override fun setReadAhead(long: Boolean) { longBuffer = long }
     override val canPickSurface get() = Build.VERSION.SDK_INT < 34
     override fun setTextureSurface(on: Boolean) { textureSurface = on }
+    // Media3 turns asynchronous codec queueing on by itself only from Android 12 (API 31; read in DefaultMediaCodecAdapterFactory, 1.7.1)
+    override val canAsyncDecode get() = Build.VERSION.SDK_INT in 23..30
+    @Volatile private var asyncDecode = false
+    override fun setAsyncDecode(on: Boolean) {
+        if (!canAsyncDecode) return
+        asyncDecode = on
+        // the next decoder made (the next video) is made the new way; the one running is left alone
+        if (on) renderers.forceEnableMediaCodecAsynchronousQueueing() else renderers.forceDisableMediaCodecAsynchronousQueueing()
+    }
 
     // what the last video played on, for the diagnostics report (set on the main thread, read from any)
     @Volatile private var statDecoder = ""
@@ -101,6 +110,10 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     /** the facts about the last video's decoding, one line each, for the report the account page makes (no personal data) */
     fun stats(): String = buildString {
         append("Video picture: ").append(statSurface.ifEmpty { "not shown yet" }).append('\n')
+        append("Decoder queueing: ").append(
+            if (Build.VERSION.SDK_INT >= 31) "asynchronous (Android's default from 12)"
+            else if (asyncDecode) "asynchronous (Settings → Smoother video decoding is ON)" else "synchronous (the Android 10 default; Settings → Smoother video decoding is off)",
+        ).append('\n')
         if (statFormat.isNotEmpty()) {
             append("Last video: ").append(statFormat).append(", decoder ").append(statDecoder.ifEmpty { "?" })
                 .append(", dropped frames ").append(statDropped).append('\n')
@@ -167,7 +180,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         }
     }
 
-    val exo: ExoPlayer = ExoPlayer.Builder(ctx, object : androidx.media3.exoplayer.DefaultRenderersFactory(ctx) {
+    /** kept by name: [setAsyncDecode] changes how the decoders it makes next are fed */
+    private val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(ctx) {
         // a hardware decoder that won't start (a MediaTek one that is still held by something, say) hands over to the next decoder
         // for the format, the software one, in place of ending the video with an error
         init { setEnableDecoderFallback(true) }
@@ -177,7 +191,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                 .setAudioProcessors(arrayOf(SoundProcessor().also { it.fx = soundFx; sounds += it }))
                 .build()
-    })
+    }
+
+    val exo: ExoPlayer = ExoPlayer.Builder(ctx, renderers)
         .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         .setHandleAudioBecomingNoisy(true)
@@ -255,12 +271,42 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private fun decodes(f: Format): Boolean {
         val type = when (f.codecFamily) { "av1" -> "video/av01"; "vp9" -> "video/x-vnd.on2.vp9"; "h264" -> "video/avc"; else -> return true }
         if (f.width <= 0 || f.height <= 0) return true
-        return taken.getOrPut("$type ${f.width}x${f.height}@${f.fps}") {
-            limits(type).any { v ->
+        val ten = tenBit(f)
+        return taken.getOrPut("$type ${f.width}x${f.height}@${f.fps}${if (ten) " 10-bit" else ""}") {
+            (!ten || tenBitInHardware(type)) && limits(type).any { v ->
                 v == null || runCatching {
                     if (f.fps > 0) v.areSizeAndRateSupported(f.width, f.height, f.fps.toDouble()) else v.isSizeSupported(f.width, f.height)
                 }.getOrDefault(true)
             }
+        }
+    }
+
+    /** a 10-bit picture (VP9 profile 2, 10-bit AV1: YouTube's "HDR" formats), from its codec string ("vp09.02.…", "av01.0.12M.10") */
+    private fun tenBit(f: Format): Boolean {
+        val p = f.codecs.split('.')
+        return when (f.codecFamily) {
+            "vp9" -> (p.getOrNull(1)?.toIntOrNull() ?: 0) >= 2 || (p.getOrNull(3)?.toIntOrNull() ?: 8) > 8
+            "av1" -> (p.getOrNull(3)?.toIntOrNull() ?: 8) > 8
+            else -> false
+        }
+    }
+
+    private val tenBitTaken = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    /**
+     * Whether a hardware decoder lists a 10-bit profile for [type]. The size and rate check above cannot tell: it said yes to an HDR stream the
+     * chip's decoder (profile 0 only, as the older MediaTek ones are) does not take, and the picture then came from the software decoder, which
+     * stutters on four Cortex-A53 cores. A 10-bit picture is no use on an ordinary panel either.
+     */
+    private fun tenBitInHardware(type: String): Boolean = tenBitTaken.getOrPut(type) {
+        val wanted = if (type == "video/av01") setOf(
+            MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10, MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10HDR10, MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10HDR10Plus,
+        ) else setOf(
+            MediaCodecInfo.CodecProfileLevel.VP9Profile2, MediaCodecInfo.CodecProfileLevel.VP9Profile3, MediaCodecInfo.CodecProfileLevel.VP9Profile2HDR,
+            MediaCodecInfo.CodecProfileLevel.VP9Profile3HDR, MediaCodecInfo.CodecProfileLevel.VP9Profile2HDR10Plus, MediaCodecInfo.CodecProfileLevel.VP9Profile3HDR10Plus,
+        )
+        decoders.any { c ->
+            isHardware(c) && c.supportedTypes.any { it.equals(type, true) } &&
+                runCatching { c.getCapabilitiesForType(type).profileLevels.any { it.profile in wanted } }.getOrDefault(false)
         }
     }
 

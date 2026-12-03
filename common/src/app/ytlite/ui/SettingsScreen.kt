@@ -503,6 +503,10 @@ private fun SettingsRows(
             Toggle(tr("Compatible video picture"), tr("Off (recommended): the video goes straight to the screen's own hardware, the smoothest and coolest way on a small tablet. On: the graphics chip draws every frame instead, so the video fades with the page, but it can drop frames") +
                 " " + tr("(from the next video page)"), s.textureSurface) { b -> set { it.copy(textureSurface = b) } }
         }
+        if (app.player.canAsyncDecode) r.row("player", tr("Smoother video decoding") + " async asynchronous decoder codec thread queueing dropped frames stutter experimental") {
+            Toggle(tr("Smoother video decoding"), tr("Experimental. The video decoder is fed from a thread of its own, which can help a slow tablet drop fewer frames. If a video shows black, freezes or stops, turn it off") +
+                " " + tr("(from the next video)"), s.asyncDecode) { b -> set { it.copy(asyncDecode = b) } }
+        }
         // the computer: more buttons on the video's bar, left of Cast, each one switched on here
         val pl = app.platform.player
         if ((pl.canScreenshot || pl.canBoost || pl.canPicture) && !TV) {

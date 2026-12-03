@@ -193,6 +193,12 @@ data class Settings(
      * `lightSurface` (the other way round, default off); old settings files carry that key and it is ignored.
      */
     val textureSurface: Boolean = false,
+    /**
+     * Android 6-11: the video decoder is fed from a thread of its own ("asynchronous buffer queueing", which the player library turns on by itself only
+     * from Android 12). It is meant to cut dropped frames on slow chips, and it is off here until it has been tried on the tablet: the report says
+     * what it did (dropped frames before and after).
+     */
+    val asyncDecode: Boolean = false,
     /** what the panel beside the video shows first on wide screens: "next" or "comments" */
     val sideTab: String = "next",
     /** phones: the search box at the bottom, within reach of a thumb */

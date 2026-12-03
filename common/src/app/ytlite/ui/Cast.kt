@@ -96,6 +96,8 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     override fun setReadAhead(long: Boolean) = local.setReadAhead(long)
     override val canPickSurface: Boolean get() = local.canPickSurface
     override fun setTextureSurface(on: Boolean) = local.setTextureSurface(on)
+    override val canAsyncDecode: Boolean get() = local.canAsyncDecode
+    override fun setAsyncDecode(on: Boolean) = local.setAsyncDecode(on)
     override fun setCaptionStyle(size: Int, bg: Int, pos: Int) = local.setCaptionStyle(size, bg, pos)
     override fun setCaptionLift(up: Boolean) = local.setCaptionLift(up)
     override suspend fun frame() = p.frame()
