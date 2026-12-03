@@ -31,6 +31,8 @@ interface Platform {
     val player: VideoPlayer
     /** a picture request whose pixels code can read (Android draws to the GPU by default, which software canvases refuse) */
     fun readableImage(b: coil3.request.ImageRequest.Builder): coil3.request.ImageRequest.Builder = b
+    /** the platform's say in how pictures are loaded (the Android tablet decodes them on two low-priority threads) */
+    fun tuneImages(b: coil3.ImageLoader.Builder): coil3.ImageLoader.Builder = b
     /** Google Cast: the TVs on this Wi-Fi to send videos to (Android, the desktop); null where there is none */
     val caster: Caster? get() = null
     /** the player's button that moves the video into a small window over other apps (Android phones, iPhone and iPad) */

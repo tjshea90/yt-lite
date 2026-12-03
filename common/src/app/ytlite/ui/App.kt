@@ -120,6 +120,12 @@ import coil3.request.crossfade
 /** true on a phone-sized touch screen: the bottom bar, edge-to-edge cards; false on tablets and desktops */
 val LocalCompact = compositionLocalOf { true }
 
+/**
+ * The bars that slide away while scrolling change SIZE, and every frame of that the Scaffold measures the page again (four small cores,
+ * mid-fling). The default spring takes ~0.3 s to settle (about 20 re-measured frames); this takes 150 ms.
+ */
+private val NAV_SLIDE = tween<androidx.compose.ui.unit.IntSize>(Motion.SHORT, easing = Motion.standard)
+
 @Composable
 fun App(app: AppState) {
     val settings by app.store.settings.state.collectAsState()
@@ -128,7 +134,7 @@ fun App(app: AppState) {
     LaunchedEffect(Unit) { YouTube.force = settings.playMethod }
     PlayerExtrasEffects(app)
     setSingletonImageLoaderFactory { ctx ->
-        ImageLoader.Builder(ctx)
+        app.platform.tuneImages(ImageLoader.Builder(ctx))
             .components { Sys.imageNetwork(this) }
             .diskCache { DiskCache.Builder().directory(app.platform.cacheDir / "images").maxSizeBytes((if (app.platform.weak) 64L else 150L) shl 20).build() }
             // a small TV stick: a smaller picture memory and no fades, so scrolling a row doesn't stall
@@ -314,7 +320,7 @@ private fun Shell(app: AppState) {
     }
     Box(Modifier.fillMaxSize()) {
     Scaffold(
-        topBar = { if (showTop) AnimatedVisibility(navShown || !autoHide, enter = expandVertically(), exit = shrinkVertically()) { TopBar(app, if (railCollapsed) unfold else if (deskBar) fold else null, page = cur, depth = if (sheet) app.stack.count { it !is Screen.Watch } else app.stack.size, tabs = !railShown) } },
+        topBar = { if (showTop) AnimatedVisibility(navShown || !autoHide, enter = expandVertically(NAV_SLIDE), exit = shrinkVertically(NAV_SLIDE)) { TopBar(app, if (railCollapsed) unfold else if (deskBar) fold else null, page = cur, depth = if (sheet) app.stack.count { it !is Screen.Watch } else app.stack.size, tabs = !railShown) } },
         bottomBar = {
             Column {
                 // the mini player rises from the bottom edge and sinks back into it (phones, tablets, TVs;
@@ -328,7 +334,7 @@ private fun Shell(app: AppState) {
                 if (sheet && cur !is Screen.Shorts) Spacer(Modifier.height(66.dp))
                 val barOn = compact && cur !is Screen.Watch && cur !is Screen.NowPlaying
                 Box(Modifier.onSizeChanged { barPx = it.height }) {
-                    if (barOn) androidx.compose.animation.AnimatedVisibility(navShown || !autoHide, enter = expandVertically(), exit = shrinkVertically()) {
+                    if (barOn) androidx.compose.animation.AnimatedVisibility(navShown || !autoHide, enter = expandVertically(NAV_SLIDE), exit = shrinkVertically(NAV_SLIDE)) {
                         PhoneBar(app, root)
                     }
                 }
@@ -343,7 +349,7 @@ private fun Shell(app: AppState) {
     ) { pad ->
         Row(Modifier.fillMaxSize().padding(pad).let { if (autoHide) it.nestedScroll(navScroll) else it }) {
             // tablets: the side rail steps aside while watching, so the video gets the room
-            if (railShown) AnimatedVisibility(navShown || !autoHide, enter = expandHorizontally(), exit = shrinkHorizontally()) {
+            if (railShown) AnimatedVisibility(navShown || !autoHide, enter = expandHorizontally(NAV_SLIDE), exit = shrinkHorizontally(NAV_SLIDE)) {
                 NavigationRail(
                     // with pages added it can be taller than the window: it scrolls
                     Modifier.verticalScroll(rememberScrollState()),

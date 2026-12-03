@@ -27,6 +27,7 @@ import app.ytlite.cast.GoogleCast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import java.io.File
 import okio.Path
 import okio.Path.Companion.toOkioPath
@@ -58,6 +59,18 @@ class AndroidPlatform(private val app: Application) : Platform {
     override val name = "android"
     override val version: String by lazy { runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: "" }
     override fun readableImage(b: coil3.request.ImageRequest.Builder) = b.allowHardware(false)
+
+    /**
+     * Pictures are decoded on two threads of the lowest ordinary priority (the background group, which the scheduler gives little of the
+     * processor while anything else wants it). Coil's own choice is up to four at normal priority, which on four small cores compete with the
+     * UI and render threads while a list is flung: a thumbnail may arrive a moment later, a frame does not.
+     */
+    private val decoders by lazy {
+        java.util.concurrent.ThreadPoolExecutor(2, 2, 20, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue()) { r ->
+            Thread({ android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); r.run() }, "image-decode")
+        }.apply { allowCoreThreadTimeOut(true) }.asCoroutineDispatcher()
+    }
+    override fun tuneImages(b: coil3.ImageLoader.Builder) = b.decoderCoroutineContext(decoders)
 
     // the TV client's locked links (the account's token plays through it; kids' videos...): opened by yt-dlp's solver, in a hidden WebView where
     // the system's is modern enough, in QuickJS (inside the app) where it is not or fails.
