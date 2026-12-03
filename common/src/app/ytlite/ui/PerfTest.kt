@@ -3,8 +3,6 @@ package app.ytlite.ui
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -18,10 +16,13 @@ import app.ytlite.engine.Sys
 import app.ytlite.engine.Video
 import app.ytlite.engine.YouTube
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -57,7 +58,6 @@ class PerfTest(private val app: AppState) {
     var result by mutableStateOf<String?>(null)
 
     private var job: Job? = null
-    private var sampler: Job? = null
     private var writer: Job? = null
     @Volatile private var stopWhy: String? = null
 
@@ -89,9 +89,11 @@ class PerfTest(private val app: AppState) {
         result = null
         phases.clear(); failures.clear()
         peakMb = 0; tempStart = null; tempMax = null; readyAfterMs = -1L; pageNote = ""; picks = Picks(); stopWhy = null
+        startedAt = Sys.monoMs()
         running = true
         status = tr("Starting…")
-        job = app.scope.launch(clock) {
+        // UNDISPATCHED: the body (and so its try / finish) is entered here and now, so no Stop, Back or onStop can cancel it before it starts
+        job = app.scope.launch(clock, start = CoroutineStart.UNDISPATCHED) {
             var why = "finished"
             try {
                 val steps = steps()
@@ -99,7 +101,8 @@ class PerfTest(private val app: AppState) {
                 PerfRunner(
                     onStep = { i, title -> stepNo = i + 1; status = "${i + 1} / ${steps.size}: " + title },
                     onFail = { title, because -> failures += "$title: $because" },
-                    afterStep = { save(text("still running")) },
+                    // replaced by finish(): a file that still says this was left by a test the app did not get to the end of
+                    afterStep = { save(text("interrupted: the app was closed or stopped by Android before the test ended; this is what it had until then")) },
                     restore = { restore() },
                 ).run(steps)
             } catch (e: CancellationException) {
@@ -134,7 +137,7 @@ class PerfTest(private val app: AppState) {
         PerfStep("Scrolling slowly, tabs hide and show (15 s)", 45_000) { scrollPass("Scrolling slowly, tabs hide and show", tabsMove = true) },
         PerfStep("Fast flicks (about 15 s)", 60_000) { flickPass("Fast flicks, tabs hide and show", 6) },
         PerfStep("Search results (about 30 s)", 120_000) { searchPass() },
-        PerfStep("Finding two test videos", 180_000) { pickVideos() },
+        PerfStep("Finding two test videos", 240_000) { pickVideos() },
         PerfStep("Video A in the video page (60 s)", 150_000) { videoA1() },
         PerfStep("Video A full screen (30 s)", 70_000) { videoA2() },
         PerfStep("Video A in the mini player, list scrolling (about 30 s)", 100_000) { videoA3() },
@@ -148,26 +151,30 @@ class PerfTest(private val app: AppState) {
     private val homeRoot: Screen get() = if (store.settings.value.homeOff) Screen.Subs else Screen.Home
 
     private suspend fun prepare() {
-        startedAt = Sys.monoMs()
-        store.quiet = true
         platform.keepScreenOn(true)
+        // the person's own video is closed first, with the resume point it has earned (the store is quiet only from the next line on)
         app.playback.close()
+        store.quiet = true
         if (app.fullscreen) app.setFull(false)
         app.ahead.clear(); app.lastMove = 0
         app.stack.clear(); app.stack.add(homeRoot)
         app.perfBars?.invoke(true)
         startNow = withContext(Sys.IO) { platform.deviceNow() }
         tempStart = startNow.temperatureC; tempMax = startNow.temperatureC
-        // memory and heat every 10 s while the test runs (a binder call each: nothing to feel)
-        sampler = app.scope.launch {
-            while (true) {
-                val (mb, now) = withContext(Sys.IO) { platform.memoryMb() to platform.deviceNow() }
-                if (mb > peakMb) peakMb = mb
-                now.temperatureC?.let { t -> if (tempMax == null || t > tempMax!!) tempMax = t }
-                delay(10_000)
-            }
-        }
+        peakMb = withContext(Sys.IO) { platform.memoryMb() }
         delay(500)
+    }
+
+    /**
+     * the memory and the heat, looked at between the measured parts (never during one: the memory figure takes the app's memory lock, which would
+     * show up as late frames); [dev] when the caller has the tablet's state already
+     */
+    private fun sample(dev: DeviceNow = platform.deviceNow()) {
+        runCatching {
+            val mb = platform.memoryMb()
+            if (mb > peakMb) peakMb = mb
+            dev.temperatureC?.let { t -> if (tempMax == null || t > tempMax!!) tempMax = t }
+        }
     }
 
     /** Home's list, or, where Home shows none (switched off, asking for topics first, not loaded), a search's: the rest of the test scrolls that one */
@@ -225,10 +232,10 @@ class PerfTest(private val app: AppState) {
         val saved = readPicks()
         var a = saved.a?.takeIf { fits(it, thirty = true) }
         var b = saved.b?.takeIf { fits(it, thirty = false) }
-        if (a == null) a = find(A_QUERIES, thirty = true, not = b)
-        if (b == null) b = find(B_QUERIES, thirty = false, not = a)
+        // each video is kept the moment it is found: a search for the other that runs out of time must not lose it (the later steps use `picks`)
         picks = Picks(a, b)
-        if (a != saved.a || b != saved.b) writePicks(picks)
+        if (a == null) { a = find(A_QUERIES, thirty = true, not = b); picks = Picks(a, b); if (a != null) writePicks(picks) }
+        if (b == null) { b = find(B_QUERIES, thirty = false, not = a); picks = Picks(a, b); if (b != null) writePicks(picks) }
         phases += PerfPhase(
             "The two test videos", seconds = 0,
             note = "A (720p H.264 at 30 fps or less): ${a ?: "none found"}. B (720p H.264 at 50 fps or more): ${b ?: "none found"}." +
@@ -273,6 +280,8 @@ class PerfTest(private val app: AppState) {
     private suspend fun streamOf(id: String): Stream? = try {
         withTimeout(if (streamsWarm) 20_000L else 60_000L) { Streams.get(app.scope, id) }.also { streamsWarm = true }
     } catch (e: TimeoutCancellationException) {
+        // this probe's own limit gives null; the step's limit (the same exception type, thrown into this coroutine) must go on up
+        currentCoroutineContext().ensureActive()
         null
     } catch (e: CancellationException) {
         throw e
@@ -418,33 +427,36 @@ class PerfTest(private val app: AppState) {
     // ------------------------------------------------------------------------------------------------ scrolling
 
     /** the list of the page in front, once it has something on it (and is not [except], the one of the page just left): null after [limitMs] */
-    private suspend fun awaitList(limitMs: Long, except: LazyGridState? = null): LazyGridState? {
+    private suspend fun awaitList(limitMs: Long, except: PerfList? = null): PerfList? {
         val t0 = Sys.monoMs()
         while (Sys.monoMs() - t0 < limitMs) {
             val g = PerfScroll.target
-            if (g != null && g !== except && g.layoutInfo.totalItemsCount > 6 && g.layoutInfo.visibleItemsInfo.isNotEmpty()) return g
+            if (g != null && g !== except && g.ready) return g
             delay(250)
         }
         return null
     }
 
     /** back to the top with the tabs showing, and a moment for the pictures that arrive there: every pass starts from the same place */
-    private suspend fun rewind(g: LazyGridState) {
-        g.scrollToItem(0)
+    private suspend fun rewind(g: PerfList) {
+        g.toTop()
         app.perfBars?.invoke(true)
         delay(1200)
     }
 
-    private suspend fun slowScroll(g: LazyGridState, ms: Long, tabsMove: Boolean) {
-        // one screenful in about two seconds: a slow drag of a finger
-        val speed = g.layoutInfo.viewportSize.height * 0.45f
-        PerfScrolling.slow(ms, speed, frame = { withFrameNanos { it } }, by = { g.scrollBy(it) }, turned = { down -> if (tabsMove) app.perfBars?.invoke(!down) })
+    private suspend fun slowScroll(g: PerfList, ms: Long, tabsMove: Boolean) {
+        // one screenful in about two seconds: a slow drag of a finger; each step is taken inside the frame that draws it (PerfScrolling.slow)
+        val speed = g.height() * 0.45f
+        PerfScrolling.slow(
+            ms, speed, inFrame = { body -> withFrameNanos { body(it) } }, by = { g.state.dispatchRawDelta(it) },
+            turned = { down -> if (tabsMove) app.perfBars?.invoke(!down) },
+        )
     }
 
-    private suspend fun flickScroll(g: LazyGridState, n: Int, tabsMove: Boolean) {
+    private suspend fun flickScroll(g: PerfList, n: Int, tabsMove: Boolean) {
         PerfScrolling.flicks(
-            n, distance = { g.layoutInfo.viewportSize.height * 4f }, canForward = { g.canScrollForward },
-            flick = { px -> g.animateScrollBy(px, tween(700, easing = LinearOutSlowInEasing)) },
+            n, distance = { g.height() * 4f }, canForward = { g.state.canScrollForward },
+            flick = { px -> g.state.animateScrollBy(px, tween(700, easing = LinearOutSlowInEasing)) },
             pause = { delay(1200) },
             turned = { down -> if (tabsMove) app.perfBars?.invoke(!down) },
         )
@@ -463,6 +475,7 @@ class PerfTest(private val app: AppState) {
         } finally {
             val f = platform.perfEnd()
             phases += PerfPhase(title, ((Sys.monoMs() - t0) / 1000).toInt(), frames = f, config = config, note = if (done) "" else "This part was cut short.")
+            sample()
         }
     }
 
@@ -471,7 +484,7 @@ class PerfTest(private val app: AppState) {
         val frames = platform.perfEnd()
         val now = stats(id)
         val dev = platform.deviceNow()
-        dev.temperatureC?.let { t -> if (tempMax == null || t > tempMax!!) tempMax = t }
+        sample(dev)
         phases += PerfPhase(
             title, ((Sys.monoMs() - t0) / 1000).toInt(), frames = frames, video = now?.since(before), videoId = id, firstPictureMs = firstMs,
             config = config, note = (note + " The tablet then: " + dev.text + ".").trim(),
@@ -482,7 +495,6 @@ class PerfTest(private val app: AppState) {
 
     /** everything the test changed, put back (also after a failure or the Stop button) */
     private suspend fun restore() {
-        sampler?.cancel()
         runCatching { closeVideo() }
         runCatching { if (app.fullscreen) app.setFull(false) }
         runCatching {
@@ -532,6 +544,8 @@ class PerfTest(private val app: AppState) {
                 .append("; smoother video decoding ").append(if (set.asyncDecode) "on" else "off")
                 .append("; compatible video picture ").append(if (set.textureSurface) "on" else "off")
                 .append("; DeArrow ").append(if (set.dearrow) "on" else "off")
+                .append("; smart downloads ").append(if (set.smartDownloads) "on" else "off")
+                .append("; auto-save channels ").append(set.autoSave.size)
                 .append("; signed in to YouTube ").append(if (Account.signedIn.value) "yes" else "no").append(".\n")
             append("The test scrolled the lists itself (the app moved them, not a finger), played video A (720p, 30 fps) and video B (720p, 60 fps) and remembered nothing.\n")
             if (readyAfterMs >= 0) append("The list was ready ").append(seconds(readyAfterMs)).append(" after the test began.\n")

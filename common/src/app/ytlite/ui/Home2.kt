@@ -177,6 +177,7 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
     val rest = videos.filter { it.id !in inShelf }
     val phone = LocalCompact.current
     val list = rememberLazyListState()
+    PerfTrack(list)     // the performance test scrolls the list in front (PerfScroll.kt)
     val scope = rememberCoroutineScope()
     LaunchedEffect(list, items.size) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
@@ -227,6 +228,7 @@ private fun YtFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: su
     val videos = items.filterIsInstance<Video>().filter { !it.short }.distinctBy { it.id }
     val shorts = "shorts" !in app.store.settings.state.collectAsState().value.homeHidden
     val list = rememberLazyListState()
+    PerfTrack(list)     // the performance test scrolls the list in front (PerfScroll.kt)
     val scope = rememberCoroutineScope()
     LaunchedEffect(list, items.size) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->

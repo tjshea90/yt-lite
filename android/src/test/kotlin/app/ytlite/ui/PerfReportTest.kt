@@ -59,8 +59,10 @@ class PerfReportTest {
         )
         val d = after.since(before)
         assertEquals(1000, d.rendered); assertEquals(20, d.dropped); assertEquals(2, d.stalls); assertEquals(1000L, d.stallMs); assertEquals(2, d.skipped)
-        // the longest run is a maximum since the video was loaded, not a difference
+        // the longest run is a maximum since the video was loaded, not a difference: for a part it is bounded by what the part dropped
         assertEquals(9, d.maxDroppedInARow)
+        assertEquals("a part that dropped 3 frames cannot have a run of 9", 3, before.copy(dropped = before.dropped + 3, maxDroppedInARow = 9).since(before).maxDroppedInARow)
+        assertEquals("a part that dropped none has no run", 0, before.copy(maxDroppedInARow = 9).since(before).maxDroppedInARow)
         assertEquals(4.0, d.meanEarlyMs!!, 0.001)
         assertEquals(after, after.since(null))
         assertNull(PlaybackStats().meanEarlyMs)
@@ -110,7 +112,7 @@ class PerfReportTest {
             peakMb = 87,
             tail = "Device: Mediatek\n",
         )
-        val order = listOf("YT Lite performance test", "What stood out:", "== 1. Scrolling, 15 s", "Steps that did not complete:", "- Video B: took longer", "Memory: the most this app used during the test was 87 MB", "Device report:", "Device: Mediatek")
+        val order = listOf("YT Lite performance test", "What stood out:", "== 1. Scrolling, 15 s", "Steps that did not complete:", "- Video B: took longer", "Memory: the most this app used was 87 MB", "Device report:", "Device: Mediatek")
         var at = -1
         for (s in order) { val i = text.indexOf(s, at + 1); assertTrue("'$s' after $at in:\n$text", i > at); at = i }
         // no failures, no memory, no tail: no such parts

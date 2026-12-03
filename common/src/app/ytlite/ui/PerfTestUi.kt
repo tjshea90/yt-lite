@@ -66,7 +66,7 @@ private fun PerfConfirm(app: AppState) {
         title = { Text(tr("Performance test")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(tr("The app tests itself for about 10 minutes and writes one report, which you send to Claude. It scrolls the lists and plays two videos several times (about 150 to 200 MB of data), and measures dropped frames, start-up of the picture, memory and heat."))
+                Text(tr("The app tests itself for about 10 minutes and writes one report, which you send to Claude. It scrolls the lists and plays two videos several times (about 250 to 300 MB of data), and measures dropped frames, start-up of the picture, memory and heat."))
                 Text(tr("Leave the tablet on its charger and don't touch it until it is done: a touch changes the numbers. The screen stays on, and the video may turn sideways for a moment. Nothing goes into your history or into what the app learned about you, and no setting is changed."))
                 if (metered) Text(tr("This connection is metered (mobile data): the test uses a lot of it."), color = MaterialTheme.colorScheme.error)
                 if (lowBattery) Text(tr("The battery is low and not charging: plug the tablet in first."), color = MaterialTheme.colorScheme.error)

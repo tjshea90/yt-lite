@@ -1,6 +1,5 @@
 package app.ytlite.ui
 
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import kotlinx.coroutines.withTimeoutOrNull
@@ -635,7 +634,7 @@ fun ItemGrid(
     val look = LocalLook.current
     val scope = rememberCoroutineScope()
     // the performance test scrolls the list in front (PerfScroll)
-    DisposableEffect(state) { PerfScroll.add(state); onDispose { PerfScroll.remove(state) } }
+    PerfTrack(state)
     if (onEnd != null) {
         LaunchedEffect(state, items.size) {
             snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->

@@ -38,7 +38,7 @@ data class PlaybackStats(
     val rendered: Int = 0,
     val dropped: Int = 0,
     val skipped: Int = 0,
-    /** the most dropped in a row since the video was loaded (not a difference: [since] keeps the later value) */
+    /** the most dropped in a row since the video was loaded; for a part of a video ([since]) all that is known is that it is at most this, and at most what the part dropped in all */
     val maxDroppedInARow: Int = 0,
     /** the sum, in microseconds, of how long before its time each frame was ready, and how many frames it is the sum of */
     val earlyUsTotal: Long = 0,
@@ -52,6 +52,8 @@ data class PlaybackStats(
         if (a == null) this else copy(
             stalls = stalls - a.stalls, stallMs = stallMs - a.stallMs, rendered = rendered - a.rendered, dropped = dropped - a.dropped,
             skipped = skipped - a.skipped, earlyUsTotal = earlyUsTotal - a.earlyUsTotal, earlyCount = earlyCount - a.earlyCount,
+            // a maximum is not a difference: the longest run may belong to the part before, so for this part it can only be bounded
+            maxDroppedInARow = minOf(maxDroppedInARow, (dropped - a.dropped).coerceAtLeast(0)),
         )
 }
 
@@ -169,7 +171,7 @@ object PerfReport {
             failures.forEach { append("- ").append(it).append('\n') }
             append('\n')
         }
-        if (peakMb > 0) append("Memory: the most this app used during the test was $peakMb MB (proportional set size, looked at every 10 s).\n\n")
+        if (peakMb > 0) append("Memory: the most this app used was $peakMb MB (proportional set size, looked at after each part of the test).\n\n")
         if (tail.isNotBlank()) append("Device report:\n").append(tail.trimEnd()).append('\n')
     }
 }
