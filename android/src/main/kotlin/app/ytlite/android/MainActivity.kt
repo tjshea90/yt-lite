@@ -144,7 +144,9 @@ class MainActivity : ComponentActivity() {
             ) { _, _ -> }.collect { if (Build.VERSION.SDK_INT >= 26) runCatching { setPictureInPictureParams(pipParams()) } }
         }
         noContentCapture()
+        ComposeA11y.setting = { state.store.settings.value.skipReaderWork }
         setContent {
+            ComposeA11yEffect() // Compose's screen-reader work is left out while no screen reader is on (Settings can bring it back)
             // not the bottom: the pages run under the clear navigation bar and keep their own last rows above it
             Box(Modifier.fillMaxSize().let { if (state.fullscreen || state.pip) it else it.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing.only(androidx.compose.foundation.layout.WindowInsetsSides.Top + androidx.compose.foundation.layout.WindowInsetsSides.Horizontal)) }) { App(state) }
         }
@@ -274,6 +276,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        ComposeA11y.reapply() // a screen reader may have been switched on in Android's settings meanwhile
         if (tilt.canDetectOrientation()) tilt.enable()
         // back from the all files access setting: moving there is tried either way, and says if it can't write
         // (the activity also resumes once before the setting covers it: only after it was left)

@@ -23,7 +23,9 @@ object ScreenReaders {
         parts += runCatching { autofill(c) }.getOrElse { "autofill could not be read" }
         val head = "Screen readers (what makes the app walk the whole screen tree at every change): " + parts.joinToString("; ") + "."
         val detail = runCatching { details(c) }.getOrDefault("")
-        return if (detail.isEmpty()) head else head + "\n" + detail
+        // what the app did about it (ComposeA11y): without this line the head would say the work is on when the app has left it out
+        val skipped = runCatching { ComposeA11y.status(c) }.getOrDefault("")
+        return listOf(head, detail, skipped).filter { it.isNotEmpty() }.joinToString("\n")
     }
 
     /** what each enabled service asked Android for: the report of 1.5.0 knew only that two were on, not what they were reading */

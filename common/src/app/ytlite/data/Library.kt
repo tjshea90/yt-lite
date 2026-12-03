@@ -188,6 +188,12 @@ data class Settings(
      * device is a weak one (low RAM: the Go tablet this app is made for), off elsewhere; the person's choice, once made, is kept.
      */
     val scrollBoost: Boolean? = null,
+    /**
+     * Android: leave Compose's screen-reader work out while no screen reader is on ([app.ytlite.engine.A11yLite], ComposeA11y.kt). On the tablet it was a
+     * third of the UI thread while scrolling, because two helper services are switched on that read nothing aloud. On unless the person says otherwise;
+     * a screen reader (speech, vibration, tones, braille, touch exploration) always gets it.
+     */
+    val skipReaderWork: Boolean = true,
     /** touch screens: a tap on the video plays or pauses it (else it shows the controls) */
     val tapToPause: Boolean = false,
     /** read about 20 minutes ahead instead of 5 (more memory) */

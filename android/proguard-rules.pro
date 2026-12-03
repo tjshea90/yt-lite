@@ -16,3 +16,14 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
 
+
+# ComposeA11y (leaves Compose's screen-reader work out while no screen reader is on) reaches two fields and two methods of Compose by name; a Compose
+# update that moves them makes ComposeA11yTest fail, and these rules keep R8 from renaming or dropping them in the meantime
+-keepclassmembers class androidx.compose.ui.platform.AndroidComposeView {
+    private androidx.compose.ui.platform.AndroidComposeViewAccessibilityDelegateCompat composeAccessibilityDelegate;
+}
+-keepclassmembers class androidx.compose.ui.platform.AndroidComposeViewAccessibilityDelegateCompat {
+    private java.util.List enabledServices;
+    public final boolean isEnabled$ui_release();
+    public final void onSemanticsChange$ui_release();
+}
