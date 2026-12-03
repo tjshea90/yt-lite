@@ -155,17 +155,18 @@ class PerfTest(private val app: AppState) {
         // the same list again under other conditions, after everything above so that what came before them is the same as in the report before
         PerfStep("Scrolling slowly, tabs stay, a second time (15 s)", 60_000) { stayAgain() },
         PerfStep("Scrolling slowly, tabs hidden all the time (15 s)", 60_000) { hiddenAllTheTime() },
-        PerfStep("Fast flicks, the CPU held busy (about 15 s)", 75_000) { flicksHeld() },
+        PerfStep("Fast flicks again, then with the CPU held busy (about 30 s)", 110_000) { flicksHeld() },
         PerfStep("Finding two test videos", 240_000) { pickVideos() },
         PerfStep("Video A in the video page (60 s)", 150_000) { videoA1() },
         PerfStep("Video A full screen (30 s)", 70_000) { videoA2() },
         PerfStep("Video A in the mini player, list scrolling (about 30 s)", 100_000) { videoA3() },
         PerfStep("Video A opened again from the mini player (10 s)", 45_000) { videoA4() },
-        PerfStep("Opening video B, watched from inside (about 10 s)", 60_000) { openBWatched() },
         PerfStep("Video B (60 fps), default settings (45 s)", 130_000) { videoB("default settings", async = false, texture = false) },
         PerfStep("Video B, Smoother video decoding ON (45 s)", 130_000) { videoB("Smoother video decoding ON", async = true, texture = false) },
         PerfStep("Video B, Compatible video picture ON (45 s)", 130_000) { videoB("Compatible video picture ON", async = false, texture = true) },
         PerfStep("Video B, default settings again (45 s)", 130_000) { videoB("default settings, second time", async = false, texture = false) },
+        // last, so that no video part before it has seen video B opened once already (its streams, its connection): they stay as they were in the report before
+        PerfStep("Opening video B, watched from inside (about 10 s)", 60_000) { openBWatched() },
     )
 
     private val homeRoot: Screen get() = if (store.settings.value.homeOff) Screen.Subs else Screen.Home
@@ -236,10 +237,15 @@ class PerfTest(private val app: AppState) {
         phase("Sitting still on the list page") { delay(10_000) }
     }
 
+    /** the tabs slide away only with "Hide the tabs while scrolling" on (App.kt: `autoHide`); with it off nothing the test does to them shows */
+    private fun barsCanHide(): Boolean = TOUCH && store.settings.value.autoHideNav
+
     private suspend fun scrollPass(title: String, tabsMove: Boolean) {
         val g = awaitList(15_000) ?: throw PerfSkip("the list was gone")
         rewind(g)
-        phase(title, scrolling = true) { slowScroll(g, 15_000, tabsMove) }
+        // a part that was meant to move the tabs and cannot is named for what it was, so that no comparison reads it as one in which they moved
+        val named = if (tabsMove && title == PerfTitles.HIDE_SHOW && !barsCanHide()) PerfTitles.HIDE_SHOW_STUCK else title
+        phase(named, scrolling = true) { slowScroll(g, 15_000, tabsMove) }
     }
 
     private suspend fun flickPass(title: String, n: Int) {
@@ -294,6 +300,7 @@ class PerfTest(private val app: AppState) {
 
     /** the slow scroll with the tabs (the top bar and the bottom bar) hidden the whole time: nothing of them is drawn, and they never move */
     private suspend fun hiddenAllTheTime() {
+        if (!barsCanHide()) throw PerfSkip("\"Hide the tabs while scrolling\" is off in Settings, so the tabs cannot be hidden")
         val g = backOnList()
         rewind(g)
         app.perfBars?.invoke(false)
@@ -306,12 +313,15 @@ class PerfTest(private val app: AppState) {
     }
 
     /**
-     * The fast flicks again with one low-priority thread keeping a core busy ([Platform.holdCpu]): a scroll the app makes itself gets none of the
-     * touch boost a finger's does, and the flick parts ran at about 1.1 GHz of 2.0. If the late frames fall a lot, the clock was part of the cause.
-     * Test only: nothing like it is in the app's own work.
+     * The fast flicks again, once plain and straight after it once with one low-priority thread keeping a core busy ([Platform.holdCpu]): a scroll the
+     * app makes itself gets none of the touch boost a finger's does, and the flick parts ran at about 1.1 GHz of 2.0. The two follow each other because
+     * the order of the parts alone moved the slow scrolls' numbers before (the flicks of the first part are minutes earlier): a big drop from the plain
+     * one to the held one, with the clock up, says the clock was part of the cause. Test only: nothing like it is in the app's own work.
      */
     private suspend fun flicksHeld() {
         val g = backOnList()
+        rewind(g)
+        phase(PerfTitles.FLICKS_AGAIN, scrolling = true) { flickScroll(g, 6, tabsMove = true) }
         rewind(g)
         platform.holdCpu(true)
         try {
@@ -464,7 +474,7 @@ class PerfTest(private val app: AppState) {
         phase("Opening video B, watched from inside (the first 4 s after the press)", profiled = true) {
             val t0 = Sys.monoMs()
             val first = openAndWait(b, limitMs = 20_000)
-            partNote = if (first >= 0) "The first picture came ${seconds(first)} after the press." else noPicture()
+            partNote = if (first >= 0) "The first picture came ${seconds(first)} after the press." else noPicture(20)
             delay((4000 - (Sys.monoMs() - t0)).coerceAtLeast(300))
         }
         closeVideo()
@@ -519,7 +529,7 @@ class PerfTest(private val app: AppState) {
         return -1
     }
 
-    private fun noPicture(): String = "No picture came" + (app.playback.error?.let { ": " + it.take(120).replace('\n', ' ') } ?: " within 60 s") + "."
+    private fun noPicture(waitedS: Int = 60): String = "No picture came" + (app.playback.error?.let { ": " + it.take(120).replace('\n', ' ') } ?: " within $waitedS s") + "."
 
     /** plays on for [seconds]; says why when it could not (an error, the end of the video) */
     private suspend fun playFor(seconds: Int): String {
