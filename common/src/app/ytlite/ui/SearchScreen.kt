@@ -97,8 +97,8 @@ fun SearchScreen(app: AppState, initial: String) {
         query = t
         app.stack[app.stack.size - 1] = Screen.Search(t)
         // what you search for is a light signal for Home (not with history off)
-        if (!app.store.settings.value.historyOff) Learn.searched(app.store, t)
-        if (!app.store.settings.value.historyOff) app.store.settings.update { s ->
+        if (!app.store.noHistory) Learn.searched(app.store, t)
+        if (!app.store.noHistory) app.store.settings.update { s ->
             s.copy(recentSearches = (listOf(t) + s.recentSearches.filter { !it.equals(t, true) }).take(30))
         }
     }

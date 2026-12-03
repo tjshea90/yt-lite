@@ -94,6 +94,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -306,6 +307,7 @@ private fun Shell(app: AppState) {
     // the side menu down the left; the tabs under the top bar start where it ends, not over it
     val railShown = !compact && !(cur is Screen.Watch && TOUCH) && !railCollapsed
     val fold = { app.store.settings.update { it.copy(railCollapsed = true) } }
+    DisposableEffect(app) { app.perfBars = { navShown = it }; onDispose { app.perfBars = null } }
     val navScroll = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {

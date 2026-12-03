@@ -83,6 +83,18 @@ interface Platform {
     fun externalDownload(url: String): Boolean = false
     /** asks for a folder, starting at [start] (the system's folder picker); null when cancelled */
     fun pickFolder(start: String, done: (String?) -> Unit) { done(null) }
+
+    // ---- what the performance test (Settings → About, PerfTest.kt) measures; a platform that cannot says so with the defaults ----
+    /** starts counting the frames this app's window draws, apart from the run's own count (Android: FrameMetrics) */
+    fun perfBegin() {}
+    /** ends that count and hands it back; null where nothing was counted */
+    fun perfEnd(): FrameTimes? = null
+    /** keeps the screen from dimming and sleeping: the test runs minutes with no touch */
+    fun keepScreenOn(on: Boolean) {}
+    /** battery, heat and network now, for the report (no personal data) */
+    fun deviceNow(): DeviceNow = DeviceNow()
+    /** what the system counts against this app now, in MB (proportional set size); 0: unknown */
+    fun memoryMb(): Int = 0
 }
 
 data class PlayerState(
@@ -199,6 +211,8 @@ interface VideoPlayer {
     fun setPicture(fx: app.ytlite.data.PictureFx) {}
     /** the frame showing now, at the video's own size, as a PNG in [path]; false when there is none */
     suspend fun screenshot(path: String): Boolean = false
+    /** what the video loaded last cost the player and its decoder, counted since it was loaded (the performance test reads it); null where nothing is counted */
+    fun playbackStats(): PlaybackStats? = null
     fun setVolume(v: Float) {}
     fun setMuted(on: Boolean) {}
 

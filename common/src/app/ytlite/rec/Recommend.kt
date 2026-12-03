@@ -193,9 +193,12 @@ object Learn {
         t.copy(kw = t.kw + topics.associate { it.lowercase() to maxOf(2.0, t.kw[it.lowercase()] ?: 0.0) })
     }
 
-    fun rememberRelated(store: Store, id: String, related: List<Video>) = store.taste.update { t ->
-        val m = (t.related - id) + (id to related.filter { !it.short && !it.live }.take(20).map { it.meta() })
-        t.copy(related = if (m.size > 40) m.entries.toList().takeLast(40).associate { it.key to it.value } else m)
+    fun rememberRelated(store: Store, id: String, related: List<Video>) {
+        if (store.quiet) return      // the performance test's videos are not what this person likes
+        store.taste.update { t ->
+            val m = (t.related - id) + (id to related.filter { !it.short && !it.live }.take(20).map { it.meta() })
+            t.copy(related = if (m.size > 40) m.entries.toList().takeLast(40).associate { it.key to it.value } else m)
+        }
     }
 
     fun notInterested(store: Store, v: Video, channel: Boolean) = store.taste.update { t ->

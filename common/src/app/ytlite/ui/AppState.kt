@@ -121,6 +121,12 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     internal var lastSearch: SearchMemo? = null
     /** Android picture-in-picture: only the video is drawn */
     var pip by mutableStateOf(false)
+    /**
+     * Set by the page frame (App.kt) while its auto-hiding bars exist: shows (true) or hides (false) them as a finger scrolling the list would.
+     * Programmatic scrolling does not go through the nested-scroll chain that does it, so the performance test calls this in step with its own
+     * scrolling; null when there are no such bars on the screen.
+     */
+    var perfBars: ((Boolean) -> Unit)? = null
     /** the Shorts screen's keys while it is open (up and down change the Short) */
     var shortsKeys: ((androidx.compose.ui.input.key.Key) -> Boolean)? = null
 

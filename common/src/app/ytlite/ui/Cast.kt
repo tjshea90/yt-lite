@@ -112,6 +112,7 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     override fun setBoost(x: Float) = local.setBoost(x)
     override fun setPicture(fx: app.ytlite.data.PictureFx) = local.setPicture(fx)
     override suspend fun screenshot(path: String) = local.screenshot(path)
+    override fun playbackStats() = local.playbackStats()
 
     @Composable
     override fun View(modifier: Modifier) {

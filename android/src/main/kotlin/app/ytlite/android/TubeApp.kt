@@ -23,6 +23,7 @@ import android.provider.Settings
 import android.view.WindowManager
 import app.ytlite.data.Store
 import app.ytlite.ui.AppState
+import app.ytlite.ui.DeviceNow
 import app.ytlite.ui.Platform
 import app.ytlite.ui.VideoPlayer
 import app.ytlite.ui.Caster
@@ -245,6 +246,52 @@ class AndroidPlatform(private val app: Application) : Platform {
 
     override fun metered(): Boolean =
         (app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).isActiveNetworkMetered
+
+    // ---- the performance test (Settings → About, PerfTest.kt) ----
+    override fun perfBegin() = FrameStats.partBegin()
+    override fun perfEnd() = FrameStats.partEnd()
+
+    override fun keepScreenOn(on: Boolean) {
+        val a = activity ?: return
+        a.runOnUiThread {
+            if (on) a.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else a.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    override fun memoryMb(): Int = runCatching {
+        val am = app.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        (am.getProcessMemoryInfo(intArrayOf(android.os.Process.myPid())).firstOrNull()?.totalPss ?: 0) / 1024
+    }.getOrDefault(0)
+
+    /** battery (level, charging, heat), the system's thermal status, power saver and the network, as one line; no name of a network, no place */
+    override fun deviceNow(): DeviceNow = runCatching {
+        val b = app.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = b?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = b?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100) ?: 100
+        val plugged = (b?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+        val tenths = b?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE) ?: Int.MIN_VALUE
+        val temp = if (tenths == Int.MIN_VALUE || tenths <= 0) null else tenths / 10.0
+        val pm = app.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        val thermal = if (Build.VERSION.SDK_INT >= 29) listOf("none", "light", "moderate", "severe", "critical", "emergency", "shutdown").getOrNull(pm.currentThermalStatus) else null
+        val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        val net = when {
+            caps == null -> "no network"
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "mobile data"
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+            else -> "another network"
+        } + (caps?.linkDownstreamBandwidthKbps?.takeIf { it > 0 }?.let { ", about ${it / 1000} Mbit/s down as the system estimates it" } ?: "")
+        val text = buildString {
+            append("battery ").append(if (level >= 0 && scale > 0) "${level * 100 / scale} %" else "?").append(if (plugged) ", charging" else ", on battery")
+            if (temp != null) append(", ").append(temp).append(" °C")
+            if (thermal != null) append("; thermal status ").append(thermal)
+            append("; power saver ").append(if (pm.isPowerSaveMode) "ON" else "off")
+            append("; ").append(net)
+        }
+        DeviceNow(text, temp)
+    }.getOrDefault(DeviceNow())
 
     /** what the engine needs to know about this device when playback goes wrong: no personal data */
     override fun diagnostics(): String = runCatching {

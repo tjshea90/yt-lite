@@ -14,6 +14,9 @@ import java.util.concurrent.ConcurrentHashMap
 object Sys {
     fun nowMs(): Long = System.currentTimeMillis()
 
+    /** a clock that only runs forward (the wall clock jumps when the network sets it): for timing how long something took */
+    fun monoMs(): Long = System.nanoTime() / 1_000_000L
+
     /** for blocking work: files, and the network on the desktop/Android */
     val IO: CoroutineDispatcher = Dispatchers.IO
 

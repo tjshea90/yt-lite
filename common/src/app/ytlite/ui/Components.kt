@@ -634,6 +634,8 @@ fun ItemGrid(
 ) {
     val look = LocalLook.current
     val scope = rememberCoroutineScope()
+    // the performance test scrolls the list in front (PerfScroll)
+    DisposableEffect(state) { PerfScroll.add(state); onDispose { PerfScroll.remove(state) } }
     if (onEnd != null) {
         LaunchedEffect(state, items.size) {
             snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->

@@ -6,6 +6,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.view.FrameMetrics
 import android.view.Window
+import app.ytlite.ui.FrameTimes
 
 /**
  * The numbers behind "is it smooth", for the report on the account page, so the next round of tuning starts from facts and not from guesses.
@@ -13,6 +14,7 @@ import android.view.Window
  * Counters only: nothing about what was on the screen. One small callback per drawn frame, on a thread of its own at background priority, and
  * only while the app is on the screen (see MainActivity). A video on a SurfaceView draws no window frames of its own, so playback itself is not
  * counted here; its dropped frames are in the report's "Last video" line.
+ * The performance test (Settings → About) counts a part of its own beside the run's: [partBegin] / [partEnd].
  */
 object FrameStats {
     /** the steps of a frame, as FrameMetrics names them; the UI thread's work (recomposition runs in the animation step) comes first, the GPU's last */
@@ -30,17 +32,45 @@ object FrameStats {
     private const val LATE_NS = 17 * MS            // one frame of a 60 Hz panel (16.7 ms)
     private const val WORST = 5
 
+    /** frames counted by length and by the step that took longest: one for the whole run of the app, one for a part of the performance test */
+    private class Counts {
+        var frames = 0L
+        var totalNs = 0L
+        var late = 0L
+        var over33 = 0L
+        var over100 = 0L
+        var over700 = 0L
+        val byStep = LongArray(STEPS.size)
+        val worstNs = LongArray(WORST)
+        val worstStep = Array(WORST) { "" }
+
+        fun add(total: Long, step: Int) {
+            frames++
+            totalNs += total
+            if (total <= LATE_NS) return
+            late++
+            if (total > 2 * LATE_NS) over33++
+            if (total > 100 * MS) over100++
+            if (total > 700 * MS) over700++
+            byStep[step]++
+            // keep the slowest few, slowest first
+            var at = WORST
+            while (at > 0 && total > worstNs[at - 1]) at--
+            if (at < WORST) {
+                for (j in WORST - 1 downTo at + 1) { worstNs[j] = worstNs[j - 1]; worstStep[j] = worstStep[j - 1] }
+                worstNs[at] = total; worstStep[at] = STEPS[step].second
+            }
+        }
+
+        /** the lines of the report: what the late frames spent most time on, and the slowest */
+        fun steps(): List<Pair<String, Long>> = STEPS.indices.filter { byStep[it] > 0 }.sortedByDescending { byStep[it] }.map { STEPS[it].second to byStep[it] }
+        fun worst(): List<Pair<Long, String>> = (0 until WORST).filter { worstNs[it] > 0 }.map { worstNs[it] / MS to worstStep[it] }
+    }
+
     private val lock = Any()
-    private var frames = 0L
-    private var totalNs = 0L
-    private var late = 0L
-    private var over33 = 0L
-    private var over100 = 0L
-    private var over700 = 0L
+    private val all = Counts()
+    private var part: Counts? = null
     private var missed = 0L
-    private val byStep = LongArray(STEPS.size)
-    private val worstNs = LongArray(WORST)
-    private val worstStep = Array(WORST) { "" }
     private var firstFrameNs = 0L
     private var sinceProcessStartMs = 0L
 
@@ -80,22 +110,23 @@ object FrameStats {
             missed += dropped
             // the first frame is the whole inflation of the screen: counted apart, not as a stutter
             if (first) { if (firstFrameNs == 0L) firstFrameNs = total; return }
-            frames++
-            totalNs += total
-            if (total <= LATE_NS) return
-            late++
-            if (total > 2 * LATE_NS) over33++
-            if (total > 100 * MS) over100++
-            if (total > 700 * MS) over700++
-            byStep[step]++
-            // keep the slowest few, slowest first
-            var at = WORST
-            while (at > 0 && total > worstNs[at - 1]) at--
-            if (at < WORST) {
-                for (j in WORST - 1 downTo at + 1) { worstNs[j] = worstNs[j - 1]; worstStep[j] = worstStep[j - 1] }
-                worstNs[at] = total; worstStep[at] = STEPS[step].second
-            }
+            all.add(total, step)
+            part?.add(total, step)
         }
+    }
+
+    /** the performance test starts counting a part of its own (the run's count goes on beside it) */
+    fun partBegin() { synchronized(lock) { part = Counts() } }
+
+    /** ... and ends it: what the window drew since [partBegin]; null when none was begun */
+    fun partEnd(): FrameTimes? = synchronized(lock) {
+        val c = part ?: return@synchronized null
+        part = null
+        FrameTimes(
+            frames = c.frames, avgMs = if (c.frames > 0) c.totalNs / c.frames / MS else 0,
+            late = c.late, over33 = c.over33, over100 = c.over100, over700 = c.over700,
+            steps = c.steps(), worst = c.worst(),
+        )
     }
 
     /** the report's lines (empty before the first frame was counted) */
@@ -106,14 +137,15 @@ object FrameStats {
             if (firstFrameNs > 0) sb.append(" (that frame took ").append(firstFrameNs / MS).append(" ms)")
             sb.append('\n')
         }
-        if (frames == 0L) return@synchronized sb.toString()
-        sb.append("Smoothness since the app started: ").append(frames).append(" frames drawn, average ").append(totalNs / frames / MS).append(" ms. Late (over 17 ms): ")
-            .append(late).append(" = ").append(late * 100 / frames).append("%; over 33 ms ").append(over33).append(", over 100 ms ").append(over100)
-            .append(", over 700 ms ").append(over700).append('\n')
-        if (late > 0) {
+        val c = all
+        if (c.frames == 0L) return@synchronized sb.toString()
+        sb.append("Smoothness since the app started: ").append(c.frames).append(" frames drawn, average ").append(c.totalNs / c.frames / MS).append(" ms. Late (over 17 ms): ")
+            .append(c.late).append(" = ").append(c.late * 100 / c.frames).append("%; over 33 ms ").append(c.over33).append(", over 100 ms ").append(c.over100)
+            .append(", over 700 ms ").append(c.over700).append('\n')
+        if (c.late > 0) {
             sb.append("  What the late frames spent most time on: ")
-                .append(STEPS.indices.filter { byStep[it] > 0 }.sortedByDescending { byStep[it] }.joinToString(", ") { STEPS[it].second + " " + byStep[it] }).append('\n')
-            sb.append("  Slowest: ").append((0 until WORST).filter { worstNs[it] > 0 }.joinToString(", ") { (worstNs[it] / MS).toString() + " ms (" + worstStep[it] + ")" }).append('\n')
+                .append(c.steps().joinToString(", ") { it.first + " " + it.second }).append('\n')
+            sb.append("  Slowest: ").append(c.worst().joinToString(", ") { it.first.toString() + " ms (" + it.second + ")" }).append('\n')
         }
         if (missed > 0) sb.append("  (").append(missed).append(" frame readings were lost: the counter thread was busy)\n")
         sb.toString()

@@ -106,6 +106,31 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     @Volatile private var statFormat = ""
     @Volatile private var statDropped = 0
     @Volatile private var statSurface = ""
+    // for the performance test (PerfTest.kt): what the player and its decoder counted for the video loaded last. Written on the main thread
+    // (the analytics listener's), read by it too; the decoder's own counters are read after ensureUpdated()
+    private var statCounters: androidx.media3.exoplayer.DecoderCounters? = null
+    private var statFirstPicture = 0L
+    private var statStalls = 0
+    private var statStallMs = 0L
+    private var stallStart = 0L
+
+    /** what the video loaded last cost the player and its decoder; null before the first video */
+    override fun playbackStats(): app.ytlite.ui.PlaybackStats? {
+        val c = statCounters
+        if (c == null && statFormat.isEmpty()) return null
+        c?.ensureUpdated()
+        val offsets = c?.videoFrameProcessingOffsetCount ?: 0
+        val waiting = stallStart != 0L
+        return app.ytlite.ui.PlaybackStats(
+            decoder = statDecoder, format = statFormat, firstPictureAt = statFirstPicture,
+            stalls = statStalls + if (waiting) 1 else 0,
+            stallMs = statStallMs + if (waiting) android.os.SystemClock.elapsedRealtime() - stallStart else 0,
+            rendered = c?.renderedOutputBufferCount ?: 0, dropped = c?.droppedBufferCount ?: 0, skipped = c?.skippedOutputBufferCount ?: 0,
+            maxDroppedInARow = c?.maxConsecutiveDroppedBufferCount ?: 0,
+            // how long before its time a frame was ready, on average: near 0 or below = the decoder is struggling
+            meanEarlyMs = if (c != null && offsets > 0) (c.totalVideoFrameProcessingOffsetUs / offsets) / 1000.0 else null,
+        )
+    }
 
     /** the facts about the last video's decoding, one line each, for the report the account page makes (no personal data) */
     fun stats(): String = buildString {
@@ -438,6 +463,20 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     (if (format.frameRate > 0f) " at " + format.frameRate.toInt() + " fps" else "") + (if (format.bitrate > 0) ", " + format.bitrate / 1000 + " kbit/s" else "")
             }
             override fun onDroppedVideoFrames(t: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) { statDropped += droppedFrames }
+            // the performance test's numbers: the decoder's counters (kept by reference: they stay readable after it is released), the first picture, the waits
+            override fun onVideoEnabled(t: AnalyticsListener.EventTime, counters: androidx.media3.exoplayer.DecoderCounters) { statCounters = counters }
+            override fun onRenderedFirstFrame(t: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
+                if (statFirstPicture == 0L) statFirstPicture = app.ytlite.engine.Sys.monoMs()
+            }
+            override fun onPlaybackStateChanged(t: AnalyticsListener.EventTime, state: Int) {
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (state == Player.STATE_BUFFERING) {
+                    // a wait after the picture was already showing, while it should be playing: the player ran out of data (the first load is not one)
+                    if (statFirstPicture != 0L && stallStart == 0L && exo.playWhenReady) stallStart = now
+                } else if (stallStart != 0L) {
+                    statStalls++; statStallMs += now - stallStart; stallStart = 0L
+                }
+            }
             // YouTube often turns down its machine translations (HTTP 429): then the track as it is
             override fun onLoadError(t: AnalyticsListener.EventTime, info: LoadEventInfo, data: MediaLoadData, error: IOException, wasCanceled: Boolean) {
                 // side-loaded subtitles load as a plain file (track type unknown): tell them by the address
@@ -499,6 +538,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         stream = s
         opts = o
         statDropped = 0; statDecoder = ""; statFormat = ""
+        statCounters = null; statFirstPicture = 0L; statStalls = 0; statStallMs = 0L; stallStart = 0L
         caption = o.captions
         translateTo = if (o.captions != null && o.captionLang != null && o.captions.lang.substringBefore('-') != o.captionLang) o.captionLang else null
         loadedCaption = caption ?: o.standbyCaption

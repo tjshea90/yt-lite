@@ -118,6 +118,10 @@ class Store(dir: Path) {
     val lib = JsonFile(dir / "library.json", Library.serializer(), Library(), scope)
     val taste = JsonFile(dir / "taste.json", Taste.serializer(), Taste(), scope)
     val settings = JsonFile(dir / "settings.json", Settings.serializer(), Settings(), scope)
+    /** the performance test is running: what it opens, plays and searches is not remembered (history, resume points, what is learned). Not saved: only for this run of the app */
+    @kotlin.concurrent.Volatile var quiet = false
+    /** nothing is remembered about what is watched or searched: the person paused the history, or the performance test runs */
+    val noHistory: Boolean get() = quiet || settings.value.historyOff
     /** the taste profiles not in use, by name ("" = the main one); the one in use is [taste] (see rec/Profiles) */
     val profiles = JsonFile(dir / "profiles.json", MapSerializer(String.serializer(), Taste.serializer()), emptyMap(), scope)
     /** channel id -> its picture, for cards whose list came without one (see channelAvatar) */
@@ -187,18 +191,18 @@ class Store(dir: Path) {
 
     // ---------------------------------------------------------- music
     fun rememberSong(m: SongMeta) {
-        if (settings.value.historyOff) return
+        if (noHistory) return
         music.update { it.copy(recent = (listOf(m) + it.recent.filter { r -> r.id != m.id }).take(200)) }
     }
 
     fun rememberMusicSearch(q: String) {
         val t = q.trim()
-        if (t.isEmpty() || settings.value.historyOff) return
+        if (t.isEmpty() || noHistory) return
         music.update { it.copy(searches = (listOf(t) + it.searches.filter { s -> !s.equals(t, true) }).take(20)) }
     }
 
     fun rememberCard(c: CardMeta) {
-        if (settings.value.historyOff) return
+        if (noHistory) return
         music.update { it.copy(opened = (listOf(c) + it.opened.filter { o -> o.id != c.id }).take(40)) }
     }
 
@@ -253,7 +257,7 @@ class Store(dir: Path) {
 
     // ---------------------------------------------------------- history and resume points
     fun savePosition(v: Video, seconds: Long, length: Long) {
-        if (settings.value.historyOff) return
+        if (noHistory) return
         lib.update { l ->
             val pos = (l.pos + (v.id to listOf(seconds, length, now()))).let { p ->
                 if (p.size > 5000) p.entries.sortedByDescending { it.value.getOrNull(2) ?: 0 }.take(5000).associate { it.key to it.value } else p
