@@ -103,6 +103,16 @@ interface Platform {
     fun profileBegin() {}
     /** ends that and hands back what the UI thread was doing; null where nothing was sampled */
     fun profileEnd(): UiProfile? = null
+    /**
+     * one line for the report: what makes Compose walk the whole tree of the screen at every change (a screen reader or another accessibility
+     * service, Android's content capture, autofill), with the services' names; "" where there is no such thing
+     */
+    fun screenReaders(): String = ""
+    /**
+     * an experiment of the test only: while on, one low-priority thread keeps a core busy so that the clock governor, which slows the cores while
+     * they have little to do and gets no touch boost from a scroll the app makes itself, keeps them fast; off puts it back
+     */
+    fun holdCpu(on: Boolean) {}
 }
 
 data class PlayerState(

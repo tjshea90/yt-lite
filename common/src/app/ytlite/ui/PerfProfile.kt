@@ -94,6 +94,8 @@ data class UiProfile(
     val leaves: List<Pair<String, Int>> = emptyList(),
     val appFrames: List<Pair<String, Int>> = emptyList(),
     val gc: GcDelta? = null,
+    /** the innermost [UiProfileBuilder.PATH_DEPTH] frames together, innermost first ("Region.nativeOp < Region.op < ..."), most often first: who calls the leaf */
+    val paths: List<Pair<String, Int>> = emptyList(),
 ) {
     fun lines(): List<String> {
         if (samples == 0) return listOfNotNull("The sampler took no samples.", gc?.line())
@@ -106,6 +108,10 @@ data class UiProfile(
             if (kinds.isNotEmpty()) out += "  Busy looks that had code of this kind anywhere in the stack (a look can be in several): " + kinds.joinToString(", ") { "${it.first} ${pct(it.second)} %" }
             if (leaves.isNotEmpty()) out += "  The innermost frame, most often: " + leaves.joinToString(", ") { "${it.first} ${pct(it.second)} %" }
             if (appFrames.isNotEmpty()) out += "  The innermost frame of this app's own code, most often: " + appFrames.joinToString(", ") { "${it.first} ${pct(it.second)} %" }
+            if (paths.isNotEmpty()) {
+                out += "  The innermost ${UiProfileBuilder.PATH_DEPTH} frames together (each is called by the one after it), most often:"
+                paths.forEach { out += "    ${pct(it.second)} %  ${it.first}" }
+            }
         }
         gc?.let { out += "  " + it.line() }
         out += "  (The sampler itself stops the UI thread for a moment at each look; what that costs was not measured: the same scrolling is in the report once without a sampler, compare the frame lines.)"
@@ -123,6 +129,7 @@ class UiProfileBuilder(private val intervalMs: Int) {
     private val kindCounts = IntArray(KINDS.size)
     private val leaves = HashMap<String, Int>()
     private val appFrames = HashMap<String, Int>()
+    private val paths = HashMap<String, Int>()
 
     @Synchronized fun add(stack: Array<StackTraceElement>) {
         samples++
@@ -146,6 +153,15 @@ class UiProfileBuilder(private val intervalMs: Int) {
         for (i in KINDS.indices) if (seen and (1 shl i) != 0) kindCounts[i]++
         bump(leaves, top.className + "." + top.methodName)
         app?.let { bump(appFrames, it) }
+        bump(paths, path(stack, end))
+    }
+
+    /** the innermost frames as "Class.method < Class.method < ...": a leaf alone does not say who asked for it (an R8-merged comparator, a Region op) */
+    private fun path(stack: Array<StackTraceElement>, end: Int): String = buildString {
+        for (n in 0 until minOf(end, PATH_DEPTH)) {
+            if (n > 0) append(" < ")
+            append(stack[n].className.substringAfterLast('.')).append('.').append(stack[n].methodName)
+        }
     }
 
     private fun bump(m: HashMap<String, Int>, key: String) {
@@ -155,7 +171,7 @@ class UiProfileBuilder(private val intervalMs: Int) {
     @Synchronized fun build(): UiProfile = UiProfile(
         intervalMs = intervalMs, samples = samples, busy = busy,
         kinds = KINDS.indices.filter { kindCounts[it] > 0 }.sortedByDescending { kindCounts[it] }.map { KINDS[it].name to kindCounts[it] },
-        leaves = top(leaves, 12), appFrames = top(appFrames, 10),
+        leaves = top(leaves, 12), appFrames = top(appFrames, 10), paths = top(paths, 8),
     )
 
     private fun top(m: Map<String, Int>, n: Int): List<Pair<String, Int>> = m.entries.sortedByDescending { it.value }.take(n).map { it.key to it.value }
@@ -167,7 +183,16 @@ class UiProfileBuilder(private val intervalMs: Int) {
 
     companion object {
         private const val LIMIT = 3000
+        /** how many of the innermost frames make a path (see [UiProfile.paths]) */
+        const val PATH_DEPTH = 5
         private val KINDS = listOf(
+            // the walk of the whole screen tree that a screen reader, content capture or autofill makes at every change: the first report's profile
+            // had 15 to 19 % of the busy looks in it (Region.nativeOp, SemanticsNode.fillOneLayerOfSemanticsWrappers), these say which consumer asked
+            Kind("screen reader: accessibility bridge", listOf("androidx.compose.ui.platform.AndroidComposeViewAccessibilityDelegateCompat", "androidx.compose.ui.platform.AndroidAccessibilityManager")),
+            Kind("screen reader: content capture", listOf("androidx.compose.ui.contentcapture.", "androidx.compose.ui.platform.coreshims.")),
+            Kind("screen reader: autofill", listOf("androidx.compose.ui.autofill.")),
+            Kind("semantics tree (what all three read)", listOf("androidx.compose.ui.semantics.")),
+            Kind("screen regions (android.graphics.Region)", listOf("android.graphics.Region")),
             Kind("composing (Compose runtime)", listOf("androidx.compose.runtime.")),
             Kind("lazy list", listOf("androidx.compose.foundation.lazy.")),
             Kind("layout and measuring", listOf("androidx.compose.ui.node.", "androidx.compose.ui.layout.", "androidx.compose.foundation.layout.")),
