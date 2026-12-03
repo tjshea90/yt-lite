@@ -131,6 +131,13 @@ class MainActivity : ComponentActivity() {
             // not the bottom: the pages run under the clear navigation bar and keep their own last rows above it
             Box(Modifier.fillMaxSize().let { if (state.fullscreen || state.pip) it else it.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing.only(androidx.compose.foundation.layout.WindowInsetsSides.Top + androidx.compose.foundation.layout.WindowInsetsSides.Horizontal)) }) { App(state) }
         }
+        // for the report: how long after the process was created the first picture was drawn (the listener lets go of itself at once)
+        window.decorView.viewTreeObserver.addOnDrawListener(object : android.view.ViewTreeObserver.OnDrawListener {
+            override fun onDraw() {
+                FrameStats.firstDraw()
+                window.decorView.post { window.decorView.viewTreeObserver.removeOnDrawListener(this) }
+            }
+        })
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 state.backPeek = 0f
@@ -241,6 +248,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // the picture is loaded again while the app is on the screen
         tube.platform.appOnScreen = true
+        FrameStats.attach(window)
         // opening the app again (it often stays alive in the background): the YouTube fixes, at most once a day
         state.checkForUpdates()
     }
@@ -317,6 +325,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        FrameStats.detach()
         tube.platform.appOnScreen = false
         state.store.flush()
         // background play is off: pause when the app goes away (but not into picture-in-picture)
