@@ -206,13 +206,13 @@ class PerfTest(private val app: AppState) {
     private suspend fun scrollPass(title: String, tabsMove: Boolean) {
         val g = awaitList(15_000) ?: throw PerfSkip("the list was gone")
         rewind(g)
-        phase(title) { slowScroll(g, 15_000, tabsMove) }
+        phase(title, scrolling = true) { slowScroll(g, 15_000, tabsMove) }
     }
 
     private suspend fun flickPass(title: String, n: Int) {
         val g = awaitList(15_000) ?: throw PerfSkip("the list was gone")
         rewind(g)
-        phase(title) { flickScroll(g, n, tabsMove = true) }
+        phase(title, scrolling = true) { flickScroll(g, n, tabsMove = true) }
     }
 
     private suspend fun searchPass() {
@@ -221,9 +221,9 @@ class PerfTest(private val app: AppState) {
         app.go(Screen.Search(SEARCH_QUERY))
         val g = awaitList(60_000, except = leaving) ?: throw PerfSkip("the search showed no list within 60 s")
         rewind(g)
-        phase("Search results, scrolling slowly") { slowScroll(g, 15_000, tabsMove = true) }
+        phase("Search results, scrolling slowly", scrolling = true) { slowScroll(g, 15_000, tabsMove = true) }
         rewind(g)
-        phase("Search results, fast flicks") { flickScroll(g, 4, tabsMove = true) }
+        phase("Search results, fast flicks", scrolling = true) { flickScroll(g, 4, tabsMove = true) }
     }
 
     // ------------------------------------------------------------------------------------------------ the videos
@@ -238,7 +238,8 @@ class PerfTest(private val app: AppState) {
         if (b == null) { b = find(B_QUERIES, thirty = false, not = a); picks = Picks(a, b); if (b != null) writePicks(picks) }
         phases += PerfPhase(
             "The two test videos", seconds = 0,
-            note = "A (720p H.264 at 30 fps or less): ${a ?: "none found"}. B (720p H.264 at 50 fps or more): ${b ?: "none found"}." +
+            note = "A (has a 720p H.264 picture at 30 fps or less): ${a ?: "none found"}. B (has a 720p H.264 picture at 50 fps or more): ${b ?: "none found"}. " +
+                "The two are picked by those H.264 pictures; the codec that is played is the one Settings asks for (${store.settings.value.codec.ifEmpty { "automatic" }})." +
                 (if (a == saved.a && b == saved.b) " Both were kept from an earlier test." else ""),
         )
         if (a == null || b == null) throw PerfSkip("found: A ${a ?: "none"}, B ${b ?: "none"} (the steps of a missing one are skipped)")
@@ -335,7 +336,7 @@ class PerfTest(private val app: AppState) {
             flickScroll(g, 4, tabsMove = true)
             note = "The video played in the mini player the whole time."
         } finally {
-            record("Scrolling the list while video A plays in the mini player", a, "", t0, before, null, note)
+            record("Scrolling the list while video A plays in the mini player", a, "", t0, before, null, note, scrolling = true)
         }
     }
 
@@ -465,7 +466,7 @@ class PerfTest(private val app: AppState) {
     // ------------------------------------------------------------------------------------------------ recording
 
     /** a part of the test that is only the window drawing: the frames it took are the result */
-    private suspend fun phase(title: String, config: String = "", body: suspend () -> Unit) {
+    private suspend fun phase(title: String, config: String = "", scrolling: Boolean = false, body: suspend () -> Unit) {
         val t0 = Sys.monoMs()
         platform.perfBegin()
         var done = false
@@ -474,20 +475,23 @@ class PerfTest(private val app: AppState) {
             done = true
         } finally {
             val f = platform.perfEnd()
-            phases += PerfPhase(title, ((Sys.monoMs() - t0) / 1000).toInt(), frames = f, config = config, note = if (done) "" else "This part was cut short.")
+            phases += PerfPhase(
+                title, ((Sys.monoMs() - t0) / 1000).toInt(), frames = f, config = config, scrolling = scrolling,
+                note = if (done) "" else "This part was cut short.",
+            )
             sample()
         }
     }
 
     /** a part with a video playing: its frames, the player's counters since [before], and the state of the tablet at the end */
-    private fun record(title: String, id: String, config: String, t0: Long, before: PlaybackStats?, firstMs: Long?, note: String) {
+    private fun record(title: String, id: String, config: String, t0: Long, before: PlaybackStats?, firstMs: Long?, note: String, scrolling: Boolean = false) {
         val frames = platform.perfEnd()
         val now = stats(id)
         val dev = platform.deviceNow()
         sample(dev)
         phases += PerfPhase(
             title, ((Sys.monoMs() - t0) / 1000).toInt(), frames = frames, video = now?.since(before), videoId = id, firstPictureMs = firstMs,
-            config = config, note = (note + " The tablet then: " + dev.text + ".").trim(),
+            config = config, scrolling = scrolling, note = (note + " The tablet then: " + dev.text + ".").trim(),
         )
     }
 

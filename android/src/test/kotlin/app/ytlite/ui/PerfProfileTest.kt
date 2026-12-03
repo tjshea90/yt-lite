@@ -17,7 +17,7 @@ class PerfProfileTest {
         for (i in 98 until 100) ns[i] = 20_000_000
         val s = StepTimes.of(ns, 100)!!
         assertEquals(100, s.count)
-        assertEquals(3_560L, s.avgUs)               // (90*2 + 8*10 + 2*20) / 100 = 3.0 ms ... plus nothing else: see below
+        assertEquals(3_000L, s.avgUs)               // (90*2 + 8*10 + 2*20) ms / 100 = 3.0 ms
         assertEquals(10_000L, s.p95Us)              // the 95th of 100 is one of the 10 ms steps
         assertEquals(20_000L, s.maxUs)
         assertEquals(10, s.over8ms)
