@@ -1,0 +1,349 @@
+YT Lite performance test, version 1.5.0, 2026-12-03 12:14:11 (the tablet's own time)
+How it ended: finished, after 8 min 47 s.
+Tablet at the start: battery 28 %, on battery, 34.5 °C; thermal status none; power saver off; Wi-Fi, about 1048 Mbit/s down as the system estimates it.
+Tablet at the end: battery 27 %, on battery, 35.1 °C; thermal status none; power saver off; Wi-Fi, about 1048 Mbit/s down as the system estimates it.
+Battery temperature: 34.5 °C at the start, 35.3 °C the highest.
+Clocks the tablet allows: CPU governor schedutil, allowed 850 to 2001 MHz, steps 850/918/987/1056/1125/1216/1308/1400/1466/1533/1633/1700/1767/1834/1917/2001 MHz, cores online 0-3; the GPU's clock is not readable.
+Screen readers (what makes the app walk the whole screen tree at every change): accessibility ON, touch exploration off, 2 service(s) switched on: <accessibility service 1>, <accessibility service 2>; content capture: not offered to this app; autofill off.
+Settings in force: quality 720p, codec vp9; hide the tabs while scrolling on; smoother video decoding off; compatible video picture off; DeArrow on; smart downloads off; auto-save channels 0; signed in to YouTube yes.
+The test scrolled the lists itself (the app moved them, not a finger), played video A (720p, 30 fps) and video B (720p, 60 fps) and remembered nothing.
+The list was ready 0.0 s after the test began.
+
+What stood out:
+- Fast flicks, tabs hide and show: 16.0 % of the frames took over 33 ms (a refresh of the screen missed; 4 over 100 ms), most often slowest in: recomposition and animation.
+- Search results, fast flicks: 18.8 % of the frames took over 33 ms (a refresh of the screen missed; 0 over 100 ms), most often slowest in: recomposition and animation.
+- Watched from inside: fast flicks, tabs hide and show: 10.3 % of the frames took over 33 ms (a refresh of the screen missed; 0 over 100 ms), most often slowest in: recomposition and animation.
+- Fast flicks, tabs hide and show, a second time (after the others, straight before the held ones): 7.8 % of the frames took over 33 ms (a refresh of the screen missed; 0 over 100 ms), most often slowest in: recomposition and animation.
+- Scrolling the list while video A plays in the mini player: 5.5 % of the frames took over 33 ms (a refresh of the screen missed; 0 over 100 ms), most often slowest in: UI thread busy before the frame.
+- The same video under each setting: default settings: 0.0 % dropped; Smoother video decoding ON: 0.0 % dropped; Compatible video picture ON: 0.0 % dropped; default settings, second time: 0.0 % dropped. No setting dropped noticeably more frames than another. Frames the window drew meanwhile (a high number: that picture setting makes the screen work for every video frame): default settings: 117; Smoother video decoding ON: 105; Compatible video picture ON: 1714; default settings, second time: 105.
+- The same slow scroll with the tabs in each state, in the order it ran: tabs stay in place: 1.3 % over 33 ms, 54.3 % over 17 ms; tabs hide and show: 1.1 % over 33 ms, 10.4 % over 17 ms; tabs stay in place a second time: 0.4 % over 33 ms, 54.6 % over 17 ms; tabs hidden all the time: 0.1 % over 33 ms, 12.5 % over 17 ms. Both passes with the tabs staying in place high and the others low: the tabs drawn on the screen cost frames. The second one as low as the others: it was the order the passes ran in (warming up).
+- The same fast flicks three times, in the order they ran: 16.0 % over 33 ms, 43.7 % over 17 ms, CPU clock on average 1307 MHz; minutes later, 7.8 % over 33 ms, 37.1 % over 17 ms, CPU clock on average 1230 MHz; then, straight after that, with the CPU held busy by a low-priority thread: 2.5 % over 33 ms, 30.5 % over 17 ms, CPU clock on average 2001 MHz. The clock went up with the CPU held (1230 to 2001 MHz). A big drop from the plain flicks to the held ones with the clock up: the lagging clock is part of why flicks miss refreshes; no drop: it is not the cause. The first two differing a lot: the order of the parts matters (warming up, heat) and the first cannot be set beside the later ones.
+
+== 1. The list the test scrolls, 0 s
+The list (Home) was ready 0.0 s after the test began.
+
+== 2. Sitting still on the list page, 10 s
+The window drew 3 frames, 36 ms on average (half took 37 ms or less, nine in ten 46 ms or less). Missed a refresh (over 33 ms): 2 = 66.6 %; over 100 ms 0, over 700 ms 0.
+  Over the 60 Hz budget (over 17 ms): 3 = 100.0 % (often still shown on time).
+  The step that took longest in the frames over 33 ms: recomposition and animation (1), UI thread busy before the frame (1)
+  The step that took longest in the frames over 17 ms: recomposition and animation (1), GPU commands (1), UI thread busy before the frame (1)
+  Slowest frames: 45 ms (UI thread busy before the frame), 36 ms (recomposition and animation), 26 ms (GPU commands)
+Clocks while this part ran (10 readings): CPU (core 0) lowest 850 MHz, average 1210, highest 2001.
+
+== 3. Scrolling slowly, first pass (pictures still arriving), 15 s
+The window drew 950 frames, 16 ms on average (half took 15 ms or less, nine in ten 24 ms or less). Missed a refresh (over 33 ms): 35 = 3.6 %; over 100 ms 2, over 700 ms 0.
+  Over the 60 Hz budget (over 17 ms): 269 = 28.3 % (often still shown on time).
+  The step that took longest in the frames over 33 ms: UI thread busy before the frame (17), recomposition and animation (14), GPU commands (3), upload to the GPU (1)
+  The step that took longest in the frames over 17 ms: recomposition and animation (160), UI thread busy before the frame (71), GPU commands (34), waiting for the GPU (3), upload to the GPU (1)
+  Slowest frames: 166 ms (GPU commands), 160 ms (UI thread busy before the frame), 92 ms (UI thread busy before the frame), 62 ms (UI thread busy before the frame), 61 ms (UI thread busy before the frame)
+The app's own scroll step (measuring, laying out and composing what comes into view, on the UI thread; no GPU in it): 944 steps, 0.8 ms on average, 95 in 100 took 1.7 ms or less, slowest 22.3 ms; over 8 ms: 12, over 16 ms: 1.
+Clocks while this part ran (15 readings): CPU (core 0) lowest 1400 MHz, average 1838, highest 2001.
+
+== 4. Scrolling slowly, tabs stay in place, 15 s
+The window drew 965 frames, 17 ms on average (half took 18 ms or less, nine in ten 22 ms or less). Missed a refresh (over 33 ms): 13 = 1.3 %; over 100 ms 0, over 700 ms 0.
+  Over the 60 Hz budget (over 17 ms): 524 = 54.3 % (often still shown on time).
+  The step that took longest in the frames over 33 ms: recomposition and animation (9), UI thread busy before the frame (4)
+  The step that took longest in the frames over 17 ms: recomposition and animation (379), UI thread busy before the frame (89), GPU commands (54), waiting for the GPU (2)
+  Slowest frames: 74 ms (recomposition and animation), 48 ms (UI thread busy before the frame), 46 ms (recomposition and animation), 42 ms (recomposition and animation), 40 ms (UI thread busy before the frame)
+The app's own scroll step (measuring, laying out and composing what comes into view, on the UI thread; no GPU in it): 962 steps, 0.8 ms on average, 95 in 100 took 2.2 ms or less, slowest 44.1 ms; over 8 ms: 19, over 16 ms: 4.
+Clocks while this part ran (15 readings): CPU (core 0) lowest 850 MHz, average 1514, highest 2001.
+
+== 5. Scrolling slowly, tabs hide and show, 15 s
+The window drew 972 frames, 14 ms on average (half took 14 ms or less, nine in ten 18 ms or less). Missed a refresh (over 33 ms): 11 = 1.1 %; over 100 ms 0, over 700 ms 0.
+  Over the 60 Hz budget (over 17 ms): 102 = 10.4 % (often still shown on time).
+  The step that took longest in the frames over 33 ms: recomposition and animation (7), UI thread busy before the frame (3), drawing (recording) (1)
+  The step that took longest in the frames over 17 ms: recomposition and animation (58), GPU commands (18), UI thread busy before the frame (17), waiting for the GPU (8), drawing (recording) (1)
+  Slowest frames: 81 ms (UI thread busy before the frame), 59 ms (UI thread busy before the frame), 59 ms (recomposition and animation), 53 ms (drawing (recording)), 39 ms (recomposition and animation)
+The app's own scroll step (measuring, laying out and composing what comes into view, on the UI thread; no GPU in it): 970 steps, 0.8 ms on average, 95 in 100 took 1.9 ms or less, slowest 33.7 ms; over 8 ms: 13, over 16 ms: 3.
+Clocks while this part ran (15 readings): CPU (core 0) lowest 850 MHz, average 1134, highest 2001.
+
+== 6. Fast flicks, tabs hide and show, 11 s
+The window drew 224 frames, 22 ms on average (half took 15 ms or less, nine in ten 44 ms or less). Missed a refresh (over 33 ms): 36 = 16.0 %; over 100 ms 4, over 700 ms 0.
+  Over the 60 Hz budget (over 17 ms): 98 = 43.7 % (often still shown on time).
+  The step that took longest in the frames over 33 ms: recomposition and animation (21), UI thread busy before the frame (10), drawing (recording) (2), waiting for the GPU (2), GPU commands (1)
+  The step that took longest in the frames over 17 ms: recomposition and animation (51), UI thread busy before the frame (27), GPU commands (12), waiting for the GPU (6), drawing (recording) (2)
+  Slowest frames: 141 ms (recomposition and animation), 111 ms (recomposition and animation), 111 ms (UI thread busy before the frame), 103 ms (GPU commands), 95 ms (UI thread busy before the frame)
+Clocks while this part ran (11 readings): CPU (core 0) lowest 850 MHz, average 1307, highest 2001.
+
+== 7. Search results, scrolling slowly, 15 s
+The window drew 989 frames, 16 ms on average (half took 16 ms or less, nine in ten 20 ms or less). Missed a refresh (over 33 ms): 4 = 0.4 %; over 100 ms 0, over 700 ms 0.
+  Over the 60 Hz budget (over 17 ms): 333 = 33.6 % (often still shown on time).
+  The step that took longest in the frames over 33 ms: UI thread busy before the frame (3), drawing (recording) (1)
+  The step that took longest in the frames over 17 ms: recomposition and animation (209), GPU commands (66), UI thread busy before the frame (49), waiting for the GPU (8), drawing (recording) (1)
+  Slowest frames: 67 ms (UI thread busy before the frame), 51 ms (UI thread busy before the frame), 50 ms (UI thread busy before the frame), 46 ms (drawing (recording)), 32 ms (GPU commands)
+The app's own scroll step (measuring, laying out and composing what comes into view, on the UI thread; no GPU in it): 987 steps, 0.7 ms on average, 95 in 100 took 2.1 ms or less, slowest 8.7 ms; over 8 ms: 2, over 16 ms: 0.
+Clocks while this part ran (15 readings): CPU (core 0) lowest 850 MHz, average 1483, highest 2001.
+
+== 8. Search results, fast flicks, 7 s
+The window drew 127 frames, 23 ms on average (half took 17 ms or less, nine in ten 43 ms or less). Missed a refresh (over 33 ms): 24 = 18.8 %; over 100 ms 0, over 700 ms 0.
+  Over the 60 Hz budget (over 17 ms): 61 = 48.0 % (often still shown on time).
+  The step that took longest in the frames over 33 ms: recomposition and animation (15), UI thread busy before the frame (6), drawing (recording) (2), GPU commands (1)
+  The step that took longest in the frames over 17 ms: recomposition and animation (34), UI thread busy before the frame (14), GPU commands (10), drawing (recording) (2), waiting for the GPU (1)
+  Slowest frames: 82 ms (recomposition and animation), 76 ms (recomposition and animation), 67 ms (UI thread busy before the frame), 57 ms (recomposition and animation), 56 ms (drawing (recording))
+Clocks while this part ran (7 readings): CPU (core 0) lowest 850 MHz, average 850, highest 850.
+
+== 9. Watched from inside: scrolling slowly, tabs stay in place, 12 s
+The window drew 788 frames, 17 ms on average (half took 18 ms or less, nine in ten 22 ms or less). Missed a refresh (over 33 ms): 1 = 0.1 %; over 100 ms 0, over 700 ms 0.
+  Over the 60 Hz budget (over 17 ms): 395 = 50.1 % (often still shown on time).
+  The step that took longest in the frames over 33 ms: recomposition and animation (1)
+  The step that took longest in the frames over 17 ms: recomposition and animation (272), GPU commands (64), UI thread busy before the frame (56), waiting for the GPU (3)
+  Slowest frames: 58 ms (recomposition and animation), 29 ms (recomposition and animation), 28 ms (UI thread busy before the frame), 28 ms (UI thread busy before the frame), 27 ms (recomposition and animation)
+The app's own scroll step (measuring, laying out and composing what comes into view, on the UI thread; no GPU in it): 787 steps, 0.7 ms on average, 95 in 100 took 1.9 ms or less, slowest 33.3 ms; over 8 ms: 7, over 16 ms: 1.
+Clocks while this part ran (12 readings): CPU (core 0) lowest 850 MHz, average 1438, highest 2001.
+Where the UI thread's time went: its stack was looked at every 20 ms, 562 times; it was busy in 380 of them = 67.6 % (idle: waiting for the next frame or message).
+  Busy looks that had code of this kind anywhere in the stack (a look can be in several): layout and measuring 56.8 %, composing (Compose runtime) 55.2 %, screen reader: accessibility bridge 55.0 %, animation 37.6 %, semantics tree (what all three read) 27.3 %, lazy list 15.7 %, this app's code 11.3 %, waiting for the render thread 11.0 %, pointer input and clicks 7.3 %, screen regions (android.graphics.Region) 6.3 %, drawing (recording) 5.0 %, pictures (Coil) 4.2 %, text 2.1 %, waiting for another process (binder) 0.2 %
+  The innermost frame, most often: android.graphics.HardwareRenderer.nSyncAndDrawFrame 11.0 %, androidx.compose.ui.node.NodeCoordinator.localBoundingBoxOf 4.7 %, android.graphics.Region.nativeOp 3.4 %, androidx.compose.ui.node.NodeCoordinator.onCoordinatesUsed$ui_release 3.1 %, java.lang.ref.Reference.getReferent 3.1 %, androidx.compose.ui.node.NodeCoordinator.isTransparent 2.1 %, coil3.util.UtilsKt.getOuterMergingSemantics 2.1 %, androidx.compose.ui.semantics.SemanticsNode.fillOneLayerOfSemanticsWrappers 2.1 %, androidx.compose.ui.layout.LayoutIdKt.findRootCoordinates 2.1 %, android.view.DisplayEventReceiver.nativeScheduleVsync 1.8 %, android.graphics.Region.nativeGetBounds 1.8 %, androidx.collection.MutableScatterMap.containsKey 1.5 %
+  The innermost frame of this app's own code, most often: ui.UiProfileBuilder$build$$inlined$sortedByDescending$1.compare 7.1 %, ui.PerfTest$slowScroll$2.invokeSuspend 1.3 %, ui.Home2Kt$$ExternalSyntheticLambda4.invoke 1.0 %, cast.Mdns$$ExternalSyntheticLambda1.invoke 0.5 %, ui.ChannelScreensKt$MoreAtEnd$1$1$2.emit 0.5 %, ui.ComponentsKt.badge 0.2 %, ui.ComponentsKt.Thumb 0.2 %, ui.PerfTest$slowScroll$2.create 0.2 %
+  The innermost 5 frames together (each is called by the one after it), most often:
+    11.0 %  HardwareRenderer.nSyncAndDrawFrame < HardwareRenderer.syncAndDrawFrame < ThreadedRenderer.draw < ViewRootImpl.draw < ViewRootImpl.performDraw
+    2.3 %  Region.nativeOp < Region.op < InvertMatrixKt.getAllUncoveredSemanticsNodesToIntObjectMap$findAllSemanticNodesRecursive < InvertMatrixKt.getAllUncoveredSemanticsNodesToIntObjectMap$findAllSemanticNodesRecursive < InvertMatrixKt.getAllUncoveredSemanticsNodesToIntObjectMap$findAllSemanticNodesRecursive
+    2.1 %  NodeCoordinator.localBoundingBoxOf < LayoutIdKt.boundsInWindow < SemanticsNode.getBoundsInWindow < LtrBoundsComparator.compare < UiProfileBuilder$build$$inlined$sortedByDescending$1.compare
+    2.1 %  NodeCoordinator.isTransparent < NodeCoordinator.isTransparent < NodeCoordinator.isTransparent < NodeCoordinator.isTransparent < NodeCoordinator.isTransparent
+    1.8 %  DisplayEventReceiver.nativeScheduleVsync < DisplayEventReceiver.scheduleVsync < Choreographer.scheduleVsyncLocked < Choreographer.scheduleFrameLocked < Choreographer.postCallbackDelayedInternal
+    1.8 %  NodeCoordinator.onCoordinatesUsed$ui_release < NodeCoordinator.getParentLayoutCoordinates < LayoutIdKt.findRootCoordinates < InvertMatrixKt.getAllUncoveredSemanticsNodesToIntObjectMap$findAllSemanticNodesRecursive < InvertMatrixKt.getAllUncoveredSemanticsNodesToIntObjectMap$findAllSemanticNodesRecursive
+    1.5 %  Reference.getReferent < Reference.get < ThreadLocal$ThreadLocalMap.getEntryAfterMiss < ThreadLocal$ThreadLocalMap.getEntry < ThreadLocal$ThreadLocalMap.access$000
+    1.5 %  Reference.getReferent < Reference.get < ThreadLocal$ThreadLocalMap.getEntry < ThreadLocal$ThreadLocalMap.access$000 < ThreadLocal.get
+  Garbage collection while this part ran: 10 collections, 0 of them made a thread wait (0 ms in all); the app allocated 62.1 MB.
+  (The sampler itself stops the UI thread for a moment at each look; what that costs was not measured: the same scrolling is in the report once without a sampler, compare the frame lines.)
+
+== 10. Watched from inside: scrolling slowly, tabs hide and show, 12 s
+The window drew 789 frames, 14 ms on average (half took 15 ms or less, nine in ten 19 ms or less). Missed a refresh (over 33 ms): 4 = 0.5 %; over 100 ms 0, over 700 ms 0.
+  Over the 60 Hz budget (over 17 ms): 153 = 19.3 % (often still shown on time).
+  The step that took longest in the frames over 33 ms: UI thread busy before the frame (2), recomposition and animation (1), drawing (recording) (1)
+  The step that took longest in the frames over 17 ms: recomposition and animation (100), GPU commands (22), UI thread busy before the frame (22), waiting for the GPU (8), drawing (recording) (1)
+  Slowest frames: 59 ms (UI thread busy before the frame), 55 ms (recomposition and animation), 50 ms (UI thread busy before the frame), 46 ms (drawing (recording)), 27 ms (recomposition and animation)
+The app's own scroll step (measuring, laying out and composing what comes into view, on the UI thread; no GPU in it): 788 steps, 0.7 ms on average, 95 in 100 took 2.1 ms or less, slowest 34.4 ms; over 8 ms: 2, over 16 ms: 1.
+Clocks while this part ran (12 readings): CPU (core 0) lowest 918 MHz, average 1320, highest 2001.
+Where the UI thread's time went: its stack was looked at every 20 ms, 561 times; it was busy in 349 of them = 62.2 % (idle: waiting for the next frame or message).
+  Busy looks that had code of this kind anywhere in the stack (a look can be in several): composing (Compose runtime) 53.8 %, layout and measuring 51.8 %, screen reader: accessibility bridge 49.2 %, animation 31.8 %, semantics tree (what all three read) 23.7 %, lazy list 15.1 %, waiting for the render thread 10.8 %, this app's code 8.0 %, pointer input and clicks 7.4 %, pictures (Coil) 4.0 %, drawing (recording) 3.7 %, screen regions (android.graphics.Region) 3.1 %, waiting for another process (binder) 2.2 %
+  The innermost frame, most often: android.graphics.HardwareRenderer.nSyncAndDrawFrame 10.8 %, java.lang.ref.Reference.getReferent 3.4 %, androidx.compose.ui.semantics.SemanticsNode.fillOneLayerOfSemanticsWrappers 3.1 %, androidx.compose.ui.node.NodeCoordinator.localBoundingBoxOf 2.8 %, androidx.collection.MutableScatterMap.containsKey 2.2 %, androidx.collection.MutableScatterMap.get 2.2 %, coil3.util.UtilsKt.getOuterMergingSemantics 2.2 %, android.os.BinderProxy.transactNative 2.2 %, android.view.DisplayEventReceiver.nativeScheduleVsync 2.0 %, androidx.compose.ui.layout.LayoutIdKt.findRootCoordinates 2.0 %, androidx.compose.ui.node.NodeCoordinator.localToWindow-MK-Hz9U 2.0 %, androidx.compose.ui.platform.WeakCache.dispatchHierarchy 1.7 %
+  The innermost frame of this app's own code, most often: ui.UiProfileBuilder$build$$inlined$sortedByDescending$1.compare 4.2 %, ui.PerfTest$slowScroll$2.invokeSuspend 1.4 %, cast.Mdns$$ExternalSyntheticLambda1.invoke 0.5 %, ui.Home2Kt$$ExternalSyntheticLambda4.invoke 0.5 %, ui.Home2Kt$ShortsShelf_ziNgDLE$lambda$82$lambda$81$$inlined$items$default$4.invoke 0.2 %, ui.AppKt$$ExternalSyntheticLambda63.invoke 0.2 %, ui.AppKt$$ExternalSyntheticLambda54.invoke 0.2 %, ui.PerfScrolling$$ExternalSyntheticLambda0.invoke 0.2 %
+  The innermost 5 frames together (each is called by the one after it), most often:
+    10.8 %  HardwareRenderer.nSyncAndDrawFrame < HardwareRenderer.syncAndDrawFrame < ThreadedRenderer.draw < ViewRootImpl.draw < ViewRootImpl.performDraw
+    2.2 %  BinderProxy.transactNative < BinderProxy.transact < IAccessibilityManager$Stub$Proxy.sendAccessibilityEvent < AccessibilityManager.sendAccessibilityEvent < ViewRootImpl.requestSendAccessibilityEvent
+    2.0 %  DisplayEventReceiver.nativeScheduleVsync < DisplayEventReceiver.scheduleVsync < Choreographer.scheduleVsyncLocked < Choreographer.scheduleFrameLocked < Choreographer.postCallbackDelayedInternal
+    1.7 %  Reference.getReferent < Reference.get < ThreadLocal$ThreadLocalMap.getEntryAfterMiss < ThreadLocal$ThreadLocalMap.getEntry < ThreadLocal$ThreadLocalMap.access$000
+    1.7 %  NodeCoordinator.localBoundingBoxOf < InvertMatrixKt.getAllUncoveredSemanticsNodesToIntObjectMap$findAllSemanticNodesRecursive < InvertMatrixKt.getAllUncoveredSemanticsNodesToIntObjectMap$findAllSemanticNodesRecursive < InvertMatrixKt.getAllUncoveredSemanticsNodesToIntObjectMap$findAllSemanticNodesRecursive < InvertMatrixKt.getAllUncoveredSemanticsNodesToIntObjectMap$findAllSemanticNodesRecursive
+    1.7 %  Reference.getReferent < Reference.get < ThreadLocal$ThreadLocalMap.getEntry < ThreadLocal$ThreadLocalMap.access$000 < ThreadLocal.get
+    1.7 %  MeasurePassDelegate.<init> < LayoutNodeLayoutDelegate.<init> < LayoutNode.<init> < SemanticsNode.fakeSemanticsNode-ypyhhiA < SemanticsNode.unmergedChildren$ui_release
+    1.4 %  LayoutNode.updateChildrenIfDirty$ui_release < LayoutNode.get_children$ui_release < WeakCache.dispatchHierarchy < WeakCache.dispatchHierarchy < WeakCache.dispatchHierarchy
+  Garbage collection while this part ran: 6 collections, 0 of them made a thread wait (0 ms in all); the app allocated 38.1 MB.
+  (The sampler itself stops the UI thread for a moment at each look; what that costs was not measured: the same scrolling is in the report once without a sampler, compare the frame lines.)
+
+== 11. Watched from inside: fast flicks, tabs hide and show, 9 s
+The window drew 213 frames, 18 ms on average (half took 15 ms or less, nine in ten 35 ms or less). Missed a refresh (over 33 ms): 22 = 10.3 %; over 100 ms 0, over 700 ms 0.
+  Over the 60 Hz budget (over 17 ms): 80 = 37.5 % (often still shown on time).
+  The step that took longest in the frames over 33 ms: recomposition and animation (17), UI thread busy before the frame (4), drawing (recording) (1)
+  The step that took longest in the frames over 17 ms: recomposition and animation (49), UI thread busy before the frame (16), GPU commands (13), drawing (recording) (1), waiting for the GPU (1)
+  Slowest frames: 72 ms (recomposition and animation), 67 ms (UI thread busy before the frame), 51 ms (recomposition and animation), 45 ms (recomposition and animation), 44 ms (recomposition and animation)
+Clocks while this part ran (10 readings): CPU (core 0) lowest 850 MHz, average 1253, highest 2001.
+Where the UI thread's time went: its stack was looked at every 20 ms, 454 times; it was busy in 124 of them = 27.3 % (idle: waiting for the next frame or message).
+  Busy looks that had code of this kind anywhere in the stack (a look can be in several): composing (Compose runtime) 70.9 %, layout and measuring 65.3 %, animation 45.1 %, lazy list 36.2 %, screen reader: accessibility bridge 30.6 %, drawing (recording) 22.5 %, pointer input and clicks 21.7 %, semantics tree (what all three read) 12.0 %, text 11.2 %, this app's code 11.2 %, waiting for the render thread 8.0 %, pictures (Coil) 6.4 %, screen regions (android.graphics.Region) 4.0 %, waiting for another process (binder) 0.8 %
+  The innermost frame, most often: android.graphics.HardwareRenderer.nSyncAndDrawFrame 8.0 %, androidx.compose.ui.node.NodeCoordinator.isTransparent 3.2 %, java.lang.ref.Reference.getReferent 2.4 %, coil3.util.UtilsKt.SemanticsNode 2.4 %, androidx.compose.ui.layout.LayoutIdKt.findRootCoordinates 2.4 %, android.view.DisplayEventReceiver.nativeScheduleVsync 2.4 %, androidx.collection.MutableScatterMap.get 2.4 %, androidx.compose.ui.node.NodeCoordinator.localBoundingBoxOf 2.4 %, java.lang.Object.getClass 2.4 %, androidx.compose.ui.semantics.SemanticsNode.fillOneLayerOfSemanticsWrappers 1.6 %, kotlin.ResultKt.throwOnFailure 1.6 %, androidx.compose.runtime.snapshots.SnapshotKt.readable 1.6 %
+  The innermost frame of this app's own code, most often: ui.UiProfileBuilder$build$$inlined$sortedByDescending$1.compare 2.4 %, ui.ComponentsKt.VideoMenu 0.8 %, ui.ComponentsKt.MoreButton 0.8 %, rec.Learn$$ExternalSyntheticLambda0.invoke 0.8 %, ui.ComponentsKt.warmOnPress 0.8 %, engine.SearchRefine$$ExternalSyntheticLambda2.compare 0.8 %, ui.AppKt$$ExternalSyntheticLambda63.invoke 0.8 %, ui.ComponentsKt.VideoCard 0.8 %, ui.ComponentsKt.Thumb 0.8 %, ui.PerfTest$flickScroll$4.invokeSuspend 0.8 %
+  The innermost 5 frames together (each is called by the one after it), most often:
+    8.0 %  HardwareRenderer.nSyncAndDrawFrame < HardwareRenderer.syncAndDrawFrame < ThreadedRenderer.draw < ViewRootImpl.draw < ViewRootImpl.performDraw
+    3.2 %  NodeCoordinator.isTransparent < NodeCoordinator.isTransparent < NodeCoordinator.isTransparent < NodeCoordinator.isTransparent < NodeCoordinator.isTransparent
+    2.4 %  DisplayEventReceiver.nativeScheduleVsync < DisplayEventReceiver.scheduleVsync < Choreographer.scheduleVsyncLocked < Choreographer.scheduleFrameLocked < Choreographer.postCallbackDelayedInternal
+    2.4 %  LayoutIdKt.findRootCoordinates < InvertMatrixKt.getAllUncoveredSemanticsNodesToIntObjectMap$findAllSemanticNodesRecursive < InvertMatrixKt.getAllUncoveredSemanticsNodesToIntObjectMap$findAllSemanticNodesRecursive < InvertMatrixKt.getAllUncoveredSemanticsNodesToIntObjectMap$findAllSemanticNodesRecursive < InvertMatrixKt.getAllUncoveredSemanticsNodesToIntObjectMap$findAllSemanticNodesRecursive
+    1.6 %  UtilsKt.SemanticsNode < SemanticsNode.fillOneLayerOfSemanticsWrappers < SemanticsNode.fillOneLayerOfSemanticsWrappers < SemanticsNode.fillOneLayerOfSemanticsWrappers < SemanticsNode.unmergedChildren$ui_release
+    1.6 %  Reference.getReferent < Reference.get < ThreadLocal$ThreadLocalMap.getEntry < ThreadLocal$ThreadLocalMap.access$000 < ThreadLocal.get
+    1.6 %  SemanticsNode.fillOneLayerOfSemanticsWrappers < SemanticsNode.fillOneLayerOfSemanticsWrappers < SemanticsNode.fillOneLayerOfSemanticsWrappers < SemanticsNode.unmergedChildren$ui_release < SemanticsNode.getChildren$ui_release
+    1.6 %  Region.nativeConstructor < Region.<init> < InvertMatrixKt.getAllUncoveredSemanticsNodesToIntObjectMap < AndroidComposeViewAccessibilityDelegateCompat.getCurrentSemanticsNodes < BackgroundNode$getOutline$1.invoke
+  Garbage collection while this part ran: 5 collections, 0 of them made a thread wait (0 ms in all); the app allocated 27.6 MB.
+  (The sampler itself stops the UI thread for a moment at each look; what that costs was not measured: the same scrolling is in the report once without a sampler, compare the frame lines.)
+
+== 12. Scrolling slowly, tabs stay in place, a second time (after the others), 15 s
+The window drew 983 frames, 17 ms on average (half took 18 ms or less, nine in ten 22 ms or less). Missed a refresh (over 33 ms): 4 = 0.4 %; over 100 ms 0, over 700 ms 0.
+  Over the 60 Hz budget (over 17 ms): 537 = 54.6 % (often still shown on time).
+  The step that took longest in the frames over 33 ms: UI thread busy before the frame (3), recomposition and animation (1)
+  The step that took longest in the frames over 17 ms: recomposition and animation (380), UI thread busy before the frame (85), GPU commands (65), waiting for the GPU (7)
+  Slowest frames: 53 ms (recomposition and animation), 43 ms (UI thread busy before the frame), 37 ms (UI thread busy before the frame), 35 ms (UI thread busy before the frame), 33 ms (UI thread busy before the frame)
+The app's own scroll step (measuring, laying out and composing what comes into view, on the UI thread; no GPU in it): 981 steps, 0.7 ms on average, 95 in 100 took 1.9 ms or less, slowest 30.2 ms; over 8 ms: 7, over 16 ms: 1.
+Clocks while this part ran (15 readings): CPU (core 0) lowest 850 MHz, average 1449, highest 2001.
+
+== 13. Scrolling slowly, tabs hidden all the time, 15 s
+The window drew 991 frames, 14 ms on average (half took 15 ms or less, nine in ten 18 ms or less). Missed a refresh (over 33 ms): 1 = 0.1 %; over 100 ms 0, over 700 ms 0.
+  Over the 60 Hz budget (over 17 ms): 124 = 12.5 % (often still shown on time).
+  The step that took longest in the frames over 33 ms: recomposition and animation (1)
+  The step that took longest in the frames over 17 ms: recomposition and animation (90), GPU commands (16), UI thread busy before the frame (14), waiting for the GPU (4)
+  Slowest frames: 41 ms (recomposition and animation), 29 ms (recomposition and animation), 25 ms (recomposition and animation), 25 ms (UI thread busy before the frame), 24 ms (recomposition and animation)
+The app's own scroll step (measuring, laying out and composing what comes into view, on the UI thread; no GPU in it): 990 steps, 0.6 ms on average, 95 in 100 took 2.1 ms or less, slowest 26.6 ms; over 8 ms: 2, over 16 ms: 1.
+Clocks while this part ran (15 readings): CPU (core 0) lowest 850 MHz, average 1255, highest 2001.
+
+== 14. Fast flicks, tabs hide and show, a second time (after the others, straight before the held ones), 11 s
+The window drew 256 frames, 18 ms on average (half took 15 ms or less, nine in ten 31 ms or less). Missed a refresh (over 33 ms): 20 = 7.8 %; over 100 ms 0, over 700 ms 0.
+  Over the 60 Hz budget (over 17 ms): 95 = 37.1 % (often still shown on time).
+  The step that took longest in the frames over 33 ms: recomposition and animation (16), UI thread busy before the frame (3), drawing (recording) (1)
+  The step that took longest in the frames over 17 ms: recomposition and animation (52), UI thread busy before the frame (25), GPU commands (15), waiting for the GPU (2), drawing (recording) (1)
+  Slowest frames: 86 ms (recomposition and animation), 77 ms (UI thread busy before the frame), 71 ms (UI thread busy before the frame), 66 ms (recomposition and animation), 43 ms (drawing (recording))
+Clocks while this part ran (11 readings): CPU (core 0) lowest 850 MHz, average 1230, highest 2001.
+
+== 15. Fast flicks, tabs hide and show, the CPU held busy by a low-priority thread, 11 s
+The window drew 272 frames, 16 ms on average (half took 15 ms or less, nine in ten 25 ms or less). Missed a refresh (over 33 ms): 7 = 2.5 %; over 100 ms 0, over 700 ms 0.
+  Over the 60 Hz budget (over 17 ms): 83 = 30.5 % (often still shown on time).
+  The step that took longest in the frames over 33 ms: recomposition and animation (4), UI thread busy before the frame (2), GPU commands (1)
+  The step that took longest in the frames over 17 ms: recomposition and animation (44), UI thread busy before the frame (24), GPU commands (12), waiting for the GPU (2), upload to the GPU (1)
+  Slowest frames: 66 ms (UI thread busy before the frame), 63 ms (recomposition and animation), 63 ms (recomposition and animation), 41 ms (GPU commands), 39 ms (recomposition and animation)
+Clocks while this part ran (11 readings): CPU (core 0) lowest 2001 MHz, average 2001, highest 2001.
+
+== 16. The two test videos, 0 s
+A (has a 720p H.264 picture at 30 fps or less): EYJm7hIYLSU. B (has a 720p H.264 picture at 50 fps or more): JCr6cJwDHFw. The two are picked by those H.264 pictures; the codec that is played is the one Settings asks for (vp9). Both were kept from an earlier test.
+
+== 17. Video A (30 fps) in the video page (video EYJm7hIYLSU), 62 s
+The tablet then: battery 28 %, on battery, 35.0 °C; thermal status none; power saver off; Wi-Fi, about 1048 Mbit/s down as the system estimates it.
+Played: x-vnd.on2.vp9 1280x720 at 25 fps, 3945 kbit/s; decoder OMX.MTK.VIDEO.DECODER.VP9 (started in 135 ms).
+First picture 2.2 s after opening the video.
+Stalls to buffer: 0.
+Dropped frames: 0 of 1513 = 0.0 %, at most 0 in a row; 0 skipped by the decoder.
+Frames were ready +45 ms ahead of their time on average (near 0 or below: the decoder is struggling).
+The window meanwhile: The window drew 149 frames, 42 ms on average (half took 27 ms or less, nine in ten 78 ms or less). Missed a refresh (over 33 ms): 34 = 22.8 %; over 100 ms 10, over 700 ms 0.
+  Over the 60 Hz budget (over 17 ms): 149 = 100.0 % (often still shown on time).
+  The step that took longest in the frames over 33 ms: UI thread busy before the frame (16), GPU commands (14), drawing (recording) (3), recomposition and animation (1)
+  The step that took longest in the frames over 17 ms: GPU commands (129), UI thread busy before the frame (16), drawing (recording) (3), recomposition and animation (1)
+  Slowest frames: 435 ms (UI thread busy before the frame), 434 ms (UI thread busy before the frame), 279 ms (UI thread busy before the frame), 184 ms (drawing (recording)), 167 ms (UI thread busy before the frame)
+Clocks while this part ran (62 readings): CPU (core 0) lowest 850 MHz, average 1037, highest 2001.
+
+== 18. Video A (30 fps) full screen (video EYJm7hIYLSU), 30 s
+The tablet then: battery 27 %, on battery, 35.3 °C; thermal status none; power saver off; Wi-Fi, about 1048 Mbit/s down as the system estimates it.
+Played: x-vnd.on2.vp9 1280x720 at 25 fps, 3945 kbit/s; decoder OMX.MTK.VIDEO.DECODER.VP9 (started in 135 ms).
+Stalls to buffer: 0.
+Dropped frames: 0 of 749 = 0.0 %, at most 0 in a row; 14 skipped by the decoder.
+Frames were ready +44 ms ahead of their time on average (near 0 or below: the decoder is struggling).
+The window meanwhile: The window drew 10 frames, 38 ms on average (half took 32 ms or less, nine in ten 40 ms or less). Missed a refresh (over 33 ms): 2 = 20.0 %; over 100 ms 1, over 700 ms 0.
+  Over the 60 Hz budget (over 17 ms): 10 = 100.0 % (often still shown on time).
+  The step that took longest in the frames over 33 ms: GPU commands (1), UI thread busy before the frame (1)
+  The step that took longest in the frames over 17 ms: recomposition and animation (5), UI thread busy before the frame (3), GPU commands (2)
+  Slowest frames: 111 ms (UI thread busy before the frame), 39 ms (GPU commands), 33 ms (recomposition and animation), 32 ms (UI thread busy before the frame), 31 ms (recomposition and animation)
+Clocks while this part ran (30 readings): CPU (core 0) lowest 850 MHz, average 937, highest 2001.
+
+== 19. Scrolling the list while video A plays in the mini player (video EYJm7hIYLSU), 22 s
+The video played in the mini player the whole time. The tablet then: battery 27 %, on battery, 35.3 °C; thermal status none; power saver off; Wi-Fi, about 1048 Mbit/s down as the system estimates it.
+Played: x-vnd.on2.vp9 1280x720 at 25 fps, 3945 kbit/s; decoder OMX.MTK.VIDEO.DECODER.VP9 (started in 135 ms).
+Stalls to buffer: 0.
+Dropped frames: 0 of 568 = 0.0 %, at most 0 in a row; 0 skipped by the decoder.
+Frames were ready +45 ms ahead of their time on average (near 0 or below: the decoder is struggling).
+The window meanwhile: The window drew 1137 frames, 22 ms on average (half took 22 ms or less, nine in ten 30 ms or less). Missed a refresh (over 33 ms): 63 = 5.5 %; over 100 ms 0, over 700 ms 0.
+  Over the 60 Hz budget (over 17 ms): 787 = 69.2 % (often still shown on time).
+  The step that took longest in the frames over 33 ms: UI thread busy before the frame (28), recomposition and animation (22), GPU commands (8), waiting for the GPU (3), drawing (recording) (1), upload to the GPU (1)
+  The step that took longest in the frames over 17 ms: GPU commands (513), recomposition and animation (157), UI thread busy before the frame (87), waiting for the GPU (27), layout (1), drawing (recording) (1), upload to the GPU (1)
+  Slowest frames: 92 ms (recomposition and animation), 80 ms (recomposition and animation), 79 ms (UI thread busy before the frame), 65 ms (recomposition and animation), 65 ms (UI thread busy before the frame)
+The app's own scroll step (measuring, laying out and composing what comes into view, on the UI thread; no GPU in it): 973 steps, 0.7 ms on average, 95 in 100 took 2.0 ms or less, slowest 50.0 ms; over 8 ms: 4, over 16 ms: 2.
+Clocks while this part ran (23 readings): CPU (core 0) lowest 850 MHz, average 1753, highest 2001.
+
+== 20. Video A opened again from the mini player (video EYJm7hIYLSU), 10 s
+The tablet then: battery 27 %, on battery, 35.3 °C; thermal status none; power saver off; Wi-Fi, about 1048 Mbit/s down as the system estimates it.
+Played: x-vnd.on2.vp9 1280x720 at 25 fps, 3945 kbit/s; decoder OMX.MTK.VIDEO.DECODER.VP9 (started in 135 ms).
+Stalls to buffer: 0.
+Dropped frames: 0 of 250 = 0.0 %, at most 0 in a row; 0 skipped by the decoder.
+Frames were ready +45 ms ahead of their time on average (near 0 or below: the decoder is struggling).
+The window meanwhile: The window drew 28 frames, 50 ms on average (half took 28 ms or less, nine in ten 78 ms or less). Missed a refresh (over 33 ms): 10 = 35.7 %; over 100 ms 2, over 700 ms 0.
+  Over the 60 Hz budget (over 17 ms): 28 = 100.0 % (often still shown on time).
+  The step that took longest in the frames over 33 ms: UI thread busy before the frame (5), GPU commands (4), drawing (recording) (1)
+  The step that took longest in the frames over 17 ms: GPU commands (22), UI thread busy before the frame (5), drawing (recording) (1)
+  Slowest frames: 310 ms (UI thread busy before the frame), 269 ms (drawing (recording)), 77 ms (UI thread busy before the frame), 54 ms (GPU commands), 54 ms (UI thread busy before the frame)
+Clocks while this part ran (10 readings): CPU (core 0) lowest 850 MHz, average 1050, highest 2001.
+
+== 21. Video B (60 fps) in the video page [default settings] (video JCr6cJwDHFw), 46 s
+The tablet then: battery 27 %, on battery, 35.1 °C; thermal status none; power saver off; Wi-Fi, about 1048 Mbit/s down as the system estimates it.
+Played: x-vnd.on2.vp9 1280x720 at 60 fps, 5726 kbit/s; decoder OMX.MTK.VIDEO.DECODER.VP9 (started in 157 ms).
+First picture 1.5 s after opening the video.
+Stalls to buffer: 0.
+Dropped frames: 0 of 2724 = 0.0 %, at most 0 in a row; 0 skipped by the decoder.
+Frames were ready +45 ms ahead of their time on average (near 0 or below: the decoder is struggling).
+The window meanwhile: The window drew 117 frames, 37 ms on average (half took 28 ms or less, nine in ten 58 ms or less). Missed a refresh (over 33 ms): 27 = 23.0 %; over 100 ms 5, over 700 ms 0.
+  Over the 60 Hz budget (over 17 ms): 116 = 99.1 % (often still shown on time).
+  The step that took longest in the frames over 33 ms: UI thread busy before the frame (12), GPU commands (11), recomposition and animation (2), drawing (recording) (2)
+  The step that took longest in the frames over 17 ms: GPU commands (99), UI thread busy before the frame (13), recomposition and animation (2), drawing (recording) (2)
+  Slowest frames: 165 ms (UI thread busy before the frame), 154 ms (UI thread busy before the frame), 145 ms (drawing (recording)), 129 ms (UI thread busy before the frame), 112 ms (UI thread busy before the frame)
+Clocks while this part ran (47 readings): CPU (core 0) lowest 850 MHz, average 1100, highest 2001.
+
+== 22. Video B (60 fps) in the video page [Smoother video decoding ON] (video JCr6cJwDHFw), 47 s
+The tablet then: battery 27 %, on battery, 34.9 °C; thermal status none; power saver off; Wi-Fi, about 1048 Mbit/s down as the system estimates it.
+Played: x-vnd.on2.vp9 1280x720 at 60 fps, 5726 kbit/s; decoder OMX.MTK.VIDEO.DECODER.VP9 (started in 97 ms).
+First picture 1.9 s after opening the video.
+Stalls to buffer: 0.
+Dropped frames: 0 of 2706 = 0.0 %, at most 0 in a row; 1 skipped by the decoder.
+Frames were ready +45 ms ahead of their time on average (near 0 or below: the decoder is struggling).
+The window meanwhile: The window drew 105 frames, 36 ms on average (half took 29 ms or less, nine in ten 43 ms or less). Missed a refresh (over 33 ms): 22 = 20.9 %; over 100 ms 3, over 700 ms 0.
+  Over the 60 Hz budget (over 17 ms): 105 = 100.0 % (often still shown on time).
+  The step that took longest in the frames over 33 ms: GPU commands (13), UI thread busy before the frame (7), recomposition and animation (1), drawing (recording) (1)
+  The step that took longest in the frames over 17 ms: GPU commands (95), UI thread busy before the frame (8), recomposition and animation (1), drawing (recording) (1)
+  Slowest frames: 298 ms (UI thread busy before the frame), 185 ms (UI thread busy before the frame), 170 ms (drawing (recording)), 98 ms (recomposition and animation), 82 ms (UI thread busy before the frame)
+Clocks while this part ran (47 readings): CPU (core 0) lowest 850 MHz, average 1032, highest 2001.
+
+== 23. Video B (60 fps) in the video page [Compatible video picture ON] (video JCr6cJwDHFw), 47 s
+The tablet then: battery 27 %, on battery, 34.9 °C; thermal status none; power saver off; Wi-Fi, about 1048 Mbit/s down as the system estimates it.
+Played: x-vnd.on2.vp9 1280x720 at 60 fps, 5726 kbit/s; decoder OMX.MTK.VIDEO.DECODER.VP9 (started in 147 ms).
+First picture 1.3 s after opening the video.
+Stalls to buffer: 0.
+Dropped frames: 0 of 2737 = 0.0 %, at most 0 in a row; 0 skipped by the decoder.
+Frames were ready +45 ms ahead of their time on average (near 0 or below: the decoder is struggling).
+The window meanwhile: The window drew 1714 frames, 34 ms on average (half took 33 ms or less, nine in ten 46 ms or less). Missed a refresh (over 33 ms): 710 = 41.4 %; over 100 ms 9, over 700 ms 0.
+  Over the 60 Hz budget (over 17 ms): 1673 = 97.6 % (often still shown on time).
+  The step that took longest in the frames over 33 ms: GPU commands (628), UI thread busy before the frame (79), recomposition and animation (2), drawing (recording) (1)
+  The step that took longest in the frames over 17 ms: GPU commands (1590), UI thread busy before the frame (80), recomposition and animation (2), drawing (recording) (1)
+  Slowest frames: 245 ms (UI thread busy before the frame), 242 ms (UI thread busy before the frame), 218 ms (UI thread busy before the frame), 189 ms (UI thread busy before the frame), 174 ms (GPU commands)
+Clocks while this part ran (47 readings): CPU (core 0) lowest 850 MHz, average 1526, highest 2001.
+
+== 24. Video B (60 fps) in the video page [default settings, second time] (video JCr6cJwDHFw), 46 s
+The tablet then: battery 27 %, on battery, 34.9 °C; thermal status none; power saver off; Wi-Fi, about 1048 Mbit/s down as the system estimates it.
+Played: x-vnd.on2.vp9 1280x720 at 60 fps, 5726 kbit/s; decoder OMX.MTK.VIDEO.DECODER.VP9 (started in 136 ms).
+First picture 1.3 s after opening the video.
+Stalls to buffer: 0.
+Dropped frames: 0 of 2723 = 0.0 %, at most 0 in a row; 0 skipped by the decoder.
+Frames were ready +45 ms ahead of their time on average (near 0 or below: the decoder is struggling).
+The window meanwhile: The window drew 105 frames, 36 ms on average (half took 30 ms or less, nine in ten 47 ms or less). Missed a refresh (over 33 ms): 26 = 24.7 %; over 100 ms 4, over 700 ms 0.
+  Over the 60 Hz budget (over 17 ms): 105 = 100.0 % (often still shown on time).
+  The step that took longest in the frames over 33 ms: GPU commands (15), UI thread busy before the frame (10), drawing (recording) (1)
+  The step that took longest in the frames over 17 ms: GPU commands (93), UI thread busy before the frame (11), drawing (recording) (1)
+  Slowest frames: 281 ms (UI thread busy before the frame), 160 ms (UI thread busy before the frame), 137 ms (drawing (recording)), 102 ms (UI thread busy before the frame), 84 ms (UI thread busy before the frame)
+Clocks while this part ran (47 readings): CPU (core 0) lowest 850 MHz, average 1034, highest 2001.
+
+== 25. Opening video B, watched from inside (the first 4 s after the press), 4 s
+The first picture came 1.4 s after the press.
+The window drew 15 frames, 75 ms on average (half took 43 ms or less, nine in ten more than 99 ms). Missed a refresh (over 33 ms): 12 = 80.0 %; over 100 ms 4, over 700 ms 0.
+  Over the 60 Hz budget (over 17 ms): 15 = 100.0 % (often still shown on time).
+  The step that took longest in the frames over 33 ms: GPU commands (6), UI thread busy before the frame (5), drawing (recording) (1)
+  The step that took longest in the frames over 17 ms: GPU commands (8), UI thread busy before the frame (6), drawing (recording) (1)
+  Slowest frames: 239 ms (UI thread busy before the frame), 141 ms (UI thread busy before the frame), 137 ms (UI thread busy before the frame), 120 ms (drawing (recording)), 94 ms (UI thread busy before the frame)
+Clocks while this part ran (4 readings): CPU (core 0) lowest 1700 MHz, average 1904, highest 2001.
+Where the UI thread's time went: its stack was looked at every 20 ms, 187 times; it was busy in 53 of them = 28.3 % (idle: waiting for the next frame or message).
+  Busy looks that had code of this kind anywhere in the stack (a look can be in several): this app's code 50.9 %, composing (Compose runtime) 30.1 %, layout and measuring 30.1 %, screen reader: accessibility bridge 16.9 %, animation 9.4 %, waiting for the render thread 9.4 %, waiting for another process (binder) 9.4 %, semantics tree (what all three read) 5.6 %, lazy list 5.6 %, text 5.6 %, drawing (recording) 5.6 %, screen regions (android.graphics.Region) 1.8 %, pictures (Coil) 1.8 %
+  The innermost frame, most often: android.os.BinderProxy.transactNative 9.4 %, android.graphics.HardwareRenderer.nSyncAndDrawFrame 9.4 %, android.graphics.Bitmap.nativeWriteToParcel 7.5 %, java.lang.ref.Reference.getReferent 5.6 %, androidx.compose.ui.semantics.SemanticsNode.fillOneLayerOfSemanticsWrappers 3.7 %, java.util.regex.Matcher.setInputImpl 3.7 %, java.lang.String.fastSubstring 3.7 %, java.util.ArrayList.<init> 1.8 %, androidx.compose.runtime.ComposerImpl.updateNodeCount 1.8 %, java.lang.System.currentTimeMillis 1.8 %, androidx.compose.ui.node.NodeCoordinator.rectInParent$ui_release 1.8 %, androidx.compose.runtime.ComposerImpl.endRestartGroup 1.8 %
+  The innermost frame of this app's own code, most often: engine.Vtt.clean 9.4 %, android.AndroidPlayer.load 7.5 %, android.PlaybackService.onUpdateNotification 7.5 %, engine.Vtt.ms 3.7 %, ui.Playback.openVideo 1.8 %, ui.ComponentsKt$$ExternalSyntheticLambda29.invoke 1.8 %, engine.TextKt.pad2 1.8 %, android.AndroidPlayer$$ExternalSyntheticLambda7.invoke 1.8 %, ui.PlayerControlsKt.FullscreenButton 1.8 %, ui.WatchScreenKt.CommentsTeaser 1.8 %
+  The innermost 5 frames together (each is called by the one after it), most often:
+    9.4 %  HardwareRenderer.nSyncAndDrawFrame < HardwareRenderer.syncAndDrawFrame < ThreadedRenderer.draw < ViewRootImpl.draw < ViewRootImpl.performDraw
+    5.6 %  BinderProxy.transactNative < BinderProxy.transact < ISession$Stub$Proxy.setPlaybackState < MediaSession.setPlaybackState < UiApplier.setPlaybackState
+    3.7 %  Bitmap.nativeWriteToParcel < Bitmap.writeToParcel < Parcel.writeParcelable < Parcel.writeValue < Parcel.writeArrayMapInternal
+    3.7 %  String.fastSubstring < String.substring < String.subSequence < StringsKt.split$StringsKt__StringsKt < StringsKt.split$default
+    3.7 %  Reference.getReferent < Reference.get < ThreadLocal$ThreadLocalMap.set < ThreadLocal$ThreadLocalMap.access$100 < ThreadLocal.set
+    1.8 %  NodeKindKt.calculateNodeKindSetFrom < NodeKindKt.calculateNodeKindSetFromIncludingDelegates < NodeChain.createAndInsertNodeAsChild < LayoutNode.applyModifier < LayoutNode.attach$ui_release
+    1.8 %  CastKt.durationMs < PlayerControlsKt.SeekBar < PlayerControlsKt.TouchOverlay < ComponentsKt$$ExternalSyntheticLambda29.invoke < ComposableLambdaImpl.invoke
+    1.8 %  Parcel.nativeWriteString < Parcel$ReadWriteHelper.writeString < Parcel.writeString < TextUtils.writeToParcel < AccessibilityEvent.writeAccessibilityRecordToParcel
+  Garbage collection while this part ran: 4 collections, 0 of them made a thread wait (0 ms in all); the app allocated 16.6 MB.
+  (The sampler itself stops the UI thread for a moment at each look; what that costs was not measured: the same scrolling is in the report once without a sampler, compare the frame lines.)
+
+Memory: the most this app used was 139 MB (proportional set size, looked at after each part of the test).
+
+Device report:
+Device: alps 711, Android 10 (API 29), ABI armeabi-v7a/armeabi
+RAM: 1954 MB total, 1054 MB free; app heap limit 128 MB; low-RAM device: true
+WebView: com.android.webview 74.0.3729.186
+Screen: 600x973 at 170 dpi
+App memory now: 139 MB (java heap 27, native 25, graphics 52)
+Video picture: SurfaceView (the screen's hardware composes it)
+Decoder queueing: synchronous (the Android 10 default; Settings → Smoother video decoding is off)
+Last video: x-vnd.on2.vp9 1280x720 at 60 fps, 5726 kbit/s, decoder OMX.MTK.VIDEO.DECODER.VP9 (started in 100 ms), dropped frames 0
+Start: the first picture 1096 ms after the process was created (that frame took 1355 ms)
+Smoothness since the app started: 12048 frames drawn, average 22 ms (half took 17 ms or less, nine in ten 34 ms or less). Missed a refresh (over 33 ms): 1164 = 9%; over 100 ms 89, over 700 ms 5. Over the 60 Hz budget (17 ms): 5978 = 49%
+  What the frames over 33 ms spent most time on: GPU commands 713, UI thread busy before the frame 265, recomposition and animation 146, drawing (recording) 33, waiting for the GPU 5, upload to the GPU 2
+  What the late frames spent most time on: GPU commands 3012, recomposition and animation 2057, UI thread busy before the frame 790, waiting for the GPU 82, drawing (recording) 33, upload to the GPU 3, layout 1
+  Slowest: 1322 ms (UI thread busy before the frame), 1277 ms (UI thread busy before the frame), 1005 ms (drawing (recording)), 912 ms (UI thread busy before the frame), 831 ms (recomposition and animation)
+H.264 decoders: hw OMX.MTK.VIDEO.DECODER.AVC 1080p30; sw c2.android.avc.decoder 1080p30; sw OMX.google.h264.decoder 1080p30
+  OMX.MTK.VIDEO.DECODER.AVC: 145 fps at 720p, 64 fps at 1080p, level 4.2, up to 8 at once, adaptive, points PerformancePoint(1920x1088@30)
+VP9 decoders: hw OMX.MTK.VIDEO.DECODER.VP9 1080p30; sw c2.android.vp9.decoder below 1080p30; sw OMX.google.vp9.decoder below 1080p30
+  OMX.MTK.VIDEO.DECODER.VP9: 68 fps at 720p, 30 fps at 1080p, level 0x100, up to 8 at once, adaptive, points PerformancePoint(1920x1088@30)
+AV1 decoders: sw c2.android.av1.decoder below 1080p30
+HEVC decoders: hw OMX.MTK.VIDEO.DECODER.HEVC 1080p30; sw c2.android.hevc.decoder below 1080p30; sw OMX.google.hevc.decoder below 1080p30
+  OMX.MTK.VIDEO.DECODER.HEVC: 145 fps at 720p, 64 fps at 1080p, level 0x1000, up to 8 at once, adaptive, points PerformancePoint(1920x1088@30)
