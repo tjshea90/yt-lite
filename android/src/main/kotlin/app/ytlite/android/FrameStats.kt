@@ -156,9 +156,12 @@ object FrameStats {
         }
         val c = all
         if (c.frames == 0L) return@synchronized sb.toString()
-        sb.append("Smoothness since the app started: ").append(c.frames).append(" frames drawn, average ").append(c.totalNs / c.frames / MS).append(" ms. Late (over 17 ms): ")
-            .append(c.late).append(" = ").append(c.late * 100 / c.frames).append("%; over 33 ms ").append(c.over33).append(", over 100 ms ").append(c.over100)
-            .append(", over 700 ms ").append(c.over700).append('\n')
+        sb.append("Smoothness since the app started: ").append(c.frames).append(" frames drawn, average ").append(c.totalNs / c.frames / MS).append(" ms (half took ")
+            .append(c.quantileMs(0.5)).append(" ms or less, nine in ten ").append(c.quantileMs(0.9)).append(" ms or less). Missed a refresh (over 33 ms): ")
+            .append(c.over33).append(" = ").append(c.over33 * 100 / c.frames).append("%; over 100 ms ").append(c.over100)
+            .append(", over 700 ms ").append(c.over700).append(". Over the 60 Hz budget (17 ms): ").append(c.late).append(" = ").append(c.late * 100 / c.frames).append("%\n")
+        if (c.over33 > 0) sb.append("  What the frames over 33 ms spent most time on: ")
+            .append(c.steps33().joinToString(", ") { it.first + " " + it.second }).append('\n')
         if (c.late > 0) {
             sb.append("  What the late frames spent most time on: ")
                 .append(c.steps().joinToString(", ") { it.first + " " + it.second }).append('\n')

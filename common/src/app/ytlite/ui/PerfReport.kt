@@ -21,8 +21,16 @@ data class FrameTimes(
     val steps: List<Pair<String, Long>> = emptyList(),
     /** the slowest frames: milliseconds and the step */
     val worst: List<Pair<Long, String>> = emptyList(),
+    /** half of the frames took this many ms or less, and nine in ten */
+    val medianMs: Long = 0,
+    val p90Ms: Long = 0,
+    /** the same as [steps] for the frames over 33 ms only: the ones that missed a refresh of the screen */
+    val steps33: List<Pair<String, Long>> = emptyList(),
 ) {
     val latePercent: Int get() = if (frames > 0) (late * 100 / frames).toInt() else 0
+
+    /** tenths of a percent of the frames that took over 33 ms (a refresh of the screen missed): 34 = 3.4 % */
+    val over33Tenths: Int get() = if (frames > 0) (over33 * 1000 / frames).toInt() else 0
 }
 
 /** what one video's playback cost, as the player counted it */
@@ -72,6 +80,14 @@ data class PerfPhase(
     /** the player setting this phase ran under (the comparison of the same video under each); empty: none */
     val config: String = "",
     val note: String = "",
+    /** a part in which the list was scrolled (also while a video plays): its window frames are what the part is about, whatever [video] says */
+    val scrolling: Boolean = false,
+    /** how long the app's own scroll steps took (only the slow scrolls are timed step by step) */
+    val steps: StepTimes? = null,
+    /** the CPU and GPU clocks read during the part, when the tablet lets the app read them */
+    val clocks: ClockStats? = null,
+    /** what the UI thread was doing, looked at by a sampler (only the profile parts at the end) */
+    val profile: UiProfile? = null,
 )
 
 object PerfReport {
@@ -84,13 +100,21 @@ object PerfReport {
 
     private fun seconds(ms: Long): String = "${ms / 1000}.${(ms % 1000) / 100} s"
 
+    /**
+     * What a part's frames say. The one that counts is the share over 33 ms: such a frame missed at least one refresh of a 60 Hz screen, which a
+     * person sees as a stutter. A frame of 18 to 33 ms is over the 60 Hz budget but, with frames overlapping, is often still shown on time (the
+     * first real report drew 958 frames in 16 s, 60 a second, with 54 % of them "late"), so that share is told apart and not made the verdict.
+     */
     fun frameLines(f: FrameTimes): List<String> {
         if (f.frames == 0L) return listOf("The window drew no frames (nothing on the screen changed).")
+        val spread = if (f.medianMs > 0 || f.p90Ms > 0) " (half took ${f.medianMs} ms or less, nine in ten ${f.p90Ms} ms or less)" else ""
         val out = mutableListOf(
-            "The window drew ${f.frames} frames, ${f.avgMs} ms on average. Late (over 17 ms): ${f.late} = ${percent(f.late, f.frames)} %; over 33 ms ${f.over33}, over 100 ms ${f.over100}, over 700 ms ${f.over700}.",
+            "The window drew ${f.frames} frames, ${f.avgMs} ms on average$spread. Missed a refresh (over 33 ms): ${f.over33} = ${percent(f.over33, f.frames)} %; over 100 ms ${f.over100}, over 700 ms ${f.over700}.",
+            "  Over the 60 Hz budget (over 17 ms): ${f.late} = ${percent(f.late, f.frames)} % (often still shown on time).",
         )
+        if (f.over33 > 0 && f.steps33.isNotEmpty()) out += "  The step that took longest in the frames over 33 ms: " + f.steps33.joinToString(", ") { "${it.first} (${it.second})" }
         if (f.late > 0) {
-            if (f.steps.isNotEmpty()) out += "  The step that took longest in the late frames: " + f.steps.joinToString(", ") { "${it.first} (${it.second})" }
+            if (f.steps.isNotEmpty()) out += "  The step that took longest in the frames over 17 ms: " + f.steps.joinToString(", ") { "${it.first} (${it.second})" }
             if (f.worst.isNotEmpty()) out += "  Slowest frames: " + f.worst.joinToString(", ") { "${it.first} ms (${it.second})" }
         }
         return out
