@@ -532,7 +532,8 @@ class PerfTest(private val app: AppState) {
         // a buzz as well, for a person who looked away (a tablet without a vibration motor says no and nothing happens)
         runCatching { platform.vibrate(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) }
         try {
-            ask = tr("Your turn: flick the list with your finger as you normally scroll, mostly down the feed and back up. The test waits for you for 3 minutes. Back or Stop ends the whole test.")
+            // short: the banner shows three lines of 12 sp beside the Stop button
+            ask = tr("Your turn: flick the list with your finger, as you normally scroll. Waits 3 min. Back or Stop ends the test.")
             val t0 = Sys.monoMs()
             while (!PerfTouch.seen && Sys.monoMs() - t0 < FINGER_WAIT_MS) delay(50)
             if (!PerfTouch.seen) throw PerfSkip("nobody touched the tablet within ${FINGER_WAIT_MS / 60_000} minutes (this is the one step that needs a person)")

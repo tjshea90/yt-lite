@@ -32,7 +32,8 @@ object CpuHold {
     /** the test's hold ([set]) and the scroll boost ([scroll]): the thread runs while either is on */
     @Volatile private var held = false
     @Volatile private var scrolling = false
-    @Volatile private var app: Context? = null
+    /** the system's power service (read once on the first scroll; the thread asks it, never the main thread) */
+    @Volatile private var power: PowerManager? = null
     @Volatile private var awayUntil = 0L
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private val stopLater = Runnable { setScrolling(false) }
@@ -73,7 +74,7 @@ object CpuHold {
 
     /** best effort: a failed read is "go on" */
     private fun spare(): Boolean {
-        val pm = app?.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
+        val pm = power ?: return true
         return runCatching { !pm.isPowerSaveMode && pm.currentThermalStatus < PowerManager.THERMAL_STATUS_MODERATE }.getOrDefault(true)
     }
 
@@ -84,7 +85,7 @@ object CpuHold {
     fun scroll(on: Boolean, c: Context) {
         main.removeCallbacks(stopLater)
         if (!on) { main.postDelayed(stopLater, TAIL_MS); return }
-        app = c.applicationContext
+        if (power == null) power = c.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
         if (SystemClock.elapsedRealtime() < awayUntil) return
         setScrolling(true)
     }

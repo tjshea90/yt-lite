@@ -241,6 +241,13 @@ object PerfReport {
     }
 
     /**
+     * The scroll boost gives way to power saver and to a tablet that was told to cool down (CpuHold): a part that ran under either (the tablet's own
+     * state is at the end of each part's note) says nothing about whether the boost works, and the report must not call that "it did not work".
+     */
+    private fun gaveWay(p: PerfPhase): Boolean =
+        p.note.contains("power saver ON") || Regex("thermal status (moderate|severe|critical|emergency|shutdown)").containsMatchIn(p.note)
+
+    /**
      * The same scroll under different conditions, side by side (one run each: only a big difference counts). The tabs: the first two reports had
      * the pass with the tabs staying in place at three times the late frames of the pass in which they hide and show, and could not tell the tabs
      * on the screen from the order the passes ran in, so "stay" runs a second time after the others, and once with the tabs hidden the whole time.
@@ -303,6 +310,7 @@ object PerfReport {
                 when {
                     mhz(boosted) * 100L >= mhz(plain) * 105L -> " The clock went up with the boost (${mhz(plain)} to ${mhz(boosted)} MHz)."
                     nearTop(mhz(plain)) -> " The clock was already near the highest this report saw without the boost (${mhz(plain)} of $top MHz), so it had little to raise (${mhz(plain)} to ${mhz(boosted)} MHz): the clock was not what held these flicks back."
+                    gaveWay(boosted) -> " The clock did not go up with the boost (${mhz(plain)} to ${mhz(boosted)} MHz), but the tablet was on power saver or had been told to cool down in that part: the boost stays off then, by design, so this says nothing about whether it works."
                     else -> " The clock did not go up with the boost (${mhz(plain)} to ${mhz(boosted)} MHz): it did not work on this tablet."
                 }
             } else " The clock was not readable, so it cannot be said whether the boost raised it."
@@ -333,7 +341,9 @@ object PerfReport {
         val offs = listOfNotNull(off1, off2)
         val drawn = parts.map { it.second.frames!!.frames }
         val similar = drawn.min() * 10L >= drawn.max() * 7L
-        val verdict = if (on != null && offs.isNotEmpty()) {
+        val verdict = if (on != null && gaveWay(on)) {
+            "The tablet was on power saver or had been told to cool down in the part with the boost: the boost stays off then, by design, so that part is not a test of it."
+        } else if (on != null && offs.isNotEmpty()) {
             val a = on.frames!!.over33Tenths
             val low = offs.minOf { it.frames!!.over33Tenths }
             val high = offs.maxOf { it.frames!!.over33Tenths }

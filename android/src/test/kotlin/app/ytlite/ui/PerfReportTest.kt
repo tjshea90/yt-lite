@@ -350,6 +350,31 @@ class PerfReportTest {
         assertFalse(held, held.contains("the hold did not work on this tablet"))
     }
 
+    @Test fun a_boost_that_the_tablet_held_back_for_power_saver_or_heat_is_not_called_broken() {
+        val saver = " The tablet then: battery 20 %, on battery, 35.0 °C; thermal status none; power saver ON; Wi-Fi."
+        val hot = " The tablet then: battery 60 %, charging, 41.0 °C; thermal status moderate; power saver off; Wi-Fi."
+        for (why in listOf(saver, hot)) {
+            val line = PerfReport.scrollComparisons(listOf(
+                scroll(PerfTitles.FLICKS_AGAIN, 200, 46, 100, cpuAvg = 1100),
+                scroll(PerfTitles.FLICKS_BOOSTED, 200, 45, 100, cpuAvg = 1120).copy(note = why),
+            )).single()
+            assertTrue(line, line.contains("the tablet was on power saver or had been told to cool down in that part: the boost stays off then, by design"))
+            assertFalse(line, line.contains("it did not work on this tablet"))
+        }
+        // a quiet tablet: as before
+        val calm = " The tablet then: battery 60 %, charging, 33.0 °C; thermal status none; power saver off; Wi-Fi."
+        val broken = PerfReport.scrollComparisons(listOf(
+            scroll(PerfTitles.FLICKS_AGAIN, 200, 46, 100, cpuAvg = 1100), scroll(PerfTitles.FLICKS_BOOSTED, 200, 45, 100, cpuAvg = 1120).copy(note = calm),
+        )).single()
+        assertTrue(broken, broken.contains("it did not work on this tablet."))
+        // the finger part with the boost under power saver is not a test of it
+        val finger = PerfReport.scrollComparisons(listOf(
+            finger(PerfTitles.FINGER_PLAIN, 500, 60, 1000), finger(PerfTitles.FINGER_BOOSTED, 520, 58, 1000).copy(note = saver), finger(PerfTitles.FINGER_PLAIN_AGAIN, 480, 54, 1040),
+        )).single()
+        assertTrue(finger, finger.contains("The tablet was on power saver or had been told to cool down in the part with the boost: the boost stays off then, by design, so that part is not a test of it."))
+        assertFalse(finger, finger.contains("clearly") || finger.contains("No clear difference"))
+    }
+
     @Test fun the_three_flicks_say_the_held_ones_came_after_the_boosted_ones_when_there_were_boosted_ones() {
         val parts = listOf(
             scroll(PerfTitles.FLICKS, 200, 48, 100, cpuAvg = 1100), scroll(PerfTitles.FLICKS_AGAIN, 200, 46, 100, cpuAvg = 1120),
