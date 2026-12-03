@@ -115,6 +115,10 @@ class PressTest {
         val half = feel.sink
         assertTrue("it is on its way down (was $half)", half < 1f && half > 0.97f - 0.001f)
         feel.press(false)
+        repeat(2) { yield() }
+        // it goes on from where it was: not jumped to rest, and not back to the bottom first
+        val turning = feel.sink
+        assertTrue("turning around from $half (now $turning)", turning >= half - 0.0005f && turning < 0.999f)
         scope.coroutineContext[Job]!!.children.toList().joinAll()
         near(1f, feel.sink); near(0f, feel.shade)
         scope.coroutineContext[Job]!!.cancel()

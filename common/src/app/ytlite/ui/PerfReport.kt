@@ -72,9 +72,12 @@ data class DeviceNow(val text: String = "", val temperatureC: Double? = null, va
 object PerfTitles {
     const val STAY = "Scrolling slowly, tabs stay in place"
     const val HIDE_SHOW = "Scrolling slowly, tabs hide and show"
+    /** the same part when "Hide the tabs while scrolling" is off: nothing moved the tabs, so no comparison may count it as a part in which they did */
+    const val HIDE_SHOW_STUCK = "Scrolling slowly, tabs would hide and show (switched off in Settings: they stay in place)"
     const val STAY_AGAIN = "Scrolling slowly, tabs stay in place, a second time (after the others)"
     const val HIDDEN = "Scrolling slowly, tabs hidden all the time"
     const val FLICKS = "Fast flicks, tabs hide and show"
+    const val FLICKS_AGAIN = "Fast flicks, tabs hide and show, a second time (after the others, straight before the held ones)"
     const val FLICKS_HELD = "Fast flicks, tabs hide and show, the CPU held busy by a low-priority thread"
 }
 
@@ -211,7 +214,8 @@ object PerfReport {
      * The same scroll under different conditions, side by side (one run each: only a big difference counts). The tabs: the first two reports had
      * the pass with the tabs staying in place at three times the late frames of the pass in which they hide and show, and could not tell the tabs
      * on the screen from the order the passes ran in, so "stay" runs a second time after the others, and once with the tabs hidden the whole time.
-     * The flicks with the CPU held busy say whether the clock that lags in a scroll the app makes itself is part of why flicks miss refreshes.
+     * The flicks with the CPU held busy say whether the clock that lags in a scroll the app makes itself is part of why flicks miss refreshes; they
+     * are set against plain flicks that ran straight before them (the first flicks are minutes earlier and the order alone moved numbers before).
      */
     fun scrollComparisons(phases: List<PerfPhase>): List<String> {
         fun part(title: String): PerfPhase? = phases.firstOrNull { it.title == title && (it.frames?.frames ?: 0L) >= 30L }
@@ -219,19 +223,40 @@ object PerfReport {
             val f = p.frames!!
             return "${percent(f.over33, f.frames)} % over 33 ms, ${percent(f.late, f.frames)} % over 17 ms"
         }
-        fun cpu(p: PerfPhase): String = p.clocks?.takeIf { it.cpuMax > 0 }?.let { ", CPU clock on average ${it.cpuAvg} MHz" } ?: ""
+        fun mhz(p: PerfPhase): Int = p.clocks?.takeIf { it.cpuMax > 0 }?.cpuAvg ?: 0
+        fun cpu(p: PerfPhase): String = mhz(p).takeIf { it > 0 }?.let { ", CPU clock on average $it MHz" } ?: ""
         val out = mutableListOf<String>()
         val bars = listOf(
             "tabs stay in place" to PerfTitles.STAY, "tabs hide and show" to PerfTitles.HIDE_SHOW,
+            "tabs stay in place (hiding them is switched off in Settings)" to PerfTitles.HIDE_SHOW_STUCK,
             "tabs stay in place a second time" to PerfTitles.STAY_AGAIN, "tabs hidden all the time" to PerfTitles.HIDDEN,
         ).mapNotNull { (name, title) -> part(title)?.let { name to it } }
-        if (bars.size >= 2) out += "The same slow scroll with the tabs in each state, in the order it ran: " + bars.joinToString("; ") { "${it.first}: ${share(it.second)}" } +
-            ". Both passes with the tabs staying in place high and the others low: the tabs drawn on the screen cost frames. The second one as low as the others: it was the order the passes ran in (warming up)."
-        val plain = part(PerfTitles.FLICKS)
+        if (bars.size >= 2) {
+            val moved = bars.any { it.second.title == PerfTitles.HIDE_SHOW || it.second.title == PerfTitles.HIDDEN }
+            out += "The same slow scroll with the tabs in each state, in the order it ran: " + bars.joinToString("; ") { "${it.first}: ${share(it.second)}" } + ". " + if (moved)
+                "Both passes with the tabs staying in place high and the others low: the tabs drawn on the screen cost frames. The second one as low as the others: it was the order the passes ran in (warming up)."
+            else "The tabs never moved in these passes, so only the order is compared: a later pass lower than the first was warming up."
+        }
+        val first = part(PerfTitles.FLICKS)
+        val again = part(PerfTitles.FLICKS_AGAIN)
         val held = part(PerfTitles.FLICKS_HELD)
-        if (plain != null && held != null)
-            out += "The same fast flicks without and with the CPU held busy by a low-priority thread: ${share(plain)}${cpu(plain)}; then ${share(held)}${cpu(held)}. " +
-                "A big drop with the clock up: the lagging clock is part of why flicks miss refreshes."
+        val plain = again ?: first
+        if (plain != null && held != null) {
+            val lead = when {
+                first != null && again != null ->
+                    "The same fast flicks three times, in the order they ran: ${share(first)}${cpu(first)}; minutes later, ${share(again)}${cpu(again)}; then, straight after that, with the CPU held busy by a low-priority thread: ${share(held)}${cpu(held)}."
+                again != null ->
+                    "The same fast flicks without and with the CPU held busy by a low-priority thread, one straight after the other: ${share(again)}${cpu(again)}; then ${share(held)}${cpu(held)}."
+                else ->
+                    "The same fast flicks without and with the CPU held busy by a low-priority thread (the plain ones minutes earlier, so only a big difference counts): ${share(plain)}${cpu(plain)}; then ${share(held)}${cpu(held)}."
+            }
+            val clock = if (mhz(plain) > 0 && mhz(held) > 0) {
+                if (mhz(held) * 100L < mhz(plain) * 105L) " The clock did not go up with the CPU held (${mhz(plain)} to ${mhz(held)} MHz): the hold did not work on this tablet, so this says nothing about the clock."
+                else " The clock went up with the CPU held (${mhz(plain)} to ${mhz(held)} MHz)."
+            } else " The clock was not readable, so it cannot be said whether the hold raised it."
+            out += lead + clock + " A big drop from the plain flicks to the held ones with the clock up: the lagging clock is part of why flicks miss refreshes; no drop: it is not the cause." +
+                if (first != null && again != null) " The first two differing a lot: the order of the parts matters (warming up, heat) and the first cannot be set beside the later ones." else ""
+        }
         return out
     }
 

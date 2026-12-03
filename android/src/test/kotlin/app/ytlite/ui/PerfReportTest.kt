@@ -196,19 +196,52 @@ class PerfReportTest {
 
     @Test fun the_tabs_in_each_state_and_the_held_cpu_are_set_side_by_side() {
         val parts = listOf(
-            scroll(PerfTitles.STAY, 900, 12, 405), scroll(PerfTitles.HIDE_SHOW, 900, 10, 120),
+            scroll(PerfTitles.STAY, 900, 12, 405), scroll(PerfTitles.HIDE_SHOW, 900, 10, 120), scroll(PerfTitles.FLICKS, 200, 48, 100, cpuAvg = 1100),
             scroll(PerfTitles.STAY_AGAIN, 900, 11, 400), scroll(PerfTitles.HIDDEN, 1000, 3, 90),
-            scroll(PerfTitles.FLICKS, 200, 48, 100, cpuAvg = 1100), scroll(PerfTitles.FLICKS_HELD, 210, 12, 60, cpuAvg = 1900),
+            scroll(PerfTitles.FLICKS_AGAIN, 200, 46, 100, cpuAvg = 1120), scroll(PerfTitles.FLICKS_HELD, 210, 12, 60, cpuAvg = 1900),
         )
         val lines = PerfReport.scrollComparisons(parts)
         assertEquals(lines.toString(), 2, lines.size)
         assertTrue(lines[0], lines[0].startsWith("The same slow scroll with the tabs in each state, in the order it ran: tabs stay in place: 1.3 % over 33 ms, 45.0 % over 17 ms; " +
-            "tabs hide and show: 1.1 % over 33 ms, 13.3 % over 17 ms; tabs stay in place a second time: 1.2 % over 33 ms, 44.4 % over 17 ms; tabs hidden all the time: 0.3 % over 33 ms, 9.0 % over 17 ms."))
-        assertTrue(lines[1], lines[1].startsWith("The same fast flicks without and with the CPU held busy by a low-priority thread: 24.0 % over 33 ms, 50.0 % over 17 ms, CPU clock on average 1100 MHz; " +
-            "then 5.7 % over 33 ms, 28.5 % over 17 ms, CPU clock on average 1900 MHz."))
+            "tabs hide and show: 1.1 % over 33 ms, 13.3 % over 17 ms; tabs stay in place a second time: 1.2 % over 33 ms, 44.4 % over 17 ms; tabs hidden all the time: 0.3 % over 33 ms, 9.0 % over 17 ms. " +
+            "Both passes with the tabs staying in place high"))
+        assertTrue(lines[1], lines[1].startsWith("The same fast flicks three times, in the order they ran: 24.0 % over 33 ms, 50.0 % over 17 ms, CPU clock on average 1100 MHz; " +
+            "minutes later, 23.0 % over 33 ms, 50.0 % over 17 ms, CPU clock on average 1120 MHz; " +
+            "then, straight after that, with the CPU held busy by a low-priority thread: 5.7 % over 33 ms, 28.5 % over 17 ms, CPU clock on average 1900 MHz. " +
+            "The clock went up with the CPU held (1120 to 1900 MHz)."))
+        assertTrue("the order of the parts matters when the two plain ones differ: $lines", lines[1].contains("The first two differing a lot"))
         // they are part of what the report puts first, after what was wrong
         val v = PerfReport.verdict(parts)
         assertTrue(v.toString(), v.takeLast(2) == lines)
+    }
+
+    @Test fun the_held_flicks_are_set_against_the_plain_ones_that_ran_straight_before_them_or_the_early_ones_with_a_warning() {
+        val held = scroll(PerfTitles.FLICKS_HELD, 210, 12, 60, cpuAvg = 1900)
+        val straight = PerfReport.scrollComparisons(listOf(scroll(PerfTitles.FLICKS_AGAIN, 200, 46, 100, cpuAvg = 1120), held)).single()
+        assertTrue(straight, straight.startsWith("The same fast flicks without and with the CPU held busy by a low-priority thread, one straight after the other: 23.0 % over 33 ms"))
+        assertFalse(straight, straight.contains("minutes earlier"))
+        // only the early flicks: said to be minutes apart, so that a small difference is not read as the clock's
+        val early = PerfReport.scrollComparisons(listOf(scroll(PerfTitles.FLICKS, 200, 48, 100, cpuAvg = 1100), held)).single()
+        assertTrue(early, early.contains("(the plain ones minutes earlier, so only a big difference counts): 24.0 % over 33 ms"))
+        assertFalse(early, early.contains("one straight after the other"))
+    }
+
+    @Test fun a_hold_that_did_not_raise_the_clock_says_nothing_about_the_clock() {
+        val flat = PerfReport.scrollComparisons(listOf(scroll(PerfTitles.FLICKS_AGAIN, 200, 46, 100, cpuAvg = 1100), scroll(PerfTitles.FLICKS_HELD, 200, 44, 100, cpuAvg = 1130))).single()
+        assertTrue(flat, flat.contains("The clock did not go up with the CPU held (1100 to 1130 MHz): the hold did not work on this tablet, so this says nothing about the clock."))
+        // a clock that could not be read at all
+        val blind = PerfReport.scrollComparisons(listOf(scroll(PerfTitles.FLICKS_AGAIN, 200, 46, 100), scroll(PerfTitles.FLICKS_HELD, 200, 44, 100))).single()
+        assertTrue(blind, blind.contains("The clock was not readable"))
+        assertFalse(blind, blind.contains("CPU clock on average"))
+    }
+
+    @Test fun with_hiding_switched_off_the_tabs_never_moved_and_only_the_order_is_compared() {
+        val line = PerfReport.scrollComparisons(listOf(
+            scroll(PerfTitles.STAY, 900, 45, 405), scroll(PerfTitles.HIDE_SHOW_STUCK, 900, 12, 120), scroll(PerfTitles.STAY_AGAIN, 900, 11, 400),
+        )).single()
+        assertTrue(line, line.contains("tabs stay in place (hiding them is switched off in Settings): 1.3 % over 33 ms"))
+        assertTrue(line, line.contains("The tabs never moved in these passes, so only the order is compared"))
+        assertFalse("no talk of tabs that cost frames when none was hidden: $line", line.contains("the tabs drawn on the screen cost frames"))
     }
 
     @Test fun a_report_without_those_parts_has_no_such_comparison() {
