@@ -141,6 +141,8 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 state.backPeek = 0f
+                // the performance test drives the screens itself: Back ends it (and puts everything back) instead of moving a page under it
+                if (state.perf.running) { state.perf.stop("Back was pressed"); return }
                 if (!state.back()) moveTaskToBack(true)
             }
             // Android 14+: the page follows the back gesture before it is let go
@@ -326,6 +328,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         FrameStats.detach()
+        state.perf.stop("the app left the screen")
         tube.platform.appOnScreen = false
         // the resume point is kept every 15 s while a video plays: bring it up to the second before the files are written
         state.playback.saveResume()

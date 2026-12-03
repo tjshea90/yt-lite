@@ -291,7 +291,8 @@ class Playback(private val app: AppState) {
         segments = emptyList(); skippable = null; justSkipped = null; skipped.clear(); lastSponsorPos = -1L
         job?.cancel()
         job = app.scope.launch {
-            if (store.settings.value.sponsor) launch {
+            // (not while the performance test runs: a skipped segment would be a seek in the middle of a measurement)
+            if (store.settings.value.sponsor && !store.quiet) launch {
                 val s = SponsorBlock.segments(v.id, store.settings.value.sponsorCats)
                 if (video?.id == v.id) segments = s
             }

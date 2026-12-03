@@ -121,6 +121,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     internal var lastSearch: SearchMemo? = null
     /** Android picture-in-picture: only the video is drawn */
     var pip by mutableStateOf(false)
+    /** Settings → About → Performance test: the app measures itself and writes one report (PerfTest.kt) */
+    val perf by lazy { PerfTest(this) }
     /**
      * Set by the page frame (App.kt) while its auto-hiding bars exist: shows (true) or hides (false) them as a finger scrolling the list would.
      * Programmatic scrolling does not go through the nested-scroll chain that does it, so the performance test calls this in step with its own

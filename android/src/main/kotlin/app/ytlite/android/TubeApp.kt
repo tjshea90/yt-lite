@@ -290,7 +290,7 @@ class AndroidPlatform(private val app: Application) : Platform {
             append("; power saver ").append(if (pm.isPowerSaveMode) "ON" else "off")
             append("; ").append(net)
         }
-        DeviceNow(text, temp)
+        DeviceNow(text, temp, if (level >= 0 && scale > 0) level * 100 / scale else -1, plugged)
     }.getOrDefault(DeviceNow())
 
     /** what the engine needs to know about this device when playback goes wrong: no personal data */

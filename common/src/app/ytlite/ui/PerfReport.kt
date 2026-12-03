@@ -27,6 +27,8 @@ data class FrameTimes(
 
 /** what one video's playback cost, as the player counted it */
 data class PlaybackStats(
+    /** the video these numbers are of: the player counts from the moment it loads one, so the test checks it is looking at its own */
+    val videoId: String = "",
     val decoder: String = "",
     val format: String = "",
     /** [app.ytlite.engine.Sys.monoMs] when the first picture was shown; 0: none yet */
@@ -36,13 +38,25 @@ data class PlaybackStats(
     val rendered: Int = 0,
     val dropped: Int = 0,
     val skipped: Int = 0,
+    /** the most dropped in a row since the video was loaded (not a difference: [since] keeps the later value) */
     val maxDroppedInARow: Int = 0,
+    /** the sum, in microseconds, of how long before its time each frame was ready, and how many frames it is the sum of */
+    val earlyUsTotal: Long = 0,
+    val earlyCount: Int = 0,
+) {
     /** how long before its time a frame was ready, on average, in ms (near 0 or below: the decoder is struggling); null: not measured */
-    val meanEarlyMs: Double? = null,
-)
+    val meanEarlyMs: Double? get() = if (earlyCount > 0) earlyUsTotal.toDouble() / earlyCount / 1000.0 else null
+
+    /** what happened after [a] was taken: the player's counters run from the moment the video was loaded, so a part of a video is the difference of two readings */
+    fun since(a: PlaybackStats?): PlaybackStats =
+        if (a == null) this else copy(
+            stalls = stalls - a.stalls, stallMs = stallMs - a.stallMs, rendered = rendered - a.rendered, dropped = dropped - a.dropped,
+            skipped = skipped - a.skipped, earlyUsTotal = earlyUsTotal - a.earlyUsTotal, earlyCount = earlyCount - a.earlyCount,
+        )
+}
 
 /** the tablet while the test runs: a line of text (battery, heat, network) and the battery's temperature in °C */
-data class DeviceNow(val text: String = "", val temperatureC: Double? = null)
+data class DeviceNow(val text: String = "", val temperatureC: Double? = null, val batteryPercent: Int = -1, val charging: Boolean = false)
 
 /** one finished part of the test */
 data class PerfPhase(
@@ -51,8 +65,8 @@ data class PerfPhase(
     val frames: FrameTimes? = null,
     val video: PlaybackStats? = null,
     val videoId: String = "",
-    /** ms from opening the video to its first picture; -1: no picture came */
-    val firstPictureMs: Long = -1,
+    /** ms from opening the video to its first picture; -1: no picture came; null: this part did not open the video (it went on with one that was open) */
+    val firstPictureMs: Long? = null,
     /** the player setting this phase ran under (the comparison of the same video under each); empty: none */
     val config: String = "",
     val note: String = "",
@@ -84,7 +98,7 @@ object PerfReport {
         val v = p.video ?: return listOf("The player could not say how it did.")
         val out = mutableListOf<String>()
         out += "Played: ${v.format.ifEmpty { "?" }}; decoder ${v.decoder.ifEmpty { "?" }}."
-        out += if (p.firstPictureMs >= 0) "First picture ${seconds(p.firstPictureMs)} after opening the video." else "No picture came."
+        p.firstPictureMs?.let { out += if (it >= 0) "First picture ${seconds(it)} after opening the video." else "No picture came." }
         out += "Stalls to buffer: ${v.stalls}" + if (v.stalls > 0) " (${v.stallMs} ms in all)." else "."
         val shown = (v.rendered + v.dropped).toLong()
         out += "Dropped frames: ${v.dropped} of $shown = ${percent(v.dropped.toLong(), shown)} %, at most ${v.maxDroppedInARow} in a row; ${v.skipped} skipped by the decoder."
@@ -125,12 +139,15 @@ object PerfReport {
             val f = p.frames
             if (p.video == null && f != null && f.frames >= 30 && f.latePercent >= 10)
                 out += "${p.title}: ${f.latePercent} % of the frames were late" + (f.steps.firstOrNull()?.let { ", most often slowest in: ${it.first}" } ?: "") + "."
+            val label = p.title + if (p.config.isNotEmpty()) " [${p.config}]" else ""
+            p.firstPictureMs?.let { ms ->
+                if (ms < 0) out += "$label: no picture came."
+                else if (ms > 4000) out += "$label: the first picture took ${seconds(ms)}."
+            }
             val v = p.video ?: continue
             val shown = (v.rendered + v.dropped).toLong()
-            if (shown > 0 && v.dropped * 100L / shown >= 2) out += "${p.title}${if (p.config.isNotEmpty()) " [${p.config}]" else ""}: ${percent(v.dropped.toLong(), shown)} % of the frames were dropped."
-            if (v.stalls > 0) out += "${p.title}${if (p.config.isNotEmpty()) " [${p.config}]" else ""}: stopped to buffer ${v.stalls} time(s), ${v.stallMs} ms in all (the network, unless dropped frames are high too)."
-            if (p.firstPictureMs > 4000) out += "${p.title}${if (p.config.isNotEmpty()) " [${p.config}]" else ""}: the first picture took ${seconds(p.firstPictureMs)}."
-            if (p.firstPictureMs < 0 && p.videoId.isNotEmpty()) out += "${p.title}${if (p.config.isNotEmpty()) " [${p.config}]" else ""}: no picture came."
+            if (shown > 0 && v.dropped * 100L / shown >= 2) out += "$label: ${percent(v.dropped.toLong(), shown)} % of the frames were dropped."
+            if (v.stalls > 0) out += "$label: stopped to buffer ${v.stalls} time(s), ${v.stallMs} ms in all (the network, unless dropped frames are high too)."
         }
         comparison(phases)?.let { out += it }
         if (out.isEmpty()) out += "Nothing stood out: no scrolling part had 10 % late frames, no video dropped 2 % of its frames, nothing stopped to buffer."

@@ -214,6 +214,7 @@ fun App(app: AppState) {
                 if (!app.extra) SleepWatch(app)
                 app.offline.asking?.let { OfflineDialog(app, it) }
                 if (app.playback.soundOpen) SoundDialog(app) { app.playback.soundOpen = false }
+                if (!app.extra) PerfTestHost(app)
             }
         }
     }

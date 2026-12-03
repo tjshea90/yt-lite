@@ -1,0 +1,568 @@
+package app.ytlite.ui
+
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import app.ytlite.engine.Account
+import app.ytlite.engine.Quality
+import app.ytlite.engine.Stream
+import app.ytlite.engine.Sys
+import app.ytlite.engine.Video
+import app.ytlite.engine.YouTube
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import okio.FileSystem
+import kotlin.coroutines.CoroutineContext
+
+/**
+ * Settings → About → Performance test: the measuring Claude asks for (see HANDOFF.md, "M6 measurement protocol"), done by the app itself, so
+ * the person only sends the finished report. It scrolls the lists, opens two videos (one at 30 frames a second, one at 60), plays the 60 fps one
+ * under each decoder setting, and writes down how many frames the window and the video decoder dropped, what the late frames spent their time
+ * on, how long the first picture took, the memory, the heat. Nothing here changes a stored setting, and nothing it opens or searches is
+ * remembered ([app.ytlite.data.Store.quiet]).
+ *
+ * Every part is its own step with its own time limit ([PerfRunner]): one that fails or runs over is written into the report and the test goes
+ * on. The report is kept in a file after every step, so a test that is cut short still leaves what it had.
+ *
+ * Scrolling is done by the app (the list's own scrollBy, a step a frame), not by an injected touch: it exercises composing, layout, drawing
+ * and the GPU the way a finger does, but not the touch handling. The two videos are found by searching and looking at the formats each
+ * offers, then kept ([VIDEOS_FILE]) so every later test plays the same two.
+ */
+class PerfTest(private val app: AppState) {
+    private val platform get() = app.platform
+    private val store get() = app.store
+
+    /** the page asking "Run the test?" is open */
+    var asking by mutableStateOf(false)
+    var running by mutableStateOf(false); private set
+    /** "5 of 17: Home, scrolling slowly" */
+    var status by mutableStateOf(""); private set
+    var stepNo by mutableIntStateOf(0); private set
+    var stepTotal by mutableIntStateOf(0); private set
+    /** the report of the test that just ended; its page shows it until it is closed */
+    var result by mutableStateOf<String?>(null)
+
+    private var job: Job? = null
+    private var sampler: Job? = null
+    private var writer: Job? = null
+    @Volatile private var stopWhy: String? = null
+
+    // what the test keeps while it goes
+    private val phases = mutableListOf<PerfPhase>()
+    private val failures = mutableListOf<String>()
+    private var peakMb = 0
+    private var tempStart: Double? = null
+    private var tempMax: Double? = null
+    private var startedAt = 0L
+    private var startNow = DeviceNow()
+    private var readyAfterMs = -1L
+    private var picks = Picks()
+    /** the page whose list the test scrolls: Home, or a search where Home has no list */
+    private var page: Screen = Screen.Home
+    private var pageNote = ""
+
+    private class Picks(val a: String? = null, val b: String? = null)
+
+    /** Start is pressed: [ctx] is the one of the page's own scope, which carries the frame clock the scrolling waits on */
+    fun start(ctx: CoroutineContext) {
+        if (running) return
+        val clock = ctx[MonotonicFrameClock]
+        if (clock == null) { app.toast(tr("The test can't start from here")); return }
+        if (app.casting.link != null) { app.toast(tr("Stop casting first")); return }
+        asking = false
+        result = null
+        phases.clear(); failures.clear()
+        peakMb = 0; tempStart = null; tempMax = null; readyAfterMs = -1L; pageNote = ""; picks = Picks(); stopWhy = null
+        running = true
+        status = tr("Starting…")
+        job = app.scope.launch(clock) {
+            var why = "finished"
+            try {
+                val steps = steps()
+                stepTotal = steps.size
+                PerfRunner(
+                    onStep = { i, title -> stepNo = i + 1; status = "${i + 1} / ${steps.size}: " + title },
+                    onFail = { title, because -> failures += "$title: $because" },
+                    afterStep = { save(text("still running")) },
+                    restore = { restore() },
+                ).run(steps)
+            } catch (e: CancellationException) {
+                why = "stopped: " + (stopWhy ?: "cancelled")
+            } catch (e: Throwable) {
+                why = "stopped by an error: " + (e::class.simpleName ?: "error") + (e.message?.let { ": " + it.take(160) } ?: "")
+            }
+            withContext(NonCancellable) { finish(why) }
+        }
+    }
+
+    /** the Stop button, Back, or the app leaving the screen */
+    fun stop(why: String) {
+        if (!running) return
+        stopWhy = why
+        job?.cancel()
+    }
+
+    /** the saved report of the last test, or null when there is none */
+    suspend fun lastSaved(): String? = withContext(Sys.IO) {
+        runCatching { FileSystem.SYSTEM.read(platform.dataDir / REPORT_FILE) { readUtf8() } }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+
+    // ------------------------------------------------------------------------------------------------ the steps
+
+    private fun steps(): List<PerfStep> = listOf(
+        PerfStep("Getting ready", 30_000) { prepare() },
+        PerfStep("Waiting for the list on Home", 90_000) { findList() },
+        PerfStep("Sitting still on the list page (10 s)", 30_000) { idle() },
+        PerfStep("Scrolling slowly, first pass (15 s)", 45_000) { scrollPass("Scrolling slowly, first pass (pictures still arriving)", tabsMove = false) },
+        PerfStep("Scrolling slowly, tabs stay (15 s)", 45_000) { scrollPass("Scrolling slowly, tabs stay in place", tabsMove = false) },
+        PerfStep("Scrolling slowly, tabs hide and show (15 s)", 45_000) { scrollPass("Scrolling slowly, tabs hide and show", tabsMove = true) },
+        PerfStep("Fast flicks (about 15 s)", 60_000) { flickPass("Fast flicks, tabs hide and show", 6) },
+        PerfStep("Search results (about 30 s)", 120_000) { searchPass() },
+        PerfStep("Finding two test videos", 180_000) { pickVideos() },
+        PerfStep("Video A in the video page (60 s)", 150_000) { videoA1() },
+        PerfStep("Video A full screen (30 s)", 70_000) { videoA2() },
+        PerfStep("Video A in the mini player, list scrolling (about 30 s)", 100_000) { videoA3() },
+        PerfStep("Video A opened again from the mini player (10 s)", 45_000) { videoA4() },
+        PerfStep("Video B (60 fps), default settings (45 s)", 130_000) { videoB("default settings", async = false, texture = false) },
+        PerfStep("Video B, Smoother video decoding ON (45 s)", 130_000) { videoB("Smoother video decoding ON", async = true, texture = false) },
+        PerfStep("Video B, Compatible video picture ON (45 s)", 130_000) { videoB("Compatible video picture ON", async = false, texture = true) },
+        PerfStep("Video B, default settings again (45 s)", 130_000) { videoB("default settings, second time", async = false, texture = false) },
+    )
+
+    private val homeRoot: Screen get() = if (store.settings.value.homeOff) Screen.Subs else Screen.Home
+
+    private suspend fun prepare() {
+        startedAt = Sys.monoMs()
+        store.quiet = true
+        platform.keepScreenOn(true)
+        app.playback.close()
+        if (app.fullscreen) app.setFull(false)
+        app.ahead.clear(); app.lastMove = 0
+        app.stack.clear(); app.stack.add(homeRoot)
+        app.perfBars?.invoke(true)
+        startNow = withContext(Sys.IO) { platform.deviceNow() }
+        tempStart = startNow.temperatureC; tempMax = startNow.temperatureC
+        // memory and heat every 10 s while the test runs (a binder call each: nothing to feel)
+        sampler = app.scope.launch {
+            while (true) {
+                val (mb, now) = withContext(Sys.IO) { platform.memoryMb() to platform.deviceNow() }
+                if (mb > peakMb) peakMb = mb
+                now.temperatureC?.let { t -> if (tempMax == null || t > tempMax!!) tempMax = t }
+                delay(10_000)
+            }
+        }
+        delay(500)
+    }
+
+    /** Home's list, or, where Home shows none (switched off, asking for topics first, not loaded), a search's: the rest of the test scrolls that one */
+    private suspend fun findList() {
+        val t0 = Sys.monoMs()
+        var g = if (store.settings.value.homeOff) null else awaitList(60_000)
+        if (g != null) {
+            page = Screen.Home
+        } else {
+            pageNote = if (store.settings.value.homeOff) "Home is switched off in Settings" else "Home showed no list within 60 s"
+            page = Screen.Search(LIST_QUERY)
+            app.stack.clear(); app.stack.add(page)
+            g = awaitList(25_000)
+        }
+        readyAfterMs = Sys.monoMs() - t0
+        phases += PerfPhase(
+            "The list the test scrolls", seconds = (readyAfterMs / 1000).toInt(),
+            note = (if (g != null) "The list (${if (page == Screen.Home) "Home" else "a search"}) was ready ${seconds(readyAfterMs)} after the test began." else "No list appeared.") +
+                (if (pageNote.isNotEmpty()) " $pageNote, so a search is used." else ""),
+        )
+        if (g == null) throw PerfSkip("no list showed within the time (network?)")
+    }
+
+    private suspend fun idle() {
+        awaitList(10_000) ?: throw PerfSkip("the list was gone")
+        phase("Sitting still on the list page") { delay(10_000) }
+    }
+
+    private suspend fun scrollPass(title: String, tabsMove: Boolean) {
+        val g = awaitList(15_000) ?: throw PerfSkip("the list was gone")
+        rewind(g)
+        phase(title) { slowScroll(g, 15_000, tabsMove) }
+    }
+
+    private suspend fun flickPass(title: String, n: Int) {
+        val g = awaitList(15_000) ?: throw PerfSkip("the list was gone")
+        rewind(g)
+        phase(title) { flickScroll(g, n, tabsMove = true) }
+    }
+
+    private suspend fun searchPass() {
+        app.go(Screen.Search(SEARCH_QUERY))
+        val g = awaitList(60_000) ?: throw PerfSkip("the search showed no list within 60 s")
+        rewind(g)
+        phase("Search results, scrolling slowly") { slowScroll(g, 15_000, tabsMove = true) }
+        rewind(g)
+        phase("Search results, fast flicks") { flickScroll(g, 4, tabsMove = true) }
+    }
+
+    // ------------------------------------------------------------------------------------------------ the videos
+
+    private suspend fun pickVideos() {
+        val saved = readPicks()
+        var a = saved.a?.takeIf { fits(it, thirty = true) }
+        var b = saved.b?.takeIf { fits(it, thirty = false) }
+        if (a == null) a = find(A_QUERIES, thirty = true, not = b)
+        if (b == null) b = find(B_QUERIES, thirty = false, not = a)
+        picks = Picks(a, b)
+        if (a != saved.a || b != saved.b) writePicks(picks)
+        phases += PerfPhase(
+            "The two test videos", seconds = 0,
+            note = "A (720p H.264 at 30 fps or less): ${a ?: "none found"}. B (720p H.264 at 50 fps or more): ${b ?: "none found"}." +
+                (if (a == saved.a && b == saved.b) " Both were kept from an earlier test." else ""),
+        )
+        if (a == null || b == null) throw PerfSkip("found: A ${a ?: "none"}, B ${b ?: "none"} (the steps of a missing one are skipped)")
+    }
+
+    private suspend fun fits(id: String, thirty: Boolean): Boolean {
+        val s = streamOf(id) ?: return false
+        return suits(s, thirty)
+    }
+
+    private fun suits(s: Stream, thirty: Boolean): Boolean {
+        if (s.lengthSec < (if (thirty) 240 else 120)) return false
+        return if (thirty) PerfPick.isThirty(s, app.player::plays) else PerfPick.isSixty(s, app.player::plays)
+    }
+
+    private suspend fun find(queries: List<String>, thirty: Boolean, not: String?): String? {
+        var probed = 0
+        for (q in queries) {
+            val found = try {
+                YouTube.search(q, YouTube.Filter.VIDEOS).items
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                continue
+            }
+            for (v in found.filterIsInstance<Video>().filter { !it.live && !it.short && !it.members && it.id != not }.take(8)) {
+                if (probed++ >= 24) return null
+                val s = streamOf(v.id) ?: continue
+                if (suits(s, thirty)) return v.id
+            }
+        }
+        return null
+    }
+
+    /** a video's streams (what the player would be handed), or null when YouTube says no or does not answer in 20 s */
+    private suspend fun streamOf(id: String): Stream? = try {
+        withTimeout(20_000) { Streams.get(app.scope, id) }
+    } catch (e: TimeoutCancellationException) {
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    private suspend fun videoA1() {
+        val a = picks.a ?: throw PerfSkip("no 30 fps test video was found")
+        app.stack.clear(); app.stack.add(page)
+        val t0 = Sys.monoMs()
+        platform.perfBegin()
+        var first = -1L
+        var note = ""
+        try {
+            first = openAndWait(a)
+            note = if (first < 0) noPicture() else playFor(60)
+        } finally {
+            record("Video A (30 fps) in the video page", a, "", t0, null, first, note)
+        }
+    }
+
+    private suspend fun videoA2() {
+        val a = openVideoA()
+        val before = stats(a)
+        val t0 = Sys.monoMs()
+        platform.perfBegin()
+        var note = ""
+        try {
+            app.setFull(true)
+            note = playFor(30)
+        } finally {
+            record("Video A (30 fps) full screen", a, "", t0, before, null, note)
+            app.setFull(false)
+        }
+        delay(1500)
+    }
+
+    private suspend fun videoA3() {
+        val a = openVideoA()
+        app.back(false)                   // the video page folds into the mini player
+        delay(1500)
+        val g = awaitList(30_000) ?: throw PerfSkip("no list behind the mini player")
+        rewind(g)
+        val before = stats(a)
+        val t0 = Sys.monoMs()
+        platform.perfBegin()
+        var note = ""
+        try {
+            slowScroll(g, 15_000, tabsMove = true)
+            flickScroll(g, 4, tabsMove = true)
+            note = "The video played in the mini player the whole time."
+        } finally {
+            record("Scrolling the list while video A plays in the mini player", a, "", t0, before, null, note)
+        }
+    }
+
+    private suspend fun videoA4() {
+        val a = openVideoA()
+        val before = stats(a)
+        val t0 = Sys.monoMs()
+        platform.perfBegin()
+        var note = ""
+        try {
+            app.go(Screen.Watch(a))       // the mini player opens into the video page again
+            note = playFor(10)
+        } finally {
+            record("Video A opened again from the mini player", a, "", t0, before, null, note)
+            closeVideo()
+        }
+    }
+
+    private suspend fun videoB(config: String, async: Boolean, texture: Boolean) {
+        val b = picks.b ?: throw PerfSkip("no 60 fps test video was found")
+        if (async && !app.player.canAsyncDecode) throw PerfSkip("Smoother video decoding does not exist on this Android version")
+        if (texture && !app.player.canPickSurface) throw PerfSkip("Compatible video picture does not exist on this Android version")
+        closeVideo()
+        // the two settings are set for this run only (the player's own switches; the stored settings are never written) and put back at the end
+        app.player.setAsyncDecode(async)
+        app.player.setTextureSurface(texture)
+        app.stack.clear(); app.stack.add(page)
+        delay(1000)
+        val t0 = Sys.monoMs()
+        platform.perfBegin()
+        var first = -1L
+        var note = ""
+        try {
+            first = openAndWait(b)
+            note = if (first < 0) noPicture() else playFor(45)
+        } finally {
+            record("Video B (60 fps) in the video page", b, config, t0, null, first, note)
+            closeVideo()
+        }
+    }
+
+    /** video A, still open from the step before; the steps that follow the first one need it */
+    private fun openVideoA(): String {
+        val a = picks.a ?: throw PerfSkip("no 30 fps test video was found")
+        if (app.playback.video?.id != a) throw PerfSkip("video A was not open (the step before it did not complete)")
+        if ((stats(a)?.firstPictureAt ?: 0L) == 0L) throw PerfSkip("video A showed no picture in the first step")
+        return a
+    }
+
+    /** the video's counters now: a part of a video is the difference of two readings */
+    private fun stats(id: String): PlaybackStats? = app.player.playbackStats()?.takeIf { it.videoId == id }
+
+    /** opens [id] as a card press does (its streams asked for now, the page slides in) and waits for its first picture: ms, or -1 */
+    private suspend fun openAndWait(id: String, limitMs: Long = 60_000): Long {
+        Streams.forget(id)
+        val t0 = Sys.monoMs()
+        app.playback.open(Video(id, ""), emptyList(), 0)
+        app.go(Screen.Watch(id))
+        while (Sys.monoMs() - t0 < limitMs) {
+            val st = app.player.playbackStats()
+            if (st != null && st.videoId == id && st.firstPictureAt != 0L) return st.firstPictureAt - t0
+            if (app.playback.error != null && app.playback.video?.id == id) return -1
+            delay(200)
+        }
+        return -1
+    }
+
+    private fun noPicture(): String = "No picture came" + (app.playback.error?.let { ": " + it.take(120).replace('\n', ' ') } ?: " within 60 s") + "."
+
+    /** plays on for [seconds]; says why when it could not (an error, the end of the video) */
+    private suspend fun playFor(seconds: Int): String {
+        val end = Sys.monoMs() + seconds * 1000L
+        while (Sys.monoMs() < end) {
+            delay(500)
+            val st = app.player.state.value
+            val e = st.error
+            if (e != null) return "The player reported an error: " + e.take(120).replace('\n', ' ')
+            if (st.ended) return "The video ended before the time was up."
+        }
+        return ""
+    }
+
+    private fun closeVideo() {
+        app.playback.close()
+        if (app.fullscreen) app.setFull(false)
+        if (app.current is Screen.Watch) app.back(false)
+    }
+
+    // ------------------------------------------------------------------------------------------------ scrolling
+
+    /** the list of the page in front, once it has something on it: null after [limitMs] */
+    private suspend fun awaitList(limitMs: Long): LazyGridState? {
+        val t0 = Sys.monoMs()
+        while (Sys.monoMs() - t0 < limitMs) {
+            val g = PerfScroll.target
+            if (g != null && g.layoutInfo.totalItemsCount > 6 && g.layoutInfo.visibleItemsInfo.isNotEmpty()) return g
+            delay(250)
+        }
+        return null
+    }
+
+    /** back to the top with the tabs showing, and a moment for the pictures that arrive there: every pass starts from the same place */
+    private suspend fun rewind(g: LazyGridState) {
+        g.scrollToItem(0)
+        app.perfBars?.invoke(true)
+        delay(1200)
+    }
+
+    private suspend fun slowScroll(g: LazyGridState, ms: Long, tabsMove: Boolean) {
+        // one screenful in about two seconds: a slow drag of a finger
+        val speed = g.layoutInfo.viewportSize.height * 0.45f
+        PerfScrolling.slow(ms, speed, frame = { withFrameNanos { it } }, by = { g.scrollBy(it) }, turned = { down -> if (tabsMove) app.perfBars?.invoke(!down) })
+    }
+
+    private suspend fun flickScroll(g: LazyGridState, n: Int, tabsMove: Boolean) {
+        PerfScrolling.flicks(
+            n, distance = { g.layoutInfo.viewportSize.height * 4f }, canForward = { g.canScrollForward },
+            flick = { px -> g.animateScrollBy(px, tween(700, easing = LinearOutSlowInEasing)) },
+            pause = { delay(1200) },
+            turned = { down -> if (tabsMove) app.perfBars?.invoke(!down) },
+        )
+    }
+
+    // ------------------------------------------------------------------------------------------------ recording
+
+    /** a part of the test that is only the window drawing: the frames it took are the result */
+    private suspend fun phase(title: String, config: String = "", body: suspend () -> Unit) {
+        val t0 = Sys.monoMs()
+        platform.perfBegin()
+        var done = false
+        try {
+            body()
+            done = true
+        } finally {
+            val f = platform.perfEnd()
+            phases += PerfPhase(title, ((Sys.monoMs() - t0) / 1000).toInt(), frames = f, config = config, note = if (done) "" else "This part was cut short.")
+        }
+    }
+
+    /** a part with a video playing: its frames, the player's counters since [before], and the state of the tablet at the end */
+    private fun record(title: String, id: String, config: String, t0: Long, before: PlaybackStats?, firstMs: Long?, note: String) {
+        val frames = platform.perfEnd()
+        val now = stats(id)
+        val dev = platform.deviceNow()
+        dev.temperatureC?.let { t -> if (tempMax == null || t > tempMax!!) tempMax = t }
+        phases += PerfPhase(
+            title, ((Sys.monoMs() - t0) / 1000).toInt(), frames = frames, video = now?.since(before), videoId = id, firstPictureMs = firstMs,
+            config = config, note = (note + " The tablet then: " + dev.text + ".").trim(),
+        )
+    }
+
+    // ------------------------------------------------------------------------------------------------ the end
+
+    /** everything the test changed, put back (also after a failure or the Stop button) */
+    private suspend fun restore() {
+        sampler?.cancel()
+        runCatching { closeVideo() }
+        runCatching { if (app.fullscreen) app.setFull(false) }
+        runCatching {
+            val s = store.settings.value
+            app.player.setAsyncDecode(s.asyncDecode)
+            app.player.setTextureSurface(s.textureSurface)
+        }
+        runCatching { app.perfBars?.invoke(true) }
+        store.quiet = false
+        platform.keepScreenOn(false)
+        runCatching { platform.perfEnd() }
+        // back where the test was started from
+        runCatching { app.ahead.clear(); app.stack.clear(); app.stack.add(homeRoot); app.go(Screen.Settings) }
+    }
+
+    private suspend fun finish(why: String) {
+        val tail = withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { platform.diagnostics() }.getOrDefault("") }
+        val end = withContext(Sys.IO) { platform.deviceNow() }
+        val text = text(why, end, tail)
+        writer?.join()
+        withContext(Sys.IO) { writeReport(text) }
+        result = text
+        running = false
+        status = ""
+        job = null
+        app.toast(tr("Performance test finished"))
+    }
+
+    // ------------------------------------------------------------------------------------------------ the report
+
+    private fun text(how: String, end: DeviceNow? = null, tail: String = ""): String {
+        val set = store.settings.value
+        val took = (Sys.monoMs() - startedAt).coerceAtLeast(0) / 1000
+        val head = buildString {
+            append("YT Lite performance test, version ").append(platform.version).append(", ")
+                .append(java.time.LocalDateTime.now().withNano(0).toString().replace('T', ' ')).append(" (the tablet's own time)\n")
+            append("How it ended: ").append(how).append(", after ").append(took / 60).append(" min ").append(took % 60).append(" s.\n")
+            append("Tablet at the start: ").append(startNow.text.ifEmpty { "?" }).append(".\n")
+            if (end != null) append("Tablet at the end: ").append(end.text.ifEmpty { "?" }).append(".\n")
+            if (tempStart != null && tempMax != null) append("Battery temperature: ").append(tempStart).append(" °C at the start, ").append(tempMax).append(" °C the highest.\n")
+            append("Settings in force: quality ").append(Quality.label(set.quality)).append(", codec ").append(set.codec.ifEmpty { "automatic" })
+                .append("; hide the tabs while scrolling ").append(if (set.autoHideNav) "on" else "off")
+                .append("; smoother video decoding ").append(if (set.asyncDecode) "on" else "off")
+                .append("; compatible video picture ").append(if (set.textureSurface) "on" else "off")
+                .append("; DeArrow ").append(if (set.dearrow) "on" else "off")
+                .append("; signed in to YouTube ").append(if (Account.signedIn.value) "yes" else "no").append(".\n")
+            append("The test scrolled the lists itself (the app moved them, not a finger), played video A (720p, 30 fps) and video B (720p, 60 fps) and remembered nothing.\n")
+            if (readyAfterMs >= 0) append("The list was ready ").append(seconds(readyAfterMs)).append(" after the test began.\n")
+        }
+        return PerfReport.build(head, phases.toList(), failures.toList(), peakMb, tail)
+    }
+
+    /** written after every step; one write at a time, in order, off the main thread */
+    private fun save(text: String) {
+        val before = writer
+        writer = app.scope.launch(Sys.IO) {
+            before?.join()
+            writeReport(text)
+        }
+    }
+
+    private fun writeReport(text: String) {
+        runCatching { FileSystem.SYSTEM.write(platform.dataDir / REPORT_FILE) { writeUtf8(text) } }
+    }
+
+    private suspend fun readPicks(): Picks = withContext(Sys.IO) {
+        val t = runCatching { FileSystem.SYSTEM.read(platform.dataDir / VIDEOS_FILE) { readUtf8() } }.getOrNull() ?: return@withContext Picks()
+        fun id(key: String) = Regex("(?m)^$key=([A-Za-z0-9_-]{11})\\s*$").find(t)?.groupValues?.get(1)
+        Picks(id("a"), id("b"))
+    }
+
+    private suspend fun writePicks(p: Picks) = withContext(Sys.IO) {
+        runCatching { FileSystem.SYSTEM.write(platform.dataDir / VIDEOS_FILE) { writeUtf8("a=${p.a ?: ""}\nb=${p.b ?: ""}\n") } }
+        Unit
+    }
+
+    private fun seconds(ms: Long): String = "${ms / 1000}.${(ms % 1000) / 100} s"
+
+    companion object {
+        const val REPORT_FILE = "perftest-last.txt"
+        const val VIDEOS_FILE = "perftest-videos.txt"
+        /** the search whose results are scrolled where Home has no list */
+        private const val LIST_QUERY = "science documentary"
+        private const val SEARCH_QUERY = "science documentary"
+        /** a normal video at 30 frames a second (or less) at 720p, four minutes or longer */
+        private val A_QUERIES = listOf("nature documentary", "how it's made", "cooking recipe", "travel vlog", "history documentary")
+        /** a normal video with a 720p picture at 60 frames a second */
+        private val B_QUERIES = listOf("60fps gameplay", "1080p 60fps gameplay no commentary", "60 fps sports highlights", "60fps drone footage", "60fps racing game")
+    }
+}

@@ -113,6 +113,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private var statStalls = 0
     private var statStallMs = 0L
     private var stallStart = 0L
+    private var statVideoId = ""
 
     /** what the video loaded last cost the player and its decoder; null before the first video */
     override fun playbackStats(): app.ytlite.ui.PlaybackStats? {
@@ -122,13 +123,13 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         val offsets = c?.videoFrameProcessingOffsetCount ?: 0
         val waiting = stallStart != 0L
         return app.ytlite.ui.PlaybackStats(
-            decoder = statDecoder, format = statFormat, firstPictureAt = statFirstPicture,
+            videoId = statVideoId, decoder = statDecoder, format = statFormat, firstPictureAt = statFirstPicture,
             stalls = statStalls + if (waiting) 1 else 0,
             stallMs = statStallMs + if (waiting) android.os.SystemClock.elapsedRealtime() - stallStart else 0,
             rendered = c?.renderedOutputBufferCount ?: 0, dropped = c?.droppedBufferCount ?: 0, skipped = c?.skippedOutputBufferCount ?: 0,
             maxDroppedInARow = c?.maxConsecutiveDroppedBufferCount ?: 0,
-            // how long before its time a frame was ready, on average: near 0 or below = the decoder is struggling
-            meanEarlyMs = if (c != null && offsets > 0) (c.totalVideoFrameProcessingOffsetUs / offsets) / 1000.0 else null,
+            // how long before its time a frame was ready: near 0 or below on average = the decoder is struggling
+            earlyUsTotal = if (c != null && offsets > 0) c.totalVideoFrameProcessingOffsetUs else 0, earlyCount = offsets,
         )
     }
 
@@ -538,7 +539,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         stream = s
         opts = o
         statDropped = 0; statDecoder = ""; statFormat = ""
-        statCounters = null; statFirstPicture = 0L; statStalls = 0; statStallMs = 0L; stallStart = 0L
+        statCounters = null; statFirstPicture = 0L; statStalls = 0; statStallMs = 0L; stallStart = 0L; statVideoId = s.id
         caption = o.captions
         translateTo = if (o.captions != null && o.captionLang != null && o.captions.lang.substringBefore('-') != o.captionLang) o.captionLang else null
         loadedCaption = caption ?: o.standbyCaption
@@ -765,6 +766,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         exo.clearMediaItems()
         stream = null
         st.value = PlayerState()
+        // the performance test's counters are of a video that is no longer there (the report's "Last video" line keeps what it knew)
+        statCounters = null; statFirstPicture = 0L; statStalls = 0; statStallMs = 0L; stallStart = 0L; statVideoId = ""
     }
 
     @Composable

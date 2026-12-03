@@ -9,6 +9,9 @@ import kotlinx.coroutines.withTimeout
 /** one part of the performance test: what it is called, the longest it may take, and what it does */
 class PerfStep(val title: String, val limitMs: Long, val run: suspend () -> Unit)
 
+/** thrown by a step that cannot run here (no network, a setting this Android does not have): the report says [message], and the test goes on */
+class PerfSkip(message: String) : Exception(message)
+
 /**
  * Runs the steps one after another. The test drives screens and a decoder on a tablet nobody could try it on beforehand, so every step is
  * walled in: one that fails or runs over its time is written down ([onFail]) and the test goes on with the next; only a cancellation (the Stop
@@ -30,6 +33,8 @@ class PerfRunner(
                     onFail(s.title, "took longer than ${s.limitMs / 1000} s and was stopped")
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: PerfSkip) {
+                    onFail(s.title, e.message ?: "skipped")
                 } catch (e: Throwable) {
                     onFail(s.title, (e::class.simpleName ?: "error") + (e.message?.let { ": " + it.take(160) } ?: ""))
                 }
