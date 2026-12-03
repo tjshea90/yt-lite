@@ -68,6 +68,16 @@ data class PlaybackStats(
 /** the tablet while the test runs: a line of text (battery, heat, network) and the battery's temperature in °C */
 data class DeviceNow(val text: String = "", val temperatureC: Double? = null, val batteryPercent: Int = -1, val charging: Boolean = false)
 
+/** the titles of the scrolling parts whose results the report sets side by side ([PerfReport.scrollComparisons]); PerfTest.kt names its parts with these */
+object PerfTitles {
+    const val STAY = "Scrolling slowly, tabs stay in place"
+    const val HIDE_SHOW = "Scrolling slowly, tabs hide and show"
+    const val STAY_AGAIN = "Scrolling slowly, tabs stay in place, a second time (after the others)"
+    const val HIDDEN = "Scrolling slowly, tabs hidden all the time"
+    const val FLICKS = "Fast flicks, tabs hide and show"
+    const val FLICKS_HELD = "Fast flicks, tabs hide and show, the CPU held busy by a low-priority thread"
+}
+
 /** one finished part of the test */
 data class PerfPhase(
     val title: String,
@@ -193,6 +203,35 @@ object PerfReport {
         }
         comparison(phases)?.let { out += it }
         if (out.isEmpty()) out += "Nothing stood out: no scrolling part missed a refresh on 5 % of its frames, no video dropped 2 % of its frames, nothing stopped to buffer."
+        out += scrollComparisons(phases)
+        return out
+    }
+
+    /**
+     * The same scroll under different conditions, side by side (one run each: only a big difference counts). The tabs: the first two reports had
+     * the pass with the tabs staying in place at three times the late frames of the pass in which they hide and show, and could not tell the tabs
+     * on the screen from the order the passes ran in, so "stay" runs a second time after the others, and once with the tabs hidden the whole time.
+     * The flicks with the CPU held busy say whether the clock that lags in a scroll the app makes itself is part of why flicks miss refreshes.
+     */
+    fun scrollComparisons(phases: List<PerfPhase>): List<String> {
+        fun part(title: String): PerfPhase? = phases.firstOrNull { it.title == title && (it.frames?.frames ?: 0L) >= 30L }
+        fun share(p: PerfPhase): String {
+            val f = p.frames!!
+            return "${percent(f.over33, f.frames)} % over 33 ms, ${percent(f.late, f.frames)} % over 17 ms"
+        }
+        fun cpu(p: PerfPhase): String = p.clocks?.takeIf { it.cpuMax > 0 }?.let { ", CPU clock on average ${it.cpuAvg} MHz" } ?: ""
+        val out = mutableListOf<String>()
+        val bars = listOf(
+            "tabs stay in place" to PerfTitles.STAY, "tabs hide and show" to PerfTitles.HIDE_SHOW,
+            "tabs stay in place a second time" to PerfTitles.STAY_AGAIN, "tabs hidden all the time" to PerfTitles.HIDDEN,
+        ).mapNotNull { (name, title) -> part(title)?.let { name to it } }
+        if (bars.size >= 2) out += "The same slow scroll with the tabs in each state, in the order it ran: " + bars.joinToString("; ") { "${it.first}: ${share(it.second)}" } +
+            ". Both passes with the tabs staying in place high and the others low: the tabs drawn on the screen cost frames. The second one as low as the others: it was the order the passes ran in (warming up)."
+        val plain = part(PerfTitles.FLICKS)
+        val held = part(PerfTitles.FLICKS_HELD)
+        if (plain != null && held != null)
+            out += "The same fast flicks without and with the CPU held busy by a low-priority thread: ${share(plain)}${cpu(plain)}; then ${share(held)}${cpu(held)}. " +
+                "A big drop with the clock up: the lagging clock is part of why flicks miss refreshes."
         return out
     }
 

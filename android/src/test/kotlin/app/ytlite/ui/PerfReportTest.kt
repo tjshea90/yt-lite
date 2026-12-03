@@ -188,4 +188,35 @@ class PerfReportTest {
         val bare = PerfReport.build("head", emptyList(), emptyList(), 0, "")
         assertFalse(bare.contains("Steps that did not complete")); assertFalse(bare.contains("Memory:")); assertFalse(bare.contains("Device report:"))
     }
+
+    private fun scroll(title: String, frames: Long, over33: Long, late: Long, cpuAvg: Int = 0) = PerfPhase(
+        title, 15, frames = FrameTimes(frames = frames, avgMs = 12, late = late, over33 = over33), scrolling = true,
+        clocks = if (cpuAvg > 0) ClockStats(15, cpuAvg - 100, cpuAvg, cpuAvg + 100) else null,
+    )
+
+    @Test fun the_tabs_in_each_state_and_the_held_cpu_are_set_side_by_side() {
+        val parts = listOf(
+            scroll(PerfTitles.STAY, 900, 12, 405), scroll(PerfTitles.HIDE_SHOW, 900, 10, 120),
+            scroll(PerfTitles.STAY_AGAIN, 900, 11, 400), scroll(PerfTitles.HIDDEN, 1000, 3, 90),
+            scroll(PerfTitles.FLICKS, 200, 48, 100, cpuAvg = 1100), scroll(PerfTitles.FLICKS_HELD, 210, 12, 60, cpuAvg = 1900),
+        )
+        val lines = PerfReport.scrollComparisons(parts)
+        assertEquals(lines.toString(), 2, lines.size)
+        assertTrue(lines[0], lines[0].startsWith("The same slow scroll with the tabs in each state, in the order it ran: tabs stay in place: 1.3 % over 33 ms, 45.0 % over 17 ms; " +
+            "tabs hide and show: 1.1 % over 33 ms, 13.3 % over 17 ms; tabs stay in place a second time: 1.2 % over 33 ms, 44.4 % over 17 ms; tabs hidden all the time: 0.3 % over 33 ms, 9.0 % over 17 ms."))
+        assertTrue(lines[1], lines[1].startsWith("The same fast flicks without and with the CPU held busy by a low-priority thread: 24.0 % over 33 ms, 50.0 % over 17 ms, CPU clock on average 1100 MHz; " +
+            "then 5.7 % over 33 ms, 28.5 % over 17 ms, CPU clock on average 1900 MHz."))
+        // they are part of what the report puts first, after what was wrong
+        val v = PerfReport.verdict(parts)
+        assertTrue(v.toString(), v.takeLast(2) == lines)
+    }
+
+    @Test fun a_report_without_those_parts_has_no_such_comparison() {
+        assertEquals(emptyList<String>(), PerfReport.scrollComparisons(emptyList()))
+        // one part alone is nothing to compare; a part with too few frames is not counted
+        assertEquals(emptyList<String>(), PerfReport.scrollComparisons(listOf(scroll(PerfTitles.STAY, 900, 12, 405))))
+        assertEquals(emptyList<String>(), PerfReport.scrollComparisons(listOf(scroll(PerfTitles.STAY, 900, 12, 405), scroll(PerfTitles.HIDDEN, 10, 0, 0))))
+        // the flicks are compared only when both were run
+        assertEquals(emptyList<String>(), PerfReport.scrollComparisons(listOf(scroll(PerfTitles.FLICKS, 200, 48, 100, cpuAvg = 1100))))
+    }
 }

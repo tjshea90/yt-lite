@@ -1,6 +1,7 @@
 package app.ytlite.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -141,5 +142,61 @@ class PerfProfileTest {
         assertEquals(5010, p.samples)
         assertEquals(12, p.leaves.size)
         assertEquals("some.Class0.run" to 11, p.leaves.first())
+    }
+
+    @Test fun the_screen_tree_walk_is_told_by_who_asked_for_it() {
+        val b = UiProfileBuilder(20)
+        // the walk of the whole screen tree (a Region op per node), asked for by the accessibility bridge in three looks and by content capture in one
+        val walk = arrayOf(
+            e("android.graphics.Region", "nativeOp"), e("android.graphics.Region", "op"),
+            e("androidx.compose.ui.platform.SemanticsUtils_androidKt", "getAllUncoveredSemanticsNodesToIntObjectMap"),
+        )
+        val accessibility = walk + arrayOf(e("androidx.compose.ui.platform.AndroidComposeViewAccessibilityDelegateCompat", "getCurrentSemanticsNodes"), e("android.os.Looper", "loop"))
+        val capture = walk + arrayOf(e("androidx.compose.ui.contentcapture.AndroidContentCaptureManager", "onSemanticsChange"), e("android.os.Looper", "loop"))
+        val other = arrayOf(e("androidx.compose.ui.semantics.SemanticsNode", "fillOneLayerOfSemanticsWrappers"), e("androidx.compose.ui.node.LayoutNode", "getCollapsedSemantics"))
+        repeat(3) { b.add(accessibility) }
+        repeat(1) { b.add(capture) }
+        repeat(2) { b.add(other) }
+        repeat(4) { b.add(arrayOf(e("android.os.MessageQueue", "nativePollOnce"))) }
+        val p = b.build()
+        val kinds = p.kinds.toMap()
+        assertEquals(6, p.busy)
+        assertEquals(3, kinds["screen reader: accessibility bridge"])
+        assertEquals(1, kinds["screen reader: content capture"])
+        assertEquals("no autofill in any look", null, kinds["screen reader: autofill"])
+        assertEquals("the regions are in the four looks of the walk", 4, kinds["screen regions (android.graphics.Region)"])
+        assertEquals("a walk that has its semantics frames in it, and the plain tree reading", 2, kinds["semantics tree (what all three read)"])
+    }
+
+    @Test fun the_innermost_frames_are_kept_together_as_a_path_so_a_leaf_says_who_asked_for_it() {
+        val b = UiProfileBuilder(20)
+        val deep = arrayOf(
+            e("android.graphics.Region", "nativeOp"), e("android.graphics.Region", "op"), e("androidx.compose.ui.platform.SemanticsUtils_androidKt", "getAll"),
+            e("androidx.compose.ui.platform.AndroidComposeViewAccessibilityDelegateCompat", "getCurrentSemanticsNodes"), e("androidx.compose.ui.platform.AndroidComposeViewAccessibilityDelegateCompat", "onSendAccessibilityEvent"),
+            e("android.os.Looper", "loop"),
+        )
+        repeat(3) { b.add(deep) }
+        b.add(arrayOf(e("android.text.StaticLayout", "<init>"), e("app.ytlite.ui.ComponentsKt", "VideoCard")))
+        val p = b.build()
+        assertEquals(5, UiProfileBuilder.PATH_DEPTH)
+        assertEquals(
+            "Region.nativeOp < Region.op < SemanticsUtils_androidKt.getAll < AndroidComposeViewAccessibilityDelegateCompat.getCurrentSemanticsNodes < AndroidComposeViewAccessibilityDelegateCompat.onSendAccessibilityEvent" to 3,
+            p.paths.first(),
+        )
+        assertEquals("a stack shorter than the depth is a shorter path", "StaticLayout.<init> < ComponentsKt.VideoCard" to 1, p.paths[1])
+        val lines = p.lines()
+        assertTrue(lines.toString(), lines.any { it.startsWith("  The innermost 5 frames together (each is called by the one after it), most often:") })
+        assertTrue(lines.toString(), lines.any { it.startsWith("    75.0 %  Region.nativeOp < Region.op < ") })
+        assertFalse("no paths: no such lines", UiProfile(samples = 2, busy = 1).lines().any { it.contains("innermost 5 frames") })
+    }
+
+    @Test fun a_path_stops_where_the_tests_own_scroll_call_begins() {
+        val b = UiProfileBuilder(20)
+        // under dispatchRawDelta the harness's own frames come next; they are no part of what asked for the work
+        b.add(arrayOf(
+            e("androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope", "measure"), e("androidx.compose.foundation.lazy.LazyListState", "dispatchRawDelta"),
+            e("app.ytlite.ui.PerfScrolling\$slow\$1", "invoke"), e("android.os.Looper", "loop"),
+        ))
+        assertEquals(listOf("LazyLayoutMeasureScope.measure < LazyListState.dispatchRawDelta" to 1), b.build().paths)
     }
 }
