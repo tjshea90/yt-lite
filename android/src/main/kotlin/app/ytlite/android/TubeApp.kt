@@ -246,6 +246,7 @@ class AndroidPlatform(private val app: Application) : Platform {
                 .append(pm.nativePss / 1024).append(", graphics ").append(pm.getMemoryStat("summary.graphics")?.toIntOrNull()?.div(1024) ?: 0).append(")\n")
         }
         if (playerLazy.isInitialized()) sb.append(androidPlayer.stats())
+        sb.append(FrameStats.report())
         val decoders = android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos.filter { !it.isEncoder }
         for ((label, type) in listOf("H.264" to "video/avc", "VP9" to "video/x-vnd.on2.vp9", "AV1" to "video/av01", "HEVC" to "video/hevc")) {
             val of = decoders.filter { c -> c.supportedTypes.any { it.equals(type, true) } }
@@ -257,7 +258,35 @@ class AndroidPlatform(private val app: Application) : Platform {
                 (if (c.isHardwareAccelerated) "hw " else "sw ") + c.name + (if (p1080) " 1080p30" else " below 1080p30")
             })
             sb.append('\n')
+            // each hardware decoder's own limits: what the next round of tuning needs to know (frame rates, level, how many at once, features)
+            for (c in of) if (c.isHardwareAccelerated) sb.append(decoderDetail(c, type))
         }
         sb.toString()
     }.getOrDefault("")
+
+    /** one hardware decoder's limits as the system reports them: frame rates at 720p/1080p, the top level, performance points, instances, features */
+    private fun decoderDetail(c: android.media.MediaCodecInfo, type: String): String = runCatching {
+        val caps = c.getCapabilitiesForType(type)
+        val v = caps.videoCapabilities
+        fun fps(w: Int, h: Int): String = v?.let { runCatching { it.getSupportedFrameRatesFor(w, h).upper.toInt().toString() }.getOrNull() } ?: "-"
+        val top = caps.profileLevels.maxOfOrNull { it.level }
+        val avc = type == "video/avc"
+        val feats = buildList {
+            if (caps.isFeatureSupported(android.media.MediaCodecInfo.CodecCapabilities.FEATURE_AdaptivePlayback)) add("adaptive")
+            if (caps.isFeatureSupported(android.media.MediaCodecInfo.CodecCapabilities.FEATURE_TunneledPlayback)) add("tunneled")
+            if (caps.isFeatureSupported(android.media.MediaCodecInfo.CodecCapabilities.FEATURE_SecurePlayback)) add("secure")
+            if (Build.VERSION.SDK_INT >= 30 && caps.isFeatureSupported(android.media.MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency)) add("low-latency")
+        }
+        val points = if (Build.VERSION.SDK_INT >= 29) v?.supportedPerformancePoints?.joinToString(" ") { it.toString() } else null
+        "  ${c.name}: ${fps(1280, 720)} fps at 720p, ${fps(1920, 1080)} fps at 1080p, level " +
+            (if (top == null) "?" else if (avc) avcLevel(top) else "0x" + Integer.toHexString(top)) +
+            ", up to ${caps.maxSupportedInstances} at once, " + (if (feats.isEmpty()) "no extras" else feats.joinToString("/")) +
+            (if (points.isNullOrEmpty()) "" else ", points $points") + "\n"
+    }.getOrDefault("")
+
+    private fun avcLevel(l: Int) = when (l) {
+        0x1 -> "1"; 0x2 -> "1b"; 0x4 -> "1.1"; 0x8 -> "1.2"; 0x10 -> "1.3"; 0x20 -> "2"; 0x40 -> "2.1"; 0x80 -> "2.2"; 0x100 -> "3"; 0x200 -> "3.1"
+        0x400 -> "3.2"; 0x800 -> "4"; 0x1000 -> "4.1"; 0x2000 -> "4.2"; 0x4000 -> "5"; 0x8000 -> "5.1"; 0x10000 -> "5.2"
+        else -> "0x" + Integer.toHexString(l)
+    }
 }
