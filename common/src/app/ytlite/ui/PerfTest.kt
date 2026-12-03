@@ -607,8 +607,9 @@ class PerfTest(private val app: AppState) {
             body()
             done = true
         } finally {
-            val profile = if (profiled) platform.profileEnd() else null
+            // the window's frame count closes first: putting the profile together (sorting its counts, on this thread) is work of the test, not a frame of the part
             val f = platform.perfEnd()
+            val profile = if (profiled) platform.profileEnd() else null
             phases += PerfPhase(
                 title, ((Sys.monoMs() - t0) / 1000).toInt(), frames = f, config = config, scrolling = scrolling,
                 steps = scrollSteps.also { scrollSteps = null }, clocks = clocksSince(t0), profile = profile,

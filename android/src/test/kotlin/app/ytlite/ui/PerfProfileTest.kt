@@ -165,7 +165,7 @@ class PerfProfileTest {
         assertEquals(1, kinds["screen reader: content capture"])
         assertEquals("no autofill in any look", null, kinds["screen reader: autofill"])
         assertEquals("the regions are in the four looks of the walk", 4, kinds["screen regions (android.graphics.Region)"])
-        assertEquals("a walk that has its semantics frames in it, and the plain tree reading", 2, kinds["semantics tree (what all three read)"])
+        assertEquals("only the two looks of the plain tree reading have a frame in the semantics package", 2, kinds["semantics tree (what all three read)"])
     }
 
     @Test fun the_innermost_frames_are_kept_together_as_a_path_so_a_leaf_says_who_asked_for_it() {
