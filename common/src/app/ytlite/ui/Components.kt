@@ -204,10 +204,12 @@ private object ChannelAvatars {
 
     suspend fun fetch(app: AppState, id: String) {
         if (asking.containsKey(id)) return
-        asking[id] = true
+        // not while a list is being scrolled (a whole channel page is read for this one picture): the cards still there when it stops ask.
+        // The claim on [id] is made after the wait, so while it lasts every card showing this channel keeps a lookup of its own and the one
+        // that is scrolled away does not take the others' with it
+        ScrollGate.idle()
+        if (asking.put(id, true) != null) return
         try {
-            // not while a list is being scrolled (a whole channel page is read for this one picture): the card that is still there when it stops
-            ScrollGate.idle()
             val url = gate.withPermit { YouTube.channel(id).avatar }
             if (url.isNotEmpty()) app.store.avatars.update { m -> (if (m.size > 3000) m.entries.drop(500).associate { it.key to it.value } else m) + (id to url) }
         } catch (e: CancellationException) {
