@@ -651,7 +651,7 @@ class PerfTest(private val app: AppState) {
     companion object {
         const val REPORT_FILE = "perftest-last.txt"
         const val VIDEOS_FILE = "perftest-videos.txt"
-        /** most readings of the clocks kept (one a second: over 20 minutes) and most scroll steps timed in one part (over 6 minutes at 60 a second) */
+        /** most readings of the clocks kept (one a second: 25 minutes) and most scroll steps timed in one part (5 minutes at 60 a second) */
         private const val CLOCK_LOG_MAX = 1500
         private const val STEP_LOG_MAX = 20_000
         /** the search whose results are scrolled where Home has no list */
