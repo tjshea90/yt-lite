@@ -51,6 +51,18 @@ class QualityTest {
         assertEquals(1080, Quality.plan(ladder, listOf("h264"), 0)!!.format.height)
     }
 
+    @Test fun aSixHundredPixelPanelGets720pNot480p() {
+        // the tablet: 600 x 973 (short side 600). 720p is 20 % over and is still sharper scaled down than 480p stretched up; 1080p is 80 % over
+        val panel = { x: Format -> Quality.fitsPanel(x, 600) }
+        assertEquals(720, Quality.plan(ladder, listOf("h264"), 0, fits = panel)!!.format.height)
+        assertEquals(true, Quality.fitsPanel(f(720, 2200), 600))
+        assertEquals(false, Quality.fitsPanel(f(1080, 4000), 600))
+        // exactly a quarter over still counts, one pixel more does not; an unknown panel takes everything
+        assertEquals(true, Quality.fitsPanel(f(750, 1, w = 1333), 600))
+        assertEquals(false, Quality.fitsPanel(f(751, 1, w = 1335), 600))
+        assertEquals(true, Quality.fitsPanel(f(2160, 16000), 0))
+    }
+
     @Test fun aPickedSizeIsNotHeldBackByTheScreen() {
         // 1080p on an 800-pixel screen: asked for by hand, so it plays (the hardware check is what decides)
         val fitsPanel = { x: Format -> minOf(x.width, x.height) <= 800 }

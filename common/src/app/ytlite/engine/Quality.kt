@@ -10,8 +10,15 @@ object Quality {
     /** Settings' choices, highest first; 0 = the best this device decodes and its screen shows */
     val CHOICES = listOf(0, 2160, 1440, 1080, 720, 480, 360, 240, 144)
 
-    /** 720p on every network: what a 2 GB tablet with a 1280x800 screen shows well, and its hardware decoder takes at 60 frames */
+    /** 720p on every network: more than a 600-pixel-high panel can show (it is scaled down, so it stays sharp), and a 1080p30 hardware decoder takes it at 60 frames */
     const val DEFAULT = 720
+
+    /**
+     * Whether a picture is worth sending to a panel whose short side is [panelShort] pixels ("Best available" asks): up to a quarter bigger than
+     * the panel still shows more detail, scaled down, than the next size below it stretched up (a 600-pixel-high tablet: 720p, not 480p).
+     * 0 = the panel is not known: everything fits.
+     */
+    fun fitsPanel(f: Format, panelShort: Int): Boolean = panelShort <= 0 || minOf(f.width, f.height).toLong() * 4 <= panelShort.toLong() * 5
 
     /** a size as the viewer names it: YouTube's own label ("720p60", "1080p Premium" → 720, 1080), else the picture's short side */
     fun tier(f: Format): Int {

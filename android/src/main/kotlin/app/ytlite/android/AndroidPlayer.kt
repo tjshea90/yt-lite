@@ -259,9 +259,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         }
     }
 
-    /** whether the panel shows all of this picture (the short sides: a 4096x2160 film still counts as 4K): what "Best available" holds to */
-    private fun fitsScreen(f: Format): Boolean =
-        screen.x <= 0 || screen.y <= 0 || minOf(f.width, f.height) <= minOf(screen.x, screen.y)
+    /** whether the picture is worth sending to the panel (short sides, up to a quarter over: see [Quality.fitsPanel]): what "Best available" holds to */
+    private fun fitsScreen(f: Format): Boolean = Quality.fitsPanel(f, if (screen.x <= 0 || screen.y <= 0) 0 else minOf(screen.x, screen.y))
 
     /** isHardwareAccelerated is Android 10+; before that, the software decoders are the ones named OMX.google.* / c2.android.* */
     private fun isHardware(c: MediaCodecInfo): Boolean =
