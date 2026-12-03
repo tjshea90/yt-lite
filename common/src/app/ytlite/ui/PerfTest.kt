@@ -561,6 +561,9 @@ class PerfTest(private val app: AppState) {
 
     /** everything the test changed, put back (also after a failure or the Stop button) */
     private suspend fun restore() {
+        // the two things that keep running by themselves first: nothing below may be able to leave them going
+        clocker?.cancel(); clocker = null
+        runCatching { platform.profileEnd() }
         runCatching { closeVideo() }
         runCatching { if (app.fullscreen) app.setFull(false) }
         runCatching {
@@ -570,9 +573,7 @@ class PerfTest(private val app: AppState) {
         }
         runCatching { app.perfBars?.invoke(true) }
         store.quiet = false
-        platform.keepScreenOn(false)
-        clocker?.cancel(); clocker = null
-        runCatching { platform.profileEnd() }
+        runCatching { platform.keepScreenOn(false) }
         runCatching { platform.perfEnd() }
         // back where the test was started from
         runCatching { app.ahead.clear(); app.stack.clear(); app.stack.add(homeRoot); app.go(Screen.Settings) }

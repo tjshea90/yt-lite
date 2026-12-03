@@ -180,7 +180,7 @@ class UiProfileBuilder(private val intervalMs: Int) {
             Kind("waiting for the render thread", methods = listOf("nSyncAndDrawFrame")),
             Kind("waiting for another process (binder)", methods = listOf("transactNative")),
             Kind("waiting on a lock or sleeping", methods = listOf("wait", "park", "sleep", "nativeSleep")),
-            Kind("garbage collection", listOf("java.lang.Daemons"), listOf("waitForGcToComplete")),
+            // no "garbage collection" kind: a thread waiting for the collector sits inside the runtime, in no Java frame of its own (see [GcDelta])
         )
     }
 }

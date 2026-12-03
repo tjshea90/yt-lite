@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.view.FrameMetrics
 import android.view.Window
 import app.ytlite.ui.FrameTimes
+import app.ytlite.ui.PerfReport
 
 /**
  * The numbers behind "is it smooth", for the report on the account page, so the next round of tuning starts from facts and not from guesses.
@@ -31,7 +32,7 @@ object FrameStats {
     private const val MS = 1_000_000L
     private const val LATE_NS = 17 * MS            // one frame of a 60 Hz panel (16.7 ms)
     private const val WORST = 5
-    private const val HIST_MS = 100                // frames are counted by whole milliseconds up to here (the last bucket: this long or more)
+    private const val HIST_MS = 100                // frames are counted by whole milliseconds up to here (the last bucket: more than 99 ms; see PerfReport.upTo)
 
     /** frames counted by length and by the step that took longest: one for the whole run of the app, one for a part of the performance test */
     private class Counts {
@@ -52,7 +53,7 @@ object FrameStats {
         fun add(total: Long, step: Int) {
             frames++
             totalNs += total
-            hist[minOf((total + MS - 1) / MS, HIST_MS.toLong()).toInt()]++
+            hist[((total + MS - 1) / MS).coerceIn(0L, HIST_MS.toLong()).toInt()]++
             if (total <= LATE_NS) return
             late++
             if (total > 2 * LATE_NS) { over33++; byStep33[step]++ }
@@ -114,7 +115,9 @@ object FrameStats {
     }
 
     private fun add(fm: FrameMetrics, dropped: Int) {
-        val total = fm.getMetric(FrameMetrics.TOTAL_DURATION)
+        // a frame cannot take less than nothing: whatever a vendor's timestamps say, the counters below need a length of 0 or more (this listener
+        // runs whenever the app is on the screen, and an index below the histogram would end the process)
+        val total = fm.getMetric(FrameMetrics.TOTAL_DURATION).coerceAtLeast(0)
         val first = fm.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L
         var step = 0
         var most = -1L
@@ -157,7 +160,7 @@ object FrameStats {
         val c = all
         if (c.frames == 0L) return@synchronized sb.toString()
         sb.append("Smoothness since the app started: ").append(c.frames).append(" frames drawn, average ").append(c.totalNs / c.frames / MS).append(" ms (half took ")
-            .append(c.quantileMs(0.5)).append(" ms or less, nine in ten ").append(c.quantileMs(0.9)).append(" ms or less). Missed a refresh (over 33 ms): ")
+            .append(PerfReport.upTo(c.quantileMs(0.5))).append(", nine in ten ").append(PerfReport.upTo(c.quantileMs(0.9))).append("). Missed a refresh (over 33 ms): ")
             .append(c.over33).append(" = ").append(c.over33 * 100 / c.frames).append("%; over 100 ms ").append(c.over100)
             .append(", over 700 ms ").append(c.over700).append(". Over the 60 Hz budget (17 ms): ").append(c.late).append(" = ").append(c.late * 100 / c.frames).append("%\n")
         if (c.over33 > 0) sb.append("  What the frames over 33 ms spent most time on: ")

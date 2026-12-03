@@ -11,7 +11,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * four small cores the scrolling needs (a channel page is a few hundred KB of JSON to read, a secure connection to open) and each answer redraws
  * a card under the finger. A list says when a finger or a fling starts moving it and when it stops ([begin] / [end]); a lookup calls [idle]
  * first, and goes on once no list is moving and none has been for [quietMs], at most [maxWaitMs] later (a list scrolled for ever, or one that
- * never said it stopped, cannot hold a lookup back for good). A card scrolled away while its lookup waits cancels it.
+ * never said it stopped, cannot hold a lookup back for good). The three callers (the avatar, DeArrow's title, a length: Components.kt, DeArrow.kt,
+ * rec/Lengths.kt) run in the effect of the card that asks, so a card scrolled away while its lookup waits cancels it.
  */
 object ScrollGate {
     /** how long the lists must have been still: a flick is often followed by another */

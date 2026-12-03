@@ -38,6 +38,8 @@ object DeArrow {
         if (!ID.matches(id)) return null
         // not while a list is being scrolled (each answer swaps a title under the finger, and a connection costs the small cores)
         ScrollGate.idle()
+        // the same video asked by another card while this one waited: its answer is there now
+        brands[id]?.let { return it.takeIf { b -> b !== NONE } }
         val p = prefixOf(id)
         var mine = false
         // only answers still on their way are kept here: the same prefix asked by two cards at once is one request

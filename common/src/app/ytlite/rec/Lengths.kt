@@ -5,9 +5,8 @@ import app.ytlite.engine.ScrollGate
 import app.ytlite.engine.Sys
 import app.ytlite.engine.Video
 import app.ytlite.engine.YouTube
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
@@ -19,24 +18,63 @@ import kotlinx.coroutines.sync.withPermit
 object Lengths {
     /** video id → seconds, for the cards to read (they redraw when one arrives) */
     val known = mutableStateMapOf<String, Int>()
+    /** the channels already asked in this run of the app (answered or failed: once each) */
     private val asked = Sys.concurrentMap<String, Boolean>()
+    /** the channel being asked right now → how it ended: true = asked (not again), false = the card that asked went away first (the next card of that channel asks) */
+    private val inFlight = HashMap<String, CompletableDeferred<Boolean>>()
     private val gate = Semaphore(3)
-    private val scope = CoroutineScope(SupervisorJob() + Sys.IO)
+
+    private val channelLengths: suspend (String) -> Map<String, Int>? = { channelId ->
+        try {
+            YouTube.channel(channelId, YouTube.Tab.VIDEOS).items.items.filterIsInstance<Video>().filter { it.lengthSec > 0 }.associate { it.id to it.lengthSec }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
+    }
+    /** the channel's recent videos with their lengths (video id → seconds); null: it could not be read (a test puts its own here) */
+    internal var lookup: suspend (String) -> Map<String, Int>? = channelLengths
 
     fun of(v: Video): Int = v.lengthSec.takeIf { it > 0 } ?: known[v.id] ?: 0
 
-    /** looks up [v]'s channel when the video has no length yet (once per channel and run of the app) */
-    fun want(v: Video) {
-        if (v.lengthSec > 0 || v.live || v.short || v.channelId.isEmpty() || v.id in known) return
-        if (asked.put(v.channelId, true) != null) return
-        scope.launch {
-            // not while a list is being scrolled: the answer is a whole channel page
-            ScrollGate.idle()
-            gate.withPermit {
-                val found = runCatching { YouTube.channel(v.channelId, YouTube.Tab.VIDEOS) }.getOrNull()
-                    ?.items?.items?.filterIsInstance<Video>()?.filter { it.lengthSec > 0 }?.associate { it.id to it.lengthSec }
-                if (!found.isNullOrEmpty()) known.putAll(found)
+    /**
+     * looks up [v]'s channel when the video has no length yet (once per channel and run of the app). It runs in the coroutine of the card that
+     * asks (its LaunchedEffect): a card scrolled away while a list moves, while the lookup waits for its turn or for the answer, drops it, so
+     * after a long fling only the channels of the cards still there are asked. The cards of one channel share one request; when the card that made
+     * it goes away before the answer is in, the next card of that channel makes it.
+     */
+    suspend fun want(v: Video) {
+        if (v.lengthSec > 0 || v.live || v.short || v.channelId.isEmpty()) return
+        val channel = v.channelId
+        if (v.id in known || channel in asked) return
+        // not while a list is being scrolled: the answer is a whole channel page
+        ScrollGate.idle()
+        while (v.id !in known && channel !in asked) {
+            val mine = CompletableDeferred<Boolean>()
+            val theirs = synchronized(inFlight) { inFlight[channel] ?: run { inFlight[channel] = mine; null } }
+            if (theirs != null) {
+                // another card of this channel has the request: its answer is mine too; if it went away first, this card asks
+                if (theirs.await()) return
+                continue
             }
+            var finished = false
+            try {
+                gate.withPermit { lookup(channel)?.let { if (it.isNotEmpty()) known.putAll(it) } }
+                finished = true
+            } finally {
+                synchronized(inFlight) { if (inFlight[channel] === mine) inFlight.remove(channel) }
+                if (finished) asked[channel] = true
+                mine.complete(finished)
+            }
+            return
         }
+    }
+
+    internal fun reset() {
+        known.clear()
+        asked.clear()
+        synchronized(inFlight) { inFlight.clear() }
+        lookup = channelLengths
     }
 }

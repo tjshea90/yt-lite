@@ -100,6 +100,9 @@ object PerfReport {
 
     private fun seconds(ms: Long): String = "${ms / 1000}.${(ms % 1000) / 100} s"
 
+    /** the length of the frame that a share of the frames did not exceed, as FrameStats counts them: by whole ms, the last bucket (100) holding every frame over 99 ms */
+    fun upTo(ms: Long): String = if (ms >= 100) "more than 99 ms" else "$ms ms or less"
+
     /**
      * What a part's frames say. The one that counts is the share over 33 ms: such a frame missed at least one refresh of a 60 Hz screen, which a
      * person sees as a stutter. A frame of 18 to 33 ms is over the 60 Hz budget but, with frames overlapping, is often still shown on time (the
@@ -107,7 +110,7 @@ object PerfReport {
      */
     fun frameLines(f: FrameTimes): List<String> {
         if (f.frames == 0L) return listOf("The window drew no frames (nothing on the screen changed).")
-        val spread = if (f.medianMs > 0 || f.p90Ms > 0) " (half took ${f.medianMs} ms or less, nine in ten ${f.p90Ms} ms or less)" else ""
+        val spread = if (f.medianMs > 0 || f.p90Ms > 0) " (half took ${upTo(f.medianMs)}, nine in ten ${upTo(f.p90Ms)})" else ""
         val out = mutableListOf(
             "The window drew ${f.frames} frames, ${f.avgMs} ms on average$spread. Missed a refresh (over 33 ms): ${f.over33} = ${percent(f.over33, f.frames)} %; over 100 ms ${f.over100}, over 700 ms ${f.over700}.",
             "  Over the 60 Hz budget (over 17 ms): ${f.late} = ${percent(f.late, f.frames)} % (often still shown on time).",
