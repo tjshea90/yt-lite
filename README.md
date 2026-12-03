@@ -25,6 +25,10 @@ See [NOTICE.md](NOTICE.md) for what that means and [AUDIT.md](AUDIT.md) for what
 - **Useful extras, each with its own switch** (Settings → Integrations; all on by default): SponsorBlock (skips sponsors and other marked parts; its coloured marks on the seek bar),
   DeArrow (titles and thumbnails people chose instead of clickbait), Return YouTube Dislike (an estimate of the dislike count), and LRCLIB lyrics (when YouTube Music has no timed lyrics).
   What each one is sent is listed under *Network* below.
+- **Tuned for the MT8168 tablet's hardware** (1.2.0): the video is drawn on its own hardware layer (a `SurfaceView`, so the screen's compositor does the work, not the GPU or the
+  four small cores), "Best available" is 720p on the 600-pixel-wide screen, only the decoders the chip reports as hardware are used, and the app saves, parses and draws less while a
+  video plays. Two switches in Settings → Player: **Compatible video picture** (the older drawing method, if the picture ever misbehaves) and **Smoother video decoding**
+  (experimental, off by default: feeds the hardware decoder from its own thread, Android 6–11). The account page's report now includes frame timing and the decoders' limits.
 - Small and quiet on a weak device: about 7 MB APK, no background polling, no updater, ambient glow off by default, only sound is loaded while the app is not on screen.
 
 ## What was removed from TubeHaus
