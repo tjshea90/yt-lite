@@ -109,7 +109,14 @@ class AndroidPlatform(private val app: Application) : Platform {
         (app.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
     }
     private val playerLazy = lazy {
-        runCatching { (app as TubeApp).state.store.settings.value.let { AndroidPlayer.longBuffer = it.longBuffer; AndroidPlayer.textureSurface = it.textureSurface; AndroidPlayer.halfRateMode = it.halfRate; AndroidPlayer.evenTimingOn = it.evenTiming } }
+        // the own renderer (GlPicture.kt) leaves a marker file while it starts and draws its first picture: still there = the app stopped for good in the graphics driver, so it stays off
+        runCatching {
+            if (GlPicture.crashedBefore(app.filesDir)) {
+                GlPicture.crashNote = "the app stopped while the own renderer was starting or drawing its first picture on the last run"
+                (app as TubeApp).state.store.settings.update { it.copy(glPicture = false) }
+            }
+        }
+        runCatching { (app as TubeApp).state.store.settings.value.let { AndroidPlayer.longBuffer = it.longBuffer; AndroidPlayer.textureSurface = it.textureSurface; AndroidPlayer.halfRateMode = it.halfRate; AndroidPlayer.evenTimingOn = it.evenTiming; AndroidPlayer.glPicture = it.glPicture } }
         AndroidPlayer(app).also { it.onScreen(appOnScreen) }
     }
     val androidPlayer by playerLazy
