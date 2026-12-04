@@ -164,3 +164,8 @@ Audit of everything that draws or runs while a video plays (grep and reading, no
 ### 7.7 What is NOT verified (everything)
 That 720p60 is smooth on the tablet in any of these ways; that the window-frame cost is the lockstep of 7.1; that deferring `releaseOutputBuffer` is accepted by this tablet's decoders and gives a better phase; the A/V offset of up to one refresh; that the CPU hold helps a video window and what it
 costs in battery; whether H.264 at the same size is sharper or softer than VP9 on this panel; the ladder's thresholds (80 %, two windows of 3 s) on a real device.
+
+### 7.8 A bug in 1.9.0 found while checking the 1.10.0 build
+The Settings rows "60 fps videos" (1.9.0) did not exist in the app: `app.player` is a `SwitchPlayer` (it picks the local player or the cast receiver) that did not forward `canHalfRate`, `setHalfRate` or `setEvenTiming`, so the rows' condition was always false
+(R8 removed them from the release build) and the Performance test's per-step `setHalfRate` calls reached nobody: **the 1.9.0 report's "every picture" and "every second picture" steps would have run with the same settings.** Fixed in 1.10.0 (the three members are forwarded;
+`SwitchPlayerTest` reads both sources and fails when any `VideoPlayer` member is not forwarded). The stored mode did reach the player at start-up and Automatic is the default, so 1.9.0 playback behaved as designed; only the switch and the A/B steps were missing.
