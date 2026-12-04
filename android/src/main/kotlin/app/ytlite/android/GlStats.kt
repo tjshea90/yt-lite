@@ -16,6 +16,9 @@ internal class GlStats {
         /** how many pictures are remembered: a 45 s step at 60 a second is 2700 */
         const val RING = 4096
 
+        /** a gap between two pictures' work under this: the next picture was already waiting for the thread */
+        const val WAITING_US = 1_000
+
         /** the reading under which [share] of the readings are (a sorted copy of the first [n] of [a]), 0 when there are none */
         fun percentile(a: IntArray, n: Int, share: Double): Int {
             if (n <= 0) return 0
@@ -34,6 +37,8 @@ internal class GlStats {
     private val draw = IntArray(RING)
     private val swap = IntArray(RING)
     private val ahead = IntArray(RING)
+    private val cpu = IntArray(RING)
+    private val gap = IntArray(RING)
     private var stored = 0
     private var next = 0
     private var sinceMs = 0L
@@ -57,10 +62,13 @@ internal class GlStats {
         }
     }
 
-    /** one picture drawn: the steps in microseconds and how far ahead of its time it went ([aheadUs] = null when it had no time) */
-    fun picture(updateUs: Int, drawUs: Int, swapUs: Int, aheadUs: Int?) {
+    /**
+     * one picture drawn: the steps in microseconds and how far ahead of its time it went ([aheadUs] = null when it had no time); [updateCpuUs] the thread's own
+     * processor time inside the update and [gapUs] the rest between the previous picture's work and this one's (-1 = not known)
+     */
+    fun picture(updateUs: Int, drawUs: Int, swapUs: Int, aheadUs: Int?, updateCpuUs: Int = -1, gapUs: Int = -1) {
         synchronized(lock) {
-            update[next] = updateUs; draw[next] = drawUs; swap[next] = swapUs
+            update[next] = updateUs; draw[next] = drawUs; swap[next] = swapUs; cpu[next] = updateCpuUs; gap[next] = gapUs
             if (aheadUs != null) { ahead[next] = aheadUs; if (aheadUs < 0) late++ } else ahead[next] = Int.MIN_VALUE
             next = (next + 1) % RING
             if (stored < RING) stored++
@@ -77,22 +85,37 @@ internal class GlStats {
 
     /**
      * One sentence for the performance report; "" when nothing was drawn and nothing went wrong. [fps] is the video's own frame rate (0 = unknown), [nowMs] the
-     * clock of [reset]. Says only what was counted: how many pictures reached the screen's buffer and how long the steps took, never that they were seen.
+     * clock of [reset], [released] how many pictures the player has handed to the renderer's surface since the video was loaded (-1 = not known). Says only what
+     * was counted: how many pictures reached the screen's buffer and how long the steps took, never that they were seen. A picture the player released that the
+     * renderer never took was replaced in the decoder's queue (Android's queue keeps one picture; a newer one replaces an older one that nobody has taken yet).
      */
-    fun summary(nowMs: Long, fps: Float): String = synchronized(lock) {
+    fun summary(nowMs: Long, fps: Float, released: Long = -1L): String = synchronized(lock) {
         if (drawn == 0L && noWindow == 0L && errors == 0L) return ""
         val seconds = ((nowMs - sinceMs) / 1000.0).coerceAtLeast(0.001)
         val perSecond = drawn / seconds
         val sb = StringBuilder("Own renderer: $drawn pictures drawn in ${String.format(Locale.US, "%.1f", seconds)} s (${perSecond.toInt()} a second")
         if (fps > 0f) sb.append(" against the video's ${fps.toInt()}")
         sb.append(")")
+        val taken = drawn + noWindow
+        if (released > 0L && released >= taken) {
+            val lost = released - taken
+            sb.append("; the player released $released pictures to it and ").append(
+                if (lost == 0L) "it took every one"
+                else "it took ${taken} (${Math.round(taken * 100.0 / released)} %): $lost were replaced in the decoder's queue before it could take them",
+            )
+        }
         if (stored > 0) {
-            sb.append("; each picture").append(if (drawn > stored) " (the last $stored)" else "").append(", median / 90 % under / worst, in ms: taking it from the decoder ${steps(update, stored)}, drawing it ${steps(draw, stored)}, handing it to the screen ${steps(swap, stored)}")
+            sb.append("; each picture").append(if (drawn > stored) " (the last $stored)" else "").append(", median / 90 % under / worst, in ms: taking it from the decoder ${steps(update, stored)}")
+            val cpus = (0 until stored).map { cpu[it] }.filter { it >= 0 }.toIntArray()
+            if (cpus.isNotEmpty()) sb.append(" (the thread's own processor time in it: median ${ms(percentile(cpus, cpus.size, 0.5))}, 90 % under ${ms(percentile(cpus, cpus.size, 0.9))})")
+            sb.append(", drawing it ${steps(draw, stored)}, handing it to the screen ${steps(swap, stored)}")
             val timed = (0 until stored).filter { ahead[it] != Int.MIN_VALUE }
             if (timed.isNotEmpty()) {
                 val mean = timed.sumOf { ahead[it].toLong() }.toDouble() / timed.size / 1000.0
                 sb.append("; handed over ${String.format(Locale.US, "%.1f", mean)} ms before its time on average, ${timed.count { ahead[it] < 0 }} of them after their time")
             }
+            val gaps = (0 until stored).map { gap[it] }.filter { it >= 0 }
+            if (gaps.isNotEmpty()) sb.append("; ${Math.round(gaps.count { it < WAITING_US } * 100.0 / gaps.size)} % of the pictures were already waiting when the thread finished the one before (under ${WAITING_US / 1000} ms between the two)")
         }
         if (note.isNotEmpty()) sb.append("; ").append(note)
         if (unstamped > 0) sb.append("; $unstamped carried a time that cannot be right and were shown at once")

@@ -47,7 +47,8 @@ class SwitchPlayerTest {
     @Test fun theSixtyFpsMembersAreForwardedToTheLocalPlayer() {
         val sw = block(source("Cast.kt"), "class SwitchPlayer")
         for (m in listOf("override val canHalfRate: Boolean get() = local.canHalfRate", "override fun setHalfRate(mode: String) = local.setHalfRate(mode)", "override fun setEvenTiming(on: Boolean) = local.setEvenTiming(on)",
-            "override val canGlPicture: Boolean get() = local.canGlPicture", "override fun setGlPicture(on: Boolean) = local.setGlPicture(on)"))
+            "override val canGlPicture: Boolean get() = local.canGlPicture", "override fun setGlPicture(on: Boolean) = local.setGlPicture(on)",
+            "override fun setGlPace(mode: String) = local.setGlPace(mode)"))
             assertTrue("missing in SwitchPlayer: $m", m in sw)
     }
 }

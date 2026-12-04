@@ -9,6 +9,7 @@ import android.opengl.EGLExt
 import android.opengl.EGLSurface
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
+import android.os.Debug
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -115,6 +116,10 @@ internal class GlPicture(private val dir: File, private val onFailed: (GlPicture
     private var texOk = false
     private var guardOn = false
     private var fails = 0
+    /** when the last picture's work ended ([System.nanoTime], 0 = none yet): the gap before the next one says whether the thread had a rest */
+    private var lastEndNs = 0L
+    /** the thread runs at the urgent display priority (the second rung of GlPace); read for the report */
+    @Volatile var urgent = false; private set
 
     private fun floats(a: FloatArray): FloatBuffer = ByteBuffer.allocateDirect(a.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(a); position(0) }
 
@@ -247,13 +252,16 @@ internal class GlPicture(private val dir: File, private val onFailed: (GlPicture
             // without a window, a video played in the background, writes the marker no more than once)
             if (!texOk || win != EGL14.EGL_NO_SURFACE) arm()
             val t0 = System.nanoTime()
+            val gapUs = if (lastEndNs > 0L) ((t0 - lastEndNs) / 1000L).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt() else -1
+            val c0 = Debug.threadCpuTimeNanos()
             s.updateTexImage()
+            val c1 = Debug.threadCpuTimeNanos()
             texOk = true
             val t1 = System.nanoTime()
             haveFrame = true
             val w = win
             // (no window: the picture is taken and thrown away; the marker is let go, the next picture arms it again while no picture has been drawn)
-            if (w == EGL14.EGL_NO_SURFACE) { disarm(); stats.noWindowPicture(); return }
+            if (w == EGL14.EGL_NO_SURFACE) { disarm(); stats.noWindowPicture(); lastEndNs = t1; return }
             val ts = s.timestamp
             s.getTransformMatrix(mat)
             drawQuad(w)
@@ -265,7 +273,10 @@ internal class GlPicture(private val dir: File, private val onFailed: (GlPicture
             val swapped = EGL14.eglSwapBuffers(dpy, w)
             val t3 = System.nanoTime()
             if (!swapped) { onSwapFailed(); return }
-            stats.picture(((t1 - t0) / 1000L).toInt(), ((t2 - t1) / 1000L).toInt(), ((t3 - t2) / 1000L).toInt(), if (stamped) (delta / 1000L).coerceIn(-1_000_000L, 1_000_000L).toInt() else null)
+            // (the thread's own processor time inside the update: -1 when the system does not say)
+            val cpuUs = if (c0 >= 0L && c1 >= c0) ((c1 - c0) / 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt() else -1
+            stats.picture(((t1 - t0) / 1000L).toInt(), ((t2 - t1) / 1000L).toInt(), ((t3 - t2) / 1000L).toInt(), if (stamped) (delta / 1000L).coerceIn(-1_000_000L, 1_000_000L).toInt() else null, cpuUs, gapUs)
+            lastEndNs = t3
             // (the marker stays until a first picture has been drawn without a GL error: a driver that only complains is not a crash, and three complaints in a row end in fail())
             if (!firstDone) { checkGl("drawing the first picture"); firstDone = true; disarm() }
             fails = 0
@@ -377,7 +388,15 @@ internal class GlPicture(private val dir: File, private val onFailed: (GlPicture
     fun forget() {
         val h = handler ?: return
         if (released) return
-        h.post { haveFrame = false }
+        h.post { haveFrame = false; lastEndNs = 0L }
+    }
+
+    /** the renderer's thread at the urgent display priority (-8, the one the app's own render thread gets) or the usual one (-4); the second rung of the 60 fps ladder */
+    fun setUrgent(on: Boolean) {
+        val h = handler ?: return
+        if (released || urgent == on) return
+        urgent = on
+        h.post { runCatching { Process.setThreadPriority(Process.myTid(), if (on) Process.THREAD_PRIORITY_URGENT_DISPLAY else Process.THREAD_PRIORITY_DISPLAY) } }
     }
 
     /** it stopped working: the window's EGL surface is let go (the plain picture needs the Surface free), then [onFailed] is told once, on the main thread */

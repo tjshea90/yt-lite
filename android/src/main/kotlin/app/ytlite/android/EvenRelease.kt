@@ -20,6 +20,11 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
  * Safety: the held pictures are cancelled (under the lock the release takes) whenever the codec is flushed, a seek happens, or the codec is released;
  * a release that still finds the codec changed is swallowed; five of those in ten seconds turn the whole thing off for the rest of the process.
  * Never used while the picture is a SurfaceView, for videos at 30 frames a second or less, or when switched off in Settings.
+ *
+ * The own renderer ([GlPicture]) uses it in a second way, the LEAD: its thread needs about 14 ms of every 16.7 ms to take a picture from the decoder, draw it
+ * and hand it to the screen, and a SurfaceTexture's queue replaces a picture that nobody has taken yet, so a picture that arrives 40 to 50 ms early only
+ * crowds the display's three buffers and the thread's queue. With a lead the picture is held until that long before its time (GlPace.LEAD_MS) and released
+ * WITH its time (releaseOutputBuffer(index, time)), so the renderer still stamps it for the right refresh.
  */
 @UnstableApi
 internal class EvenRelease(private val vsyncNs: () -> Long) {
@@ -38,6 +43,16 @@ internal class EvenRelease(private val vsyncNs: () -> Long) {
         fun holdNs(targetNs: Long, nowNs: Long, vsyncNs: Long): Long? {
             if (vsyncNs <= 0L) return null
             val wait = targetNs - vsyncNs - nowNs
+            return if (wait >= MIN_HOLD_NS) wait else null
+        }
+
+        /**
+         * How long to hold a picture whose release time is [targetNs] when it is [nowNs], so that it goes [leadNs] before that time. Null: not worth holding
+         * (under [MIN_HOLD_NS] to wait, or no lead). Pure, so it is tested without a tablet.
+         */
+        fun holdForLeadNs(targetNs: Long, nowNs: Long, leadNs: Long): Long? {
+            if (leadNs <= 0L) return null
+            val wait = targetNs - leadNs - nowNs
             return if (wait >= MIN_HOLD_NS) wait else null
         }
 
@@ -72,24 +87,30 @@ internal class EvenRelease(private val vsyncNs: () -> Long) {
         }
     }
 
-    /** the picture [index] of [codec], due at [targetNs]: held back, or sent now exactly as the stock renderer would (see [holdNs]) */
-    fun release(codec: MediaCodecAdapter, index: Int, targetNs: Long) {
-        val hold = if (broken) null else holdNs(targetNs, System.nanoTime(), vsyncNs())
+    /**
+     * the picture [index] of [codec], due at [targetNs]: held back, or sent now exactly as the stock renderer would (see [holdNs]). With a [leadNs] (the own
+     * renderer) it is held until that long before [targetNs] and sent with the time; without, until one refresh before it and sent to be shown at once.
+     */
+    fun release(codec: MediaCodecAdapter, index: Int, targetNs: Long, leadNs: Long = 0L) {
+        val now = System.nanoTime()
+        val hold = if (broken) null else if (leadNs > 0L) holdForLeadNs(targetNs, now, leadNs) else holdNs(targetNs, now, vsyncNs())
         val h = if (hold == null) null else looper()
         val mine: Int
         val room: Boolean
         synchronized(lock) { mine = generation; room = pending < MAX_HELD; if (room && h != null && hold != null) pending++ }
         if (hold == null || h == null || !room) { sentAsStock++; codec.releaseOutputBuffer(index, targetNs); return }
         heldTotal++
-        h.postAtTime({ fire(codec, index, mine) }, uptimeAt(SystemClock.uptimeMillis(), hold))
+        val stamp = if (leadNs > 0L) targetNs else 0L
+        h.postAtTime({ fire(codec, index, mine, stamp) }, uptimeAt(SystemClock.uptimeMillis(), hold))
     }
 
-    private fun fire(codec: MediaCodecAdapter, index: Int, mine: Int) {
+    /** [stampNs] > 0: released with that time (the own renderer stamps the picture with it); 0: released to be shown at once (the TextureView ignores the time) */
+    private fun fire(codec: MediaCodecAdapter, index: Int, mine: Int, stampNs: Long) {
         synchronized(lock) {
             if (mine != generation) return
             if (pending > 0) pending--
             try {
-                codec.releaseOutputBuffer(index, true)
+                if (stampNs > 0L) codec.releaseOutputBuffer(index, stampNs) else codec.releaseOutputBuffer(index, true)
             } catch (e: RuntimeException) {
                 // the codec was flushed, stopped or released between the cancel and this call (a stale index); a run of them means it is not working here
                 val now = SystemClock.elapsedRealtime()
@@ -112,10 +133,17 @@ internal class EvenRelease(private val vsyncNs: () -> Long) {
     fun summary(): String = "held $heldTotal, sent as stock $sentAsStock" + if (broken) ", switched off after errors" else ""
 }
 
-/** the codec, except that a timed release goes through [EvenRelease] (everything else is the codec's own) */
+/**
+ * the codec, except that a timed release goes through [EvenRelease] (everything else is the codec's own); [mode] is asked for every picture: the lead of the
+ * own renderer's paced release in ns, 0 = the TextureView's even timing, -1 = this picture goes as the stock renderer sends it (the mode changed since the
+ * adapter was made)
+ */
 @UnstableApi
-internal class EvenAdapter(private val d: MediaCodecAdapter, private val even: EvenRelease) : MediaCodecAdapter by d {
+internal class EvenAdapter(private val d: MediaCodecAdapter, private val even: EvenRelease, private val mode: () -> Long = { 0L }) : MediaCodecAdapter by d {
     val inner: MediaCodecAdapter get() = d
-    override fun releaseOutputBuffer(index: Int, renderTimeStampNs: Long) = even.release(d, index, renderTimeStampNs)
+    override fun releaseOutputBuffer(index: Int, renderTimeStampNs: Long) {
+        val m = mode()
+        if (m < 0L) d.releaseOutputBuffer(index, renderTimeStampNs) else even.release(d, index, renderTimeStampNs, m)
+    }
     override fun registerOnBufferAvailableListener(listener: MediaCodecAdapter.OnBufferAvailableListener): Boolean = d.registerOnBufferAvailableListener(listener)
 }

@@ -242,6 +242,8 @@ interface VideoPlayer {
      */
     val canGlPicture: Boolean get() = false
     fun setGlPicture(on: Boolean) {}
+    /** how the own renderer's pictures are paced (see [GlPace]): [GlPace.AUTO] (the default: a ladder), [GlPace.OFF], [GlPace.LEAD] or [GlPace.HOLD]; no Settings row, the performance test compares them */
+    fun setGlPace(mode: String) {}
     /** Settings → captions: text size in %, the box behind them in % opacity (0 = an outline instead), 0 bottom / 1 higher / 2 top */
     fun setCaptionStyle(size: Int, bg: Int, pos: Int) {}
     /** the player's controls are up: captions at the bottom move above them instead of under the buttons (YouTube's) */

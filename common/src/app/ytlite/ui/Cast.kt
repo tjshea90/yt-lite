@@ -105,6 +105,7 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     override fun setEvenTiming(on: Boolean) = local.setEvenTiming(on)
     override val canGlPicture: Boolean get() = local.canGlPicture
     override fun setGlPicture(on: Boolean) = local.setGlPicture(on)
+    override fun setGlPace(mode: String) = local.setGlPace(mode)
     override fun setCaptionStyle(size: Int, bg: Int, pos: Int) = local.setCaptionStyle(size, bg, pos)
     override fun setCaptionLift(up: Boolean) = local.setCaptionLift(up)
     override suspend fun frame() = p.frame()
