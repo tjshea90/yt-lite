@@ -15,8 +15,10 @@ See [NOTICE.md](NOTICE.md) for what that means and [AUDIT.md](AUDIT.md) for what
 
 - Plays YouTube directly from YouTube's servers: search, channels, playlists, comments, Shorts, music, captions, offline downloads, Google Cast to a TV on the same Wi-Fi.
 - Keeps your subscriptions, history, playlists and the recommendations it works out **on the device**. There is no server and no analytics.
-- **Default video quality** (Settings → Quality): 720p by default, on every kind of connection. Every video starts at the quality you choose, or the best one
-  below it when that is not offered; the highest bitrate of that quality is used. "Auto" brings back adaptive streaming.
+- **Default video quality** (Settings → Quality): **Best for this device** by default (1.8.0; it was 720p from 1.0.0 to 1.7.0), on every kind of connection: the biggest picture the chip's hardware
+  decoders take (1080p at 30 frames on the MT8168 tablet), with the most bits. Or pick a size: every video starts at it, or the best one below it when that is not offered. "Auto" brings back adaptive streaming.
+- **Advanced video** (1.8.0, Settings → Quality): what the device decodes, choose the codec by picture quality (VP9's bits count a third more than H.264's; off = H.264 first on a low-RAM device), a frame-rate limit (none, 30, 60),
+  limit to the screen (off: pictures bigger than the panel are sent and scaled down, which looks sharper), Premium enhanced bitrate, and software decoding (off: only hardware decoders play; on is for trying and stutters on four small cores). Not yet seen on the tablet.
 - **Optional sign-in to your own YouTube account** (Settings → YouTube account): you approve a code on another device (youtube.com/activate), as on a smart TV.
   The tokens are encrypted with a key in the Android Keystore, kept in the app's private storage and sent only to YouTube and Google hosts. It plays age-restricted
   videos, and with a membership it skips the start-ad wait on the videos YouTube makes ad-free for it (Premium and Premium Lite) and, with full YouTube Premium, offers
@@ -26,7 +28,7 @@ See [NOTICE.md](NOTICE.md) for what that means and [AUDIT.md](AUDIT.md) for what
   DeArrow (titles and thumbnails people chose instead of clickbait), Return YouTube Dislike (an estimate of the dislike count), and LRCLIB lyrics (when YouTube Music has no timed lyrics).
   What each one is sent is listed under *Network* below.
 - **Tuned for the MT8168 tablet's hardware** (1.2.0): the video is drawn on its own hardware layer (a `SurfaceView`, so the screen's compositor does the work, not the GPU or the
-  four small cores), "Best available" is 720p on the 600-pixel-wide screen, only the decoders the chip reports as hardware are used, and the app saves, parses and draws less while a
+  four small cores), "Best for this device" (720p on the 600-pixel-wide screen until 1.7.0, now 1080p30) uses only the decoders the chip reports as hardware are used, and the app saves, parses and draws less while a
   video plays. Two switches in Settings → Player: **Compatible video picture** (the older drawing method, if the picture ever misbehaves) and **Smoother video decoding**
   (experimental, off by default: feeds the hardware decoder from its own thread, Android 6–11). The account page's report now includes frame timing and the decoders' limits.
 - **Measures itself** (1.3.0, sharper in 1.4.0 and 1.5.0): Settings → About → *Performance test* runs a ten-minute script by itself (scrolls the lists slowly and in fast flicks, plays two videos under four decoder settings, opens a video page) and ends with one
