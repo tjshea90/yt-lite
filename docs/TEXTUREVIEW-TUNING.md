@@ -258,3 +258,56 @@ Look at the two parts `own sharp picture, H.264` (video page, 45 s; full screen,
 
 ### 9.6 NOT verified (nothing was run on the tablet, no emulator)
 That the driver samples the decoder's pictures quickly on a thread of its own; that `eglPresentationTimeANDROID` is honoured by SurfaceFlinger on this MT8168 build; that the picture is as sharp as the TextureView; the memory cost; behaviour at page / full-screen / mini-player changes and across the app leaving the screen and coming back; the first picture's delay; that a paused video is redrawn after a window comes back; that captions and zoom still sit right over the SurfaceView; that Compose's `AndroidView` keeps the extra SurfaceView alive as it does the library's own. Everything above is from the source of the pieces and from the 1.9.0 numbers.
+
+## 10. What the 1.11.0 report settled, and the paced release (1.12.0, M15; the code is `GlPace.kt`, `EvenRelease.kt` (lead), `GlPicture.kt`, `GlStats.kt`)
+Report: `docs/perf/1.11.0-report.txt` (the user's bare paste of 2026-12-04, accessibility service id replaced, four stack profiles removed).
+
+### 10.1 Facts from the report (numbers are the report's; INF = derived here)
+| 720p60 H.264, hardware decoder, Settings otherwise as in the part | pictures a second reaching the screen | notes |
+|---|---|---|
+| SurfaceView (the window draws nothing) | 58.9 | 2690 pictures, 108 window frames in 46 s: the hardware path is flawless but not as sharp |
+| TextureView, video page | 42 | 19-21 % of the window's frames over 33 ms |
+| TextureView, full screen | 50 | |
+| OWN RENDERER, video page | 51-52 drawn of about 59 the player released (INF: about 12 % never drawn) | window drew 109 frames in 46 s, no errors |
+| OWN RENDERER, full screen | 51 of about 58 | |
+| OWN RENDERER, 25 fps video | all of them | flawless |
+Own-renderer steps per picture on 60 fps video (median / 90 % / worst, ms): taking it from the decoder 8.2-8.5 / 10.4-11.2 / 34-111; drawing it 3.1-3.5 / 15-16 / ; handing it to the screen 2.1-2.6 / 3.4-4.0 / 11-40; handed over 25.1 ms before its time. At 25 fps: the same 8.x for the update, drawing it 2.0 / 3.4 / .
+EvenRelease and the ladder's processor hold changed nothing on the TextureView (window frames 1944 against 1916). Memory peak 130 MB (1.9.0: 117).
+
+### 10.2 Why pictures are lost (SOURCE = Android 10 `android10-release`, fetched in this session)
+- `BufferQueueProducer::queueBuffer`: `item.mIsDroppable = mCore->mAsyncMode || (mConsumerIsSurfaceFlinger && mCore->mQueueBufferCanDrop) || (mCore->mLegacyBufferDrop && mCore->mQueueBufferCanDrop) || (shared buffer ...)`. When the queue is not empty and the LAST queued item is droppable, the new picture OVERWRITES it (`mQueue.editItemAt(last) = item`, the old slot goes back to the free list) and the consumer gets `onFrameReplaced`, not `onFrameAvailable`.
+- `connect()`: `mQueueBufferCanDrop = mDequeueTimeout <= 0` when `mConsumerControlledByApp && producerControlledByApp`; `mDequeueTimeout` starts at -1 (`BufferQueueProducer` constructor).
+- A `SurfaceTexture` (JNI `SurfaceTexture_init`) makes its `GLConsumer` with `isControlledByApp = !singleBufferMode` (true), and a Surface made from its producer is `new Surface(producer, true)`. So every picture queued while the previous one has not been taken by `updateTexImage` replaces it, and Java is never told (`ConsumerBase::FrameAvailableListener::onFrameReplaced` is empty for the JNI listener). One `onFrameAvailable` callback = one `updateTexImage` = one picture drawn, however many were queued. `released - drawn` = pictures replaced.
+- `Surface::setSwapInterval(0)` calls `setAsyncMode(true)`, which makes every queued window buffer droppable too (the display would then replace a stamped picture that is not due yet): the swap interval stays 1.
+- `GLConsumer::doGLFenceWaitLocked`: when the buffer carries a valid fence and the EGL has no native fence sync (this tablet's), `mCurrentFence->waitForever(...)` waits on the CPU, inside `updateTexImage`, after the buffer has been acquired. No valid fence = no wait.
+
+### 10.3 What it adds up to (INF)
+A picture's callback has to start within one picture gap (15.3-16.7 ms on this panel and video) of the picture's arrival, or the next picture replaces it. The renderer's thread did about 14 ms of work per picture at the median (update 8.3 + draw 3.4 + swap 2.3) and more with the tails: 52 pictures a second x about 19 ms = one second, so it was saturated, and a saturated single thread in front of a droppable queue loses about one picture in eight. The draw step's 90 % of 15-16 ms (3.4 ms at 25 fps) is the window's three buffers: pictures were handed over 25 ms ahead (Media3 releases a picture when it is under 50 ms from its time, loop ticks of 10 ms: 40-50 ms; minus about 20 ms for the callback wait and the update), the display holds each stamped picture until its time, and the next dequeue waits for a buffer to come back.
+
+### 10.4 Rejected (and why)
+- Delaying `updateTexImage` after the callback: the buffer is acquired at the START of the call and the fence wait follows, so a delay turns a wait into a sleep (the same wall time) and widens the window in which the next picture can replace this one. No gain either way.
+- A non-droppable queue: `SurfaceTexture(true)` (single buffer mode) sets `isControlledByApp = false` but also `setMaxBufferCount(1)`; a decoder needs several buffers (INF: it would fail to configure). `ImageReader` is a BufferItemConsumer made `controlledByApp` too (INF): the same replacement.
+- Swap interval 0 (async mode): see 10.2.
+- A second GL thread with its own context sharing a ring of copied textures (acquire and copy on one thread, draw and swap on the other): the right shape if the report shows the update is a WAIT (then two threads overlap the wait with the draw/swap), but untestable here and with a real risk of stale or torn pictures on Mali: only if the 1.12.0 report asks for it.
+
+### 10.5 What 1.12.0 does
+`GlPace` (pure, tested) is the ladder; modes Automatic / off / lead / hold are internal (the Performance test forces them; there is no Settings row). Rungs, judged by the delivery share of 3 s windows (pictures drawn or thrown away with no window / pictures the player released, `DecoderCounters.renderedOutputBufferCount`; two windows in a row; a window with under 45 released pictures says nothing):
+1. LEAD (start of Automatic): `EvenRelease` holds each timed release until 32 ms before the picture's time and releases it WITH its time (`releaseOutputBuffer(index, target)`), so `SurfaceTexture.timestamp` is still the target and the presentation stamp works. Pictures then reach the renderer about 1.2 pictures ahead of their time instead of 1.5-3: no waiting for a free display buffer in the draw step, and one texture is enough. At most 4 pictures are held at once (more goes at once as stock), the holds are cancelled on a flush, seek, release or disable, five swallowed release errors in 10 s switch the whole thing off for the process.
+2. HOLD (under 93 % for two windows): the processor held at a high clock (`CpuHold.video`) and the renderer's thread at the urgent display priority (-8). Helps if the update is processor work.
+3. HALF (under 80 % for two judged windows at rung 2; the first window after the change is not judged): every second picture left out (30 even pictures a second, `HalfRateRenderer.processOutputBuffer` as for the TextureView). A share of 88 % (the 1.11.0 result) does NOT trigger it: 30 even pictures a second are not better than 53 of 60 with a few gaps.
+New measurements per picture: the thread's own processor time inside the update (`Debug.threadCpuTimeNanos`; if it is a small part of the 8 ms, the update is a WAIT), the gap between the end of one picture's work and the start of the next (under 1 ms = the picture was already waiting: the thread had no rest), and released against taken. Everything is in the `Own renderer:` sentence of each part; the `How:` line carries the ladder's history.
+
+### 10.6 How to read the 1.12.0 report (Performance test, about 14 minutes; the first four Video B parts are the four rungs on the same video)
+| What the report shows | What it means | What follows |
+|---|---|---|
+| `released` against `took` over 97 % in the "release held" part, pictures a second near 59 | the lead was the fix | make it permanent; judge sharpness and smoothness by eye |
+| the share barely moves between "pacing off" and "release held", `already waiting` high (over 50 %) | the thread is saturated whatever the lead | the update is the cost: read its processor time |
+| update processor time under 2 ms of the 8 | the update is a fence WAIT | two threads (10.4, last item) is the next build |
+| update processor time near the whole 8 ms | the driver does CPU work per picture | the "processor held" part shows how far the clock helps; a smaller picture or the SurfaceView path are the other levers |
+| "processor held" part better than "release held" | the clock is part of it: the ladder's rung 2 stays | |
+| handed over `ms before its time` about 19 with the lead (25 without), late count near 0 | the lead works as designed | |
+| late count high with the lead | the lead is too short for the thread's tails | try a longer lead (40 ms) |
+| `How:` shows `every second picture` | the ladder gave up on 60 | read why in its line |
+
+### 10.7 NOT verified (nothing was run on the tablet, no emulator)
+That holding the release until 32 ms before the time reduces the replaced pictures; that the picture still shows at the right refresh with the stamp (the stamp logic is 1.11.0's); that the urgent priority is allowed and does anything; that the processor hold helps the renderer's thread; what the update is made of (the report says); that `renderedOutputBufferCount` counts pictures at the moment Media3 releases them (it does in 1.7.1's source, as far as `javap` of the jar showed in M14; a held picture is counted before it is sent); the ladder's thresholds, which are choices, not measurements.

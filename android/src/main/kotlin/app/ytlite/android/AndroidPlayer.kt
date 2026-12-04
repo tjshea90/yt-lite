@@ -488,7 +488,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         statCodecRule,
         if (textureOn && evenTiming && (exo.videoFormat?.frameRate ?: 0f) >= HalfRate.MIN_FPS) "even picture timing (${even.summary()})" else "",
         halfRate.history().let { if (it.isEmpty()) "" else "60 fps ladder: $it" },
-        if (glOutput && GlPace.eligible(exo.videoFormat?.frameRate ?: 0f, true)) "own-renderer pacing: ${glPace.history()}${if (gl?.urgent == true) "; thread priority urgent" else ""} (pictures held ${even.summary()})" else "",
+        if (glOutput && GlPace.eligible(exo.videoFormat?.frameRate ?: 0f, true)) "own-renderer pacing: ${glPace.history()}${if (gl?.urgent == true) "; thread priority urgent" else ""} (${even.summary()}, counted since the app started)" else "",
     ).filter { it.isNotEmpty() }.joinToString("; ")
 
     private val rateTaken = java.util.concurrent.ConcurrentHashMap<String, Int>()
