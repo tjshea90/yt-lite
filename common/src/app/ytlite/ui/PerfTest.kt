@@ -513,6 +513,9 @@ class PerfTest(private val app: AppState) {
     private suspend fun openBWatched() {
         val b = picks.b ?: throw PerfSkip("no 60 fps test video was found")
         closeVideo()
+        // the parts before this one forced their own settings (the last of them left the own renderer on with its pacing off): opening a video here is what the person gets
+        app.player.setGlPicture(store.settings.value.glPicture)
+        app.player.setGlPace(GlPace.AUTO)
         app.stack.clear(); app.stack.add(page)
         delay(1500)
         phase("Opening video B, watched from inside (the first 4 s after the press)", profiled = true) {

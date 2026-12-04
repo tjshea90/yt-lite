@@ -155,7 +155,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         // asked first: a renderer that is still alive (a view went a moment ago, its idle timer has not run) must not make the next view an own-renderer one once the setting is off
         if (glBroken || !glPicture || !canGlPicture) return null
         gl?.let { return it }
-        return GlPicture(ctx.filesDir) { r, why -> if (r === gl) glFailed(why) }.also { gl = it; it.start() }
+        return GlPicture(ctx.filesDir) { r, why -> if (r === gl) glFailed(why) }.also { gl = it; glBase = statCounters?.also { c -> c.ensureUpdated() }?.renderedOutputBufferCount ?: 0; it.start() }
     }
 
     /**
@@ -250,6 +250,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private var statStallMs = 0L
     private var stallStart = 0L
     private var statVideoId = ""
+    /** what the decoder's counter of released pictures had already reached when the own renderer was made (a renderer made later in the same video counts from zero, the decoder's counter does not) */
+    private var glBase = 0
 
     /** what the video loaded last cost the player and its decoder; null before the first video */
     override fun playbackStats(): app.ytlite.ui.PlaybackStats? {
@@ -269,7 +271,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             surface = statSurface,
             leftOut = halfRate.wants(exo.videoFormat?.frameRate ?: 0f, textureOn) || (glOutput && glPace.halving(exo.videoFormat?.frameRate ?: 0f, true)),
             how = statHow(),
-            gl = if (glOutput) gl?.stats?.summary(android.os.SystemClock.elapsedRealtime(), exo.videoFormat?.frameRate ?: 0f, c?.renderedOutputBufferCount?.toLong() ?: -1L) ?: "" else "",
+            gl = if (glOutput) gl?.stats?.summary(android.os.SystemClock.elapsedRealtime(), exo.videoFormat?.frameRate ?: 0f, if (c == null) -1L else (c.renderedOutputBufferCount - glBase).toLong()) ?: "" else "",
         )
     }
 
@@ -666,7 +668,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             }
             override fun onDroppedVideoFrames(t: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) { statDropped += droppedFrames }
             // the performance test's numbers: the decoder's counters (kept by reference: they stay readable after it is released), the first picture, the waits
-            override fun onVideoEnabled(t: AnalyticsListener.EventTime, counters: androidx.media3.exoplayer.DecoderCounters) { statCounters = counters }
+            override fun onVideoEnabled(t: AnalyticsListener.EventTime, counters: androidx.media3.exoplayer.DecoderCounters) { statCounters = counters; glBase = 0 }
             override fun onRenderedFirstFrame(t: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
                 if (statFirstPicture == 0L) statFirstPicture = app.ytlite.engine.Sys.monoMs()
             }
@@ -693,6 +695,12 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
 
     private var ticker: kotlinx.coroutines.Job? = null
 
+    /** the pictures the player has handed to the own renderer's surface since that renderer was made (the decoder's count, which GlPace and the report read) */
+    private fun glReleased(): Long = ((statCounters?.also { it.ensureUpdated() }?.renderedOutputBufferCount ?: 0) - glBase).toLong().coerceAtLeast(0L)
+
+    /** the pictures the own renderer has taken from the decoder: drawn, or thrown away while no window showed */
+    private fun glTaken(): Long = gl?.stats?.let { it.drawn + it.noWindow } ?: 0L
+
     /** the position clock: twice a second while the player plays or loads, started by the first event that says so, gone when it stops */
     private fun tick() {
         if (ticker?.isActive == true) return
@@ -704,13 +712,18 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 halfRate.tick(android.os.SystemClock.elapsedRealtime(), FrameStats.framesDrawn(), exo.isPlaying, fps, textureOn)
                 // the own renderer's ladder (GlPace) is judged by how many of the pictures the player released the renderer really took: no extra wake-up either
                 val own = glOutput && gl != null
-                glPace.tick(android.os.SystemClock.elapsedRealtime(), (statCounters?.also { it.ensureUpdated() }?.renderedOutputBufferCount ?: 0).toLong(), (gl?.stats?.let { it.drawn + it.noWindow } ?: 0L), exo.isPlaying, fps, own)
+                glPace.tick(android.os.SystemClock.elapsedRealtime(), glReleased(), glTaken(), exo.isPlaying, fps, own)
                 val boosting = exo.isPlaying && ((halfRate.boost && textureOn) || (glPace.boost && own && GlPace.eligible(fps, true)))
                 CpuHold.video(boosting, ctx)
                 gl?.setUrgent(boosting && glPace.boost)
                 delay(500)
             }
-            CpuHold.video(false, ctx)       // paused, ended or stopped: the 60 fps ladder's hold goes with it
+            // paused, ended or stopped: both ladders judge windows of playing time only, and a pause with a full buffer ends this loop at once (no tick would tell them), so they are told here
+            val stopFps = exo.videoFormat?.frameRate ?: 0f
+            val stopAt = android.os.SystemClock.elapsedRealtime()
+            halfRate.tick(stopAt, FrameStats.framesDrawn(), false, stopFps, textureOn)
+            glPace.tick(stopAt, glReleased(), glTaken(), false, stopFps, glOutput && gl != null)
+            CpuHold.video(false, ctx)       // the 60 fps ladders' hold goes with it
             gl?.setUrgent(false)
             sync()
         }
@@ -760,7 +773,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         stream = s
         opts = o
         statDropped = 0; statDecoder = ""; statFormat = ""
-        statCounters = null; statFirstPicture = 0L; statStalls = 0; statStallMs = 0L; stallStart = 0L; statVideoId = s.id
+        statCounters = null; glBase = 0; statFirstPicture = 0L; statStalls = 0; statStallMs = 0L; stallStart = 0L; statVideoId = s.id
         gl?.let { it.stats.reset(android.os.SystemClock.elapsedRealtime()); it.forget() }
         caption = o.captions
         translateTo = if (o.captions != null && o.captionLang != null && o.captions.lang.substringBefore('-') != o.captionLang) o.captionLang else null
@@ -1001,7 +1014,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         stream = null
         st.value = PlayerState()
         // the performance test's counters are of a video that is no longer there (the report's "Last video" line keeps what it knew)
-        statCounters = null; statFirstPicture = 0L; statStalls = 0; statStallMs = 0L; stallStart = 0L; statVideoId = ""
+        statCounters = null; glBase = 0; statFirstPicture = 0L; statStalls = 0; statStallMs = 0L; stallStart = 0L; statVideoId = ""
     }
 
     @Composable

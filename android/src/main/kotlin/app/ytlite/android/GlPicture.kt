@@ -272,7 +272,7 @@ internal class GlPicture(private val dir: File, private val onFailed: (GlPicture
             if (stamped) EGLExt.eglPresentationTimeANDROID(dpy, w, ts) else if (canStamp && ts > 0L) stats.unstampedPicture()
             val swapped = EGL14.eglSwapBuffers(dpy, w)
             val t3 = System.nanoTime()
-            if (!swapped) { onSwapFailed(); return }
+            if (!swapped) { lastEndNs = 0L; onSwapFailed(); return }
             // (the thread's own processor time inside the update: -1 when the system does not say)
             val cpuUs = if (c0 >= 0L && c1 >= c0) ((c1 - c0) / 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt() else -1
             stats.picture(((t1 - t0) / 1000L).toInt(), ((t2 - t1) / 1000L).toInt(), ((t3 - t2) / 1000L).toInt(), if (stamped) (delta / 1000L).coerceIn(-1_000_000L, 1_000_000L).toInt() else null, cpuUs, gapUs)
@@ -281,6 +281,7 @@ internal class GlPicture(private val dir: File, private val onFailed: (GlPicture
             if (!firstDone) { checkGl("drawing the first picture"); firstDone = true; disarm() }
             fails = 0
         } catch (e: Throwable) {
+            lastEndNs = 0L      // (the gap to the next picture would count the time this one spent failing)
             stats.error()
             if (++fails >= FAILS_MAX) fail("drawing: " + describe(e))
         }

@@ -125,6 +125,17 @@ class GlStatsTest {
         assertTrue(g.summary(1_000, 60f, released = 55).contains("it took every one"))
     }
 
+    @Test fun a_few_pictures_still_on_their_way_are_not_called_replaced() {
+        val g = GlStats()
+        g.reset(0)
+        repeat(50) { g.picture(1_000, 1_000, 1_000, 1_000) }
+        val within = g.summary(1_000, 60f, released = 50 + GlStats.IN_FLIGHT)
+        assertTrue(within, within.contains("it took every one"))
+        assertFalse(within, within.contains("were replaced"))
+        val over = g.summary(1_000, 60f, released = 50 + GlStats.IN_FLIGHT + 1)
+        assertTrue(over, over.contains("5 were replaced in the decoder's queue before it could take them"))
+    }
+
     @Test fun without_a_count_of_released_pictures_or_with_an_impossible_one_nothing_is_claimed() {
         val g = GlStats()
         g.reset(0)

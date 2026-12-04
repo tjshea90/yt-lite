@@ -19,6 +19,13 @@ internal class GlStats {
         /** a gap between two pictures' work under this: the next picture was already waiting for the thread */
         const val WAITING_US = 1_000
 
+        /**
+         * how many pictures are always on their way when the player's count and the renderer's count are read: the player counts a picture when it hands it over (and,
+         * with the paced release, a little before the picture is even sent), the renderer when it has taken it, about 14 ms to 50 ms later, which is two to four pictures
+         * of a 60 fps video; a difference up to this is not a loss
+         */
+        const val IN_FLIGHT = 4L
+
         /** the reading under which [share] of the readings are (a sorted copy of the first [n] of [a]), 0 when there are none */
         fun percentile(a: IntArray, n: Int, share: Double): Int {
             if (n <= 0) return 0
@@ -100,8 +107,8 @@ internal class GlStats {
         if (released > 0L && released >= taken) {
             val lost = released - taken
             sb.append("; the player released $released pictures to it and ").append(
-                if (lost == 0L) "it took every one"
-                else "it took ${taken} (${Math.round(taken * 100.0 / released)} %): $lost were replaced in the decoder's queue before it could take them",
+                if (lost <= IN_FLIGHT) "it took every one (up to $IN_FLIGHT are always still on their way when the two counts are read)"
+                else "it took ${taken} (${Math.round(taken * 100.0 / released)} %): $lost were replaced in the decoder's queue before it could take them (up to $IN_FLIGHT of those are still on their way)",
             )
         }
         if (stored > 0) {
