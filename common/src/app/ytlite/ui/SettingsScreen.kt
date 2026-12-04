@@ -524,7 +524,7 @@ private fun SettingsRows(
             }
         }
         if (app.player.canHalfRate && app.player.canPickSurface) r.row("player", tr("60 fps videos") + " note") {
-            Note(tr("With the sharper video picture, a small tablet's graphics chip cannot draw 60 pictures a second: some are thrown away and the rest come unevenly. Automatic watches this and, if the screen falls behind, shows every second picture (an even 30 a second, half the work) for the rest of that video. A video that is not 60 fps, and the lighter picture, are never touched."))
+            Note(tr("With the sharper video picture, a small tablet's graphics chip cannot draw 60 pictures a second: some are thrown away and the rest come unevenly. Automatic watches this and, if the screen falls behind, first keeps the processor at a high speed, and if that is not enough shows every second picture (an even 30 a second, half the work) for the rest of that video. A video that is not 60 fps, and the lighter picture, are never touched."))
         }
         if (app.player.canAsyncDecode) r.row("player", tr("Smoother video decoding") + " async asynchronous decoder codec thread queueing dropped frames stutter experimental") {
             Toggle(tr("Smoother video decoding"), tr("Experimental. The video decoder is fed from a thread of its own, which can help a slow tablet drop fewer frames. If a video shows black, freezes or stops, turn it off") +
@@ -563,7 +563,7 @@ private fun SettingsRows(
             Choice(tr("Video codec"), opts.firstOrNull { it.first == s.codec }?.second ?: tr("Automatic"), opts) { c -> val was = s.codec; set { it.copy(codec = c) }; if (c != was) app.playback.settingsChanged(keepHeight = true) }
         }
         r.row("quality", tr("Faster decoder for 60 fps videos") + " 60 fps 720p60 h264 vp9 decoder codec smooth") {
-            Toggle(tr("Faster decoder for 60 fps videos"), tr("A 60 frames-a-second video uses the codec whose decoder has room to spare. On this kind of tablet that is H.264: its decoder has more than twice the room of the VP9 one at 720p60, and YouTube gives H.264 more data per second, so the picture is as sharp or sharper. Off: the codec above is used for every video. A codec picked in a video's own menu is never changed."), s.fastDecoder60) { b ->
+            Toggle(tr("Faster decoder for 60 fps videos"), tr("A 60 frames-a-second video uses the codec whose decoder has room to spare. On this kind of tablet that is H.264: its decoder has more than twice the room of the VP9 one at 720p60, and YouTube usually gives H.264 more data per second, so the picture should be as sharp. Compare by eye on the same video. Off: the codec above is used for every video. A codec picked in a video's own menu is never changed."), s.fastDecoder60) { b ->
                 set { it.copy(fastDecoder60 = b) }; app.playback.settingsChanged(keepHeight = true)
             }
         }
