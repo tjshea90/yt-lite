@@ -169,10 +169,11 @@ class PerfTest(private val app: AppState) {
         PerfStep("Video A full screen (30 s)", 70_000) { videoA2() },
         PerfStep("Video A in the mini player, list scrolling (about 30 s)", 100_000) { videoA3() },
         PerfStep("Video A opened again from the mini player (10 s)", 45_000) { videoA4() },
-        PerfStep("Video B (60 fps), default settings (45 s)", 130_000) { videoB("default settings", async = false, texture = false) },
-        PerfStep("Video B, Smoother video decoding ON (45 s)", 130_000) { videoB("Smoother video decoding ON", async = true, texture = false) },
-        PerfStep("Video B, Compatible video picture ON (45 s)", 130_000) { videoB("Compatible video picture ON", async = false, texture = true) },
-        PerfStep("Video B, default settings again (45 s)", 130_000) { videoB("default settings, second time", async = false, texture = false) },
+        // the video picture is the one Settings says (since 1.8.0 the sharper TextureView) in every part but the third, which tries the other one
+        PerfStep("Video B (60 fps), default settings (45 s)", 130_000) { videoB("default settings", async = false, other = false) },
+        PerfStep("Video B, Smoother video decoding ON (45 s)", 130_000) { videoB("Smoother video decoding ON", async = true, other = false) },
+        PerfStep("Video B, the other video picture (45 s)", 130_000) { videoB("", async = false, other = true) },
+        PerfStep("Video B, default settings again (45 s)", 130_000) { videoB("default settings, second time", async = false, other = false) },
         // last, so that no video part before it has seen video B opened once already (its streams, its connection): they stay as they were in the report before
         PerfStep("Opening video B, watched from inside (about 10 s)", 60_000) { openBWatched() },
         // the only step that needs the person, so it is the last: nothing before it waits for anyone, and when nobody comes it is skipped and the report is whole
@@ -595,10 +596,12 @@ class PerfTest(private val app: AppState) {
         }
     }
 
-    private suspend fun videoB(config: String, async: Boolean, texture: Boolean) {
+    private suspend fun videoB(config: String, async: Boolean, other: Boolean) {
         val b = picks.b ?: throw PerfSkip("no 60 fps test video was found")
         if (async && !app.player.canAsyncDecode) throw PerfSkip("Smoother video decoding does not exist on this Android version")
-        if (texture && !app.player.canPickSurface) throw PerfSkip("Compatible video picture does not exist on this Android version")
+        if (other && !app.player.canPickSurface) throw PerfSkip("the choice of video picture does not exist on this Android version")
+        val (texture, named) = pictureFor(store.settings.value.textureSurface, other)
+        val config = named ?: config
         closeVideo()
         // the two settings are set for this run only (the player's own switches; the stored settings are never written) and put back at the end
         app.player.setAsyncDecode(async)
@@ -821,7 +824,7 @@ class PerfTest(private val app: AppState) {
             append("Settings in force: quality ").append(Quality.label(set.quality)).append(", codec ").append(set.codec.ifEmpty { "automatic" })
                 .append("; hide the tabs while scrolling ").append(if (set.autoHideNav) "on" else "off")
                 .append("; smoother video decoding ").append(if (set.asyncDecode) "on" else "off")
-                .append("; compatible video picture ").append(if (set.textureSurface) "on" else "off")
+                .append("; sharper video picture ").append(if (set.textureSurface) "on (TextureView)" else "off (SurfaceView)")
                 .append("; scroll boost ").append(when (set.scrollBoost) { null -> "automatic (" + (if (platform.lowRam) "on" else "off") + " on this device)"; true -> "on"; false -> "off" })
                 .append("; DeArrow ").append(if (set.dearrow) "on" else "off")
                 .append("; smart downloads ").append(if (set.smartDownloads) "on" else "off")
@@ -862,6 +865,11 @@ class PerfTest(private val app: AppState) {
 
     companion object {
         const val REPORT_FILE = "perftest-last.txt"
+        /** the picture a run of video B uses, and its name in the report: the stored one, or with [other] the opposite (the sharper TextureView vs the lighter SurfaceView) */
+        fun pictureFor(stored: Boolean, other: Boolean): Pair<Boolean, String?> {
+            val texture = stored != other
+            return texture to if (other) (if (texture) "Sharper video picture (TextureView)" else "Lighter video picture (SurfaceView)") else null
+        }
         const val VIDEOS_FILE = "perftest-videos.txt"
         /** most readings of the clocks kept (one a second: 25 minutes) and most scroll steps timed in one part (5 minutes at 60 a second) */
         private const val CLOCK_LOG_MAX = 1500

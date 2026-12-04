@@ -199,11 +199,13 @@ data class Settings(
     /** read about 20 minutes ahead instead of 5 (more memory) */
     val longBuffer: Boolean = false,
     /**
-     * the video on a TextureView (the graphics chip draws every frame: it fades and moves exactly with the page) where the default is a SurfaceView
-     * (the screen's own hardware composes the picture: nothing for the small GPU to copy). Android 14+ always uses a SurfaceView. Before M5 this was
-     * `lightSurface` (the other way round, default off); old settings files carry that key and it is ignored.
+     * the video on a TextureView (the graphics chip draws every frame: it fades and moves exactly with the page, and on the MT8168 Go tablet it was
+     * clearly sharper than the SurfaceView, same video, same codec: the user's own A/B test of 2026-12-04) instead of a SurfaceView (the screen's
+     * own hardware composes the picture: nothing for the small GPU to copy, lighter but softer there). On by default since 1.8.0 (M11; 1.2.0 to 1.7.0
+     * had it off). Android 14+ always uses a SurfaceView. Before M5 this was `lightSurface` (the other way round, default off); old settings files carry
+     * that key and it is ignored. A file written before 1.8.0 never stored `false` (it was the default then), so every install gets the new default.
      */
-    val textureSurface: Boolean = false,
+    val textureSurface: Boolean = true,
     /**
      * Android 6-11: the video decoder is fed from a thread of its own ("asynchronous buffer queueing", which the player library turns on by itself only
      * from Android 12). It is meant to cut dropped frames on slow chips, and it is off here until it has been tried on the tablet: the report says

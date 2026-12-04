@@ -87,8 +87,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     companion object {
         /** Settings → Read further ahead, set before the player is first made */
         @Volatile var longBuffer = false
-        /** Settings → Compatible video picture: a TextureView below Android 14 (read when a video page makes its view); off = a SurfaceView, as on 14+ */
-        @Volatile var textureSurface = false
+        /** Settings → Sharper video picture: a TextureView below Android 14 (read when a video page makes its view); off = a SurfaceView, as on 14+ (on by default since 1.8.0) */
+        @Volatile var textureSurface = true
     }
 
     override fun setReadAhead(long: Boolean) { longBuffer = long }
@@ -792,12 +792,12 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         val playing by remember(state) { state.map { it.playing }.distinctUntilChanged() }.collectAsState(state.value.playing)
         AndroidView(
             factory = { c ->
-                // A SurfaceView everywhere, since M5 (the Mali-G52 tablet): the decoder writes into a layer of its own that the screen's
-                // display hardware lays under the window, so no frame is copied by the GPU and the UI thread is not woken once per frame.
-                // Android's own SurfaceView documentation: since Android 7 its position is updated in sync with the other views, so moving
-                // and scaling it (the page folding into the mini player, WatchSheet lays it out per frame anyway) leaves no artifacts;
-                // only a fade is not followed before Android 14 (the picture appears at once instead of fading in with the page).
-                // Settings → Compatible video picture: the TextureView of earlier versions (the GPU draws every frame, so it fades too)
+                // A TextureView below Android 14 unless Settings → Sharper video picture is off (since 1.8.0; 1.2.0 to 1.7.0 used a SurfaceView): on the
+                // MT8168 tablet the same video looked clearly sharper there (the user's A/B test, 2026-12-04; hardware and software decoders give
+                // the same pixels, so the difference is the display path: the GPU samples the frame and draws it into the window, where a SurfaceView
+                // lets the display hardware scale it). The price is measured in docs/perf/1.5.0-report.txt: the window draws every frame (about 17 times the
+                // frames of the SurfaceView in the video page) and the GPU copies each one; video frames were still dropped 0.0 %.
+                // A SurfaceView (the switch off, and always on Android 14+) is the lighter way: its own layer, nothing copied, but a fade is not followed.
                 val made = if (android.os.Build.VERSION.SDK_INT >= 34 || !textureSurface) PlayerView(c)
                     else android.view.LayoutInflater.from(c).inflate(R.layout.player_texture, null) as PlayerView
                 made.apply {

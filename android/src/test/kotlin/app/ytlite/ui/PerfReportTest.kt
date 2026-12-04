@@ -147,13 +147,13 @@ class PerfReportTest {
     @Test fun when_no_setting_dropped_more_no_winner_is_named_and_the_window_frames_are_told() {
         // the first real report: 0.0 % under all four, 112 / 105 / 1771 / 105 frames drawn by the window; the old line named the TextureView
         fun cfg(name: String, window: Long) = PerfPhase("Video B", 45, frames = FrameTimes(frames = window, avgMs = 30), video = video(2700, 0), videoId = "abcdefghijk", config = name)
-        val v = PerfReport.verdict(listOf(cfg("default settings", 112), cfg("Smoother video decoding ON", 105), cfg("Compatible video picture ON", 1771), cfg("default settings, second time", 105)))
+        val v = PerfReport.verdict(listOf(cfg("default settings", 112), cfg("Smoother video decoding ON", 105), cfg("Lighter video picture (SurfaceView)", 1771), cfg("default settings, second time", 105)))
         val line = v.last()
         assertTrue(line, line.contains("No setting dropped noticeably more frames than another."))
         assertFalse(line, line.contains("Fewest dropped frames"))
-        assertTrue(line, line.contains("default settings: 112; Smoother video decoding ON: 105; Compatible video picture ON: 1771; default settings, second time: 105."))
+        assertTrue(line, line.contains("default settings: 112; Smoother video decoding ON: 105; Lighter video picture (SurfaceView): 1771; default settings, second time: 105."))
         // half a point or more is a difference again
-        val worse = PerfPhase("Video B", 45, video = video(2650, 50), videoId = "abcdefghijk", config = "Compatible video picture ON")
+        val worse = PerfPhase("Video B", 45, video = video(2650, 50), videoId = "abcdefghijk", config = "Lighter video picture (SurfaceView)")
         assertTrue(PerfReport.verdict(listOf(cfg("default settings", 112), worse)).last().contains("Fewest dropped frames: default settings."))
     }
 
