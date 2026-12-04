@@ -256,6 +256,7 @@ class AndroidPlatform(private val app: Application) : Platform {
     override fun perfEnd() = FrameStats.partEnd()
     override fun clocks() = Clocks.read()
     override fun clockFacts() = Clocks.facts()
+    override fun gpuProbe() = DisplayGpu.probe()
     override fun profileBegin() = UiSampler.begin()
     override fun profileEnd() = UiSampler.end()
     override fun screenReaders() = ScreenReaders.line(activity ?: app)

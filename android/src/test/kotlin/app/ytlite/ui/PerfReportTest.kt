@@ -434,4 +434,14 @@ class PerfReportTest {
         assertNull(PerfReport.shownLine(slow.copy(seconds = 0)))
         assertNull(PerfReport.shownLine(slow.copy(video = tex.copy(format = "avc1 1280x720"))))
     }
+
+    @Test fun how_the_video_was_played_is_a_line_of_its_own_and_only_when_there_is_something_to_say() {
+        val plain = PerfPhase("Video B", 45, video = video(2700, 0), videoId = "abcdefghijk")
+        assertEquals(false, PerfReport.videoLines(plain).any { it.startsWith("How:") })
+        val how = PerfPhase("Video B", 45, video = video(2700, 0).copy(how = "H264 instead of VP9 (its decoder manages 68 frames a second at that size, the video has 60); even picture timing (held 2400, sent as stock 3)"), videoId = "abcdefghijk")
+        val lines = PerfReport.videoLines(how)
+        assertEquals(true, lines.any { it.startsWith("How: H264 instead of VP9") && it.endsWith("sent as stock 3).") })
+        // directly after "Played:"
+        assertEquals(true, lines[1].startsWith("How:"))
+    }
 }

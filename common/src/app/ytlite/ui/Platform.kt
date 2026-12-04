@@ -101,6 +101,8 @@ interface Platform {
     fun clocks(): ClockReading? = null
     /** one line for the report: what the tablet says about its CPU and GPU clocks (governor, range) or that it says nothing; "" where there is no such thing */
     fun clockFacts(): String = ""
+    /** the graphics chip's timings (a fixed job cold, back to back, at a 60 and a 30 Hz cadence), about 8 s; the performance test asks once at its start */
+    fun gpuProbe(): String = ""
     /** starts looking at the UI thread's stack every few milliseconds (a sampler of its own), beside the frame count of [perfBegin] */
     fun profileBegin() {}
     /** ends that and hands back what the UI thread was doing; null where nothing was sampled */

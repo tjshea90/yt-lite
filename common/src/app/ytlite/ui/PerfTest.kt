@@ -91,6 +91,8 @@ class PerfTest(private val app: AppState) {
     private var partNote = ""
     /** the head line about the compilation of the app's code (is the baseline profile in effect), read at the start */
     private var compiled = ""
+    /** the graphics chip's timings, read at the start (Platform.gpuProbe) */
+    private var gpu = ""
     /** the last step wants the person's finger on the list: the banner then takes no touch and says what to do (PerfTestUi.kt) */
     var handsOn by mutableStateOf(false); private set
     /** what the banner says during that step; "" the rest of the time (it shows [status]) */
@@ -109,7 +111,7 @@ class PerfTest(private val app: AppState) {
         phases.clear(); failures.clear()
         peakMb = 0; tempStart = null; tempMax = null; readyAfterMs = -1L; pageNote = ""; picks = Picks(); stopWhy = null
         synchronized(clockLog) { clockLog.clear() }
-        clockFacts = ""; scrollSteps = null; readers = ""; partNote = ""; compiled = ""
+        clockFacts = ""; scrollSteps = null; readers = ""; partNote = ""; compiled = ""; gpu = ""
         handsOn = false; ask = ""
         startedAt = Sys.monoMs()
         running = true
@@ -205,6 +207,7 @@ class PerfTest(private val app: AppState) {
         clockFacts = withContext(Sys.IO) { runCatching { platform.clockFacts() }.getOrDefault("") }
         readers = withContext(Sys.IO) { runCatching { platform.screenReaders() }.getOrDefault("") }
         compiled = withContext(Sys.IO) { runCatching { platform.compilation() }.getOrDefault("") }
+        gpu = withContext(Sys.IO) { runCatching { platform.gpuProbe() }.getOrDefault("") }
         // the clocks, once a second, on a thread of their own: reading two small files costs no frame anything
         clocker?.cancel()
         clocker = app.scope.launch(Sys.IO) {
@@ -607,7 +610,7 @@ class PerfTest(private val app: AppState) {
         if (async && !app.player.canAsyncDecode) throw PerfSkip("Smoother video decoding does not exist on this Android version")
         if (other && !app.player.canPickSurface) throw PerfSkip("the choice of video picture does not exist on this Android version")
         val (texture, named) = pictureFor(store.settings.value.textureSurface, other)
-        val config = named ?: config
+        val config = if (named != null && codec != null) "$named, ${codec.uppercase()}" else named ?: config
         closeVideo()
         // the two settings are set for this run only (the player's own switches; the stored settings are never written) and put back at the end
         app.player.setAsyncDecode(async)
@@ -838,6 +841,7 @@ class PerfTest(private val app: AppState) {
             if (clockFacts.isNotEmpty()) append(clockFacts).append('\n')
             if (readers.isNotEmpty()) append(readers).append('\n')
             if (compiled.isNotEmpty()) append(compiled).append('\n')
+            if (gpu.isNotEmpty()) append(gpu)
             append("Settings in force: quality ").append(Quality.label(set.quality)).append(", codec ").append(set.codec.ifEmpty { "automatic" })
                 .append("; hide the tabs while scrolling ").append(if (set.autoHideNav) "on" else "off")
                 .append("; smoother video decoding ").append(if (set.asyncDecode) "on" else "off")
