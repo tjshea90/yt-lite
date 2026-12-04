@@ -1004,10 +1004,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 // first view and is asked to be ready (normally 30 to 100 ms); if it is not, or fails, this view is an ordinary one
                 val g = ensureGl()
                 val own = g != null && (g.awaitReady(1_200) || run { glFailed(g.failure ?: "the renderer was not ready in 1.2 s"); false })
-                val inflater = android.view.LayoutInflater.from(c)
-                val made = if (own) inflater.inflate(R.layout.player_gl, null) as PlayerView
-                    else if (android.os.Build.VERSION.SDK_INT >= 34 || !textureSurface) PlayerView(c)
-                    else inflater.inflate(R.layout.player_texture, null) as PlayerView
+                val plain = !own && (android.os.Build.VERSION.SDK_INT >= 34 || !textureSurface)
+                val made = if (plain) PlayerView(c)
+                    else android.view.LayoutInflater.from(c).inflate(if (own) R.layout.player_gl else R.layout.player_texture, null) as PlayerView
                 made.apply {
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                     setShowNextButton(false)

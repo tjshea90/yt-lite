@@ -61,4 +61,14 @@ class SettingsTest {
         assertTrue(storeJson.decodeFromString(Settings.serializer(), """{"codec":"vp9"}""").fastDecoder60)
         assertEquals(false, storeJson.decodeFromString(Settings.serializer(), """{"fastDecoder60":false}""").fastDecoder60)
     }
+
+    @Test fun theOwnSharpPictureIsOffUntilTheFileSaysOnAndTheChoiceRoundTrips() {
+        // experimental (1.11.0): a file from before has no key and must not turn it on; the app switches it off itself after a crash by writing false, which is the default and so leaves the file
+        assertEquals(false, Settings().glPicture)
+        assertEquals(false, storeJson.decodeFromString(Settings.serializer(), """{"codec":"vp9"}""").glPicture)
+        val on = storeJson.encodeToString(Settings.serializer(), Settings().copy(glPicture = true))
+        assertTrue(on, on.contains("\"glPicture\":true"))
+        assertEquals(true, storeJson.decodeFromString(Settings.serializer(), on).glPicture)
+        assertEquals(false, storeJson.decodeFromString(Settings.serializer(), storeJson.encodeToString(Settings.serializer(), Settings().copy(glPicture = true).copy(glPicture = false))).glPicture)
+    }
 }
