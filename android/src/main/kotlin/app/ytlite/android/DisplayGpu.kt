@@ -1,0 +1,90 @@
+package app.ytlite.android
+
+import android.content.Context
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.GLES20
+import android.os.PowerManager
+import android.view.Display
+import android.view.WindowManager
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * Facts about the screen and the graphics driver for the report, because the video picture's smoothness and sharpness depend on them and nobody can read them
+ * without a computer: the panel's refresh rate and modes (is it really 60 Hz?), and what the GL driver says it is and has (which Mali, whether the window can be
+ * redrawn in part, whether the decoder's pictures can be sampled as they are). No personal data. Read once; a failure leaves a line saying so.
+ */
+object DisplayGpu {
+    /** the panel: size, density, the refresh rate now and every mode it offers, HDR / wide colour, and whether the system has a sustained-performance mode */
+    @Suppress("DEPRECATION")
+    fun display(ctx: Context): String = runCatching {
+        val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val d = wm.defaultDisplay
+        val modes = d.supportedModes.joinToString("; ") { "${it.physicalWidth}x${it.physicalHeight} at ${"%.2f".format(it.refreshRate)} Hz" }
+        val hdr = d.hdrCapabilities?.supportedHdrTypes?.size ?: 0
+        val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
+        "Panel: refresh ${"%.2f".format(d.refreshRate)} Hz now; modes: $modes; HDR types $hdr; wide colour gamut ${if (d.isWideColorGamut) "yes" else "no"}; " +
+            "sustained-performance mode ${if (pm.isSustainedPerformanceModeSupported) "supported" else "not supported"}\n"
+    }.getOrElse { "Panel: could not be read (${it.javaClass.simpleName})\n" }
+
+    private val glText = AtomicReference<String?>(null)
+
+    /** the graphics driver's identity and the few extensions that matter for video; read once through a throwaway context on a thread of its own (2 s limit) */
+    fun gl(): String {
+        glText.get()?.let { return it }
+        val out = AtomicReference<String?>(null)
+        val t = Thread({ out.set(readGl()) }, "gl-info").apply { priority = Thread.MIN_PRIORITY; isDaemon = true; start() }
+        t.join(2_000)
+        val text = out.get() ?: return "Graphics driver: not read within 2 s\n"
+        glText.set(text)
+        return text
+    }
+
+    /** the extensions asked for, in the order they matter, split by whether the driver lists them */
+    internal fun present(all: String, wanted: List<String>): String {
+        val have = all.split(' ').filter { it.isNotEmpty() }.toSet()
+        val yes = wanted.filter { it in have }
+        val no = wanted.filter { it !in have }
+        return (if (yes.isEmpty()) "none of them" else yes.joinToString(" ")) + if (no.isEmpty()) "" else "; missing: " + no.joinToString(" ")
+    }
+
+    private val EGL_ASKED = listOf(
+        "EGL_EXT_buffer_age", "EGL_KHR_partial_update", "EGL_KHR_swap_buffers_with_damage", "EGL_EXT_swap_buffers_with_damage",
+        "EGL_ANDROID_native_fence_sync", "EGL_ANDROID_front_buffer_auto_refresh", "EGL_EXT_protected_content",
+    )
+    private val GL_ASKED = listOf(
+        "GL_OES_EGL_image_external", "GL_OES_EGL_image_external_essl3", "GL_EXT_YUV_target", "GL_EXT_texture_filter_anisotropic",
+        "GL_EXT_texture_format_BGRA8888", "GL_EXT_shader_framebuffer_fetch", "GL_ARM_shader_framebuffer_fetch", "GL_EXT_multisampled_render_to_texture",
+        "GL_KHR_texture_compression_astc_ldr", "GL_OES_texture_float", "GL_EXT_texture_sRGB_decode",
+    )
+
+    private fun readGl(): String = runCatching {
+        val d = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+        val v = IntArray(2)
+        // (an initialised display is shared with the window's own renderer: it is never terminated here)
+        if (d == EGL14.EGL_NO_DISPLAY || !EGL14.eglInitialize(d, v, 0, v, 1)) return@runCatching "Graphics driver: EGL has no display\n"
+        val cfgs = arrayOfNulls<EGLConfig>(1)
+        val n = IntArray(1)
+        val attrs = intArrayOf(EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT, EGL14.EGL_NONE)
+        if (!EGL14.eglChooseConfig(d, attrs, 0, cfgs, 0, 1, n, 0) || n[0] == 0) return@runCatching "Graphics driver: no GL ES 2 configuration\n"
+        val ctx = EGL14.eglCreateContext(d, cfgs[0], EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
+        val surf = EGL14.eglCreatePbufferSurface(d, cfgs[0], intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
+        try {
+            if (!EGL14.eglMakeCurrent(d, surf, surf, ctx)) return@runCatching "Graphics driver: could not make a context current\n"
+            val eglExt = EGL14.eglQueryString(d, EGL14.EGL_EXTENSIONS) ?: ""
+            val glExt = GLES20.glGetString(GLES20.GL_EXTENSIONS) ?: ""
+            val size = IntArray(1).also { GLES20.glGetIntegerv(GLES20.GL_MAX_TEXTURE_SIZE, it, 0) }[0]
+            val units = IntArray(1).also { GLES20.glGetIntegerv(GLES20.GL_MAX_TEXTURE_IMAGE_UNITS, it, 0) }[0]
+            "Graphics driver: ${GLES20.glGetString(GLES20.GL_RENDERER)} (${GLES20.glGetString(GLES20.GL_VENDOR)}), ${GLES20.glGetString(GLES20.GL_VERSION)}; " +
+                "EGL ${v[0]}.${v[1]}; largest texture $size, $units texture units\n" +
+                "  EGL extensions of interest: ${present(eglExt, EGL_ASKED)}\n  GL extensions of interest: ${present(glExt, GL_ASKED)}\n"
+        } finally {
+            EGL14.eglMakeCurrent(d, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+            if (surf != null && surf != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(d, surf)
+            if (ctx != null && ctx != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(d, ctx)
+        }
+    }.getOrElse { "Graphics driver: could not be read (${it.javaClass.simpleName})\n" }
+
+    /** unused import guard for the Display type (the doc above names it) */
+    @Suppress("unused") private val displayType = Display::class
+}
