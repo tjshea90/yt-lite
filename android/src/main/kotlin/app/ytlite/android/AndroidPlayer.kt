@@ -207,7 +207,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         sv.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) { gv.surface = holder.surface; glWindow(false) }
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) { gv.surface = holder.surface; glWindow(false); gl?.redraw() }
-            override fun surfaceDestroyed(holder: SurfaceHolder) { gv.surface = null; glWindow(true) }
+            override fun surfaceDestroyed(holder: SurfaceHolder) { gv.surface = null; Slow.time("video view: the renderer giving its window up") { glWindow(true) } }
         })
         frame.addView(sv, 0)
         glViews += gv
@@ -220,7 +220,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         val gv = glViews.firstOrNull { it.player === pv } ?: return
         glViews -= gv
         gv.surface = null
-        if (gl != null) glWindow(true) else runCatching { exo.clearVideoSurfaceView(gv.sv) }
+        if (gl != null) Slow.time("video view: the renderer giving its window up") { glWindow(true) } else runCatching { exo.clearVideoSurfaceView(gv.sv) }
         // the decoder keeps its surface for a moment: a page that goes while a full-screen one comes (or the other way) must not restart the decoder
         if (glViews.isEmpty() && gl != null) { mainHandler.removeCallbacks(glIdle); mainHandler.postDelayed(glIdle, 1_500) }
     }
@@ -1033,10 +1033,13 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 // our own renderer onto a SurfaceView of ours, so the window is not redrawn for each picture (GlPicture.kt). The renderer starts with the
                 // first view and is asked to be ready (normally 30 to 100 ms); if it is not, or fails, this view is an ordinary one
                 val g = ensureGl()
-                val own = g != null && (g.awaitReady(1_200) || run { glFailed(g.failure ?: "the renderer was not ready in 1.2 s"); false })
+                // the main thread waits here for the renderer (30 to 100 ms, 1.2 s at most): timed, like the other parts of making the view, for the slow-call log
+                val own = Slow.time("video view: waiting for the own renderer") { g != null && (g.awaitReady(1_200) || run { glFailed(g.failure ?: "the renderer was not ready in 1.2 s"); false }) }
                 val plain = !own && (android.os.Build.VERSION.SDK_INT >= 34 || !textureSurface)
-                val made = if (plain) PlayerView(c)
+                val made = Slow.time("video view: inflating the player") {
+                    if (plain) PlayerView(c)
                     else android.view.LayoutInflater.from(c).inflate(if (own) R.layout.player_gl else R.layout.player_texture, null) as PlayerView
+                }
                 made.apply {
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                     setShowNextButton(false)
@@ -1055,7 +1058,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     captions = subs
                 }.also {
                     view = it; views += it
-                    val drawn = own && gl?.let { r -> attachGl(r, it) } == true
+                    val drawn = own && Slow.time("video view: putting the renderer's surface in") { gl?.let { r -> attachGl(r, it) } == true }
                     if (own && !drawn) glFailed("the player view has no place for a video surface")
                     textureOn = !drawn && it.videoSurfaceView is TextureView
                     statSurface = if (drawn) "Own renderer (the graphics chip draws each picture onto a SurfaceView of its own; the window is not redrawn for it)"

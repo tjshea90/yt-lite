@@ -15,12 +15,21 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        Slow.time("making the media session service") { made() }
+    }
+
+    private fun made() {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_notification) })
         session = MediaSession.Builder(this, SessionPlayer(this, tube.platform.androidPlayer.exo)).setSessionActivity(open).build()
+    }
+
+    /** Media3 builds the notification and starts the foreground service here, on the main thread (a binder call): timed for the report's slow-call log */
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        Slow.time("the media notification") { super.onUpdateNotification(session, startInForegroundRequired) }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
