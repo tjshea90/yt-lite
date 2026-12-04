@@ -518,6 +518,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 durationMs = exo.duration.takeIf { d -> d != C.TIME_UNSET } ?: 0,
                 bufferedMs = exo.bufferedPosition.coerceAtLeast(0),
                 ended = exo.playbackState == Player.STATE_ENDED,
+                idle = exo.playbackState == Player.STATE_IDLE && exo.playerError == null,
                 heights = heights,
                 height = pinned,
                 // the manifest names each representation by its itag (an audio one "itag-track")
@@ -601,7 +602,13 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         return b.build()
     }
 
-    override fun play() { if (exo.playbackState == Player.STATE_ENDED) exo.seekTo(0); exo.play() }
+    override fun play() {
+        if (exo.playbackState == Player.STATE_ENDED) exo.seekTo(0)
+        // stop() (the service does it when the app is swiped away) leaves the video in the player but IDLE, and play() alone never wakes it:
+        // the play button did nothing and the position stayed where it was
+        else if (exo.playbackState == Player.STATE_IDLE && exo.mediaItemCount > 0) exo.prepare()
+        exo.play()
+    }
     override fun pause() = exo.pause()
     override fun seekTo(ms: Long) = exo.seekTo(ms)
 
