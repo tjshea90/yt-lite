@@ -113,4 +113,50 @@ class GlStatsTest {
         assertTrue(GlPicture.FRAGMENT.contains("samplerExternalOES"))
         assertTrue(GlPicture.VERTEX.contains("uTexMatrix * aTexCoord"))
     }
+
+    @Test fun the_pictures_the_player_released_and_the_renderer_never_took_are_counted_as_replaced() {
+        val g = GlStats()
+        g.reset(0)
+        repeat(50) { g.picture(1_000, 1_000, 1_000, 1_000) }
+        val t = g.summary(1_000, 60f, released = 60)
+        assertTrue(t, t.contains("; the player released 60 pictures to it and it took 50 (83 %): 10 were replaced in the decoder's queue before it could take them"))
+        // pictures taken while no window showed were taken too
+        repeat(5) { g.noWindowPicture() }
+        assertTrue(g.summary(1_000, 60f, released = 55).contains("it took every one"))
+    }
+
+    @Test fun without_a_count_of_released_pictures_or_with_an_impossible_one_nothing_is_claimed() {
+        val g = GlStats()
+        g.reset(0)
+        repeat(50) { g.picture(1_000, 1_000, 1_000, 1_000) }
+        assertFalse(g.summary(1_000, 60f).contains("the player released"))
+        assertFalse(g.summary(1_000, 60f, released = -1).contains("the player released"))
+        assertFalse("the counters of another video: fewer released than taken", g.summary(1_000, 60f, released = 10).contains("the player released"))
+    }
+
+    @Test fun the_processor_time_of_the_update_and_the_share_of_waiting_pictures_are_told() {
+        val g = GlStats()
+        g.reset(0)
+        // 6 pictures already waiting (gap 0.2 ms), 4 after a rest (gap 9 ms); the update took 8 ms of which 0.5 ms processor
+        repeat(6) { g.picture(8_000, 2_000, 2_000, 20_000, updateCpuUs = 500, gapUs = 200) }
+        repeat(4) { g.picture(8_000, 2_000, 2_000, 20_000, updateCpuUs = 500, gapUs = 9_000) }
+        val t = g.summary(1_000, 60f)
+        assertTrue(t, t.contains("taking it from the decoder 8.0 / 8.0 / 8.0 (the thread's own processor time in it: median 0.5, 90 % under 0.5), drawing it"))
+        assertTrue(t, t.contains("; 60 % of the pictures were already waiting when the thread finished the one before (under 1 ms between the two)"))
+    }
+
+    @Test fun readings_that_were_not_taken_are_left_out_of_the_processor_and_waiting_figures() {
+        val g = GlStats()
+        g.reset(0)
+        repeat(10) { g.picture(8_000, 2_000, 2_000, 20_000) }        // the defaults: no processor time, no gap
+        val t = g.summary(1_000, 60f)
+        assertFalse(t, t.contains("processor time"))
+        assertFalse(t, t.contains("already waiting"))
+        // the first picture of a run has no gap: it is not counted as a rest
+        val h = GlStats()
+        h.reset(0)
+        h.picture(8_000, 2_000, 2_000, 20_000, updateCpuUs = 100, gapUs = -1)
+        h.picture(8_000, 2_000, 2_000, 20_000, updateCpuUs = 100, gapUs = 100)
+        assertTrue(h.summary(1_000, 60f).contains("100 % of the pictures were already waiting"))
+    }
 }

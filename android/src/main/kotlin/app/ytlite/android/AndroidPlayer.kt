@@ -62,6 +62,7 @@ import app.ytlite.engine.Quality
 import app.ytlite.engine.Stream
 import app.ytlite.engine.YouTube
 import app.ytlite.ui.PlayOptions
+import app.ytlite.ui.GlPace
 import app.ytlite.ui.HalfRate
 import app.ytlite.ui.PlayerState
 import app.ytlite.ui.VideoPlayer
@@ -98,6 +99,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         @Volatile var evenTimingOn = true
         /** Settings → Own sharp picture (experimental, off by default): the video drawn by our own renderer ([GlPicture]) onto a SurfaceView; set before the player is first made */
         @Volatile var glPicture = false
+        /** how the own renderer's pictures are paced ([GlPace.AUTO] unless the performance test forces a rung); set before the player is first made */
+        @Volatile var glPaceMode = GlPace.AUTO
     }
 
     override fun setReadAhead(long: Boolean) { longBuffer = long }
@@ -132,6 +135,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         // switching it off and on again is the way to try again after a failure; the views alive keep what they have until they go
         if (!on) { glBroken = false; glReason = ""; if (glViews.isEmpty()) releaseGl() }
     }
+    /** the own renderer's ladder: the release of every picture is held until [GlPace.LEAD_MS] before its time, then the processor is held, then every second picture is left out (see [GlPace]) */
+    private val glPace = GlPace().also { it.mode = glPaceMode }
+    override fun setGlPace(mode: String) { glPaceMode = mode; glPace.mode = mode }
     /** the renderer: null when it is not wanted, not started yet or given up on (main thread) */
     private var gl: GlPicture? = null
     private var glBroken = false
@@ -140,8 +146,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     /** a player view of the own-renderer kind and the SurfaceView of ours inside it; [surface] is that view's window while it has one */
     private class GlView(val player: PlayerView, val sv: SurfaceView) { var surface: Surface? = null }
     private val glViews = mutableListOf<GlView>()
-    /** the renderer's decoder surface is ExoPlayer's video output now */
-    private var glOutput = false
+    /** the renderer's decoder surface is ExoPlayer's video output now (read by the video renderer on the player's own thread) */
+    @Volatile private var glOutput = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private val glIdle = Runnable { if (glViews.isEmpty()) clearGlOutput() }
 
@@ -261,9 +267,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             // how long before its time a frame was ready: near 0 or below on average = the decoder is struggling
             earlyUsTotal = if (c != null && offsets > 0) c.totalVideoFrameProcessingOffsetUs else 0, earlyCount = offsets,
             surface = statSurface,
-            leftOut = halfRate.wants(exo.videoFormat?.frameRate ?: 0f, textureOn),
+            leftOut = halfRate.wants(exo.videoFormat?.frameRate ?: 0f, textureOn) || (glOutput && glPace.halving(exo.videoFormat?.frameRate ?: 0f, true)),
             how = statHow(),
-            gl = if (glOutput) gl?.stats?.summary(android.os.SystemClock.elapsedRealtime(), exo.videoFormat?.frameRate ?: 0f) ?: "" else "",
+            gl = if (glOutput) gl?.stats?.summary(android.os.SystemClock.elapsedRealtime(), exo.videoFormat?.frameRate ?: 0f, c?.renderedOutputBufferCount?.toLong() ?: -1L) ?: "" else "",
         )
     }
 
@@ -372,7 +378,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     .setEventHandler(eventHandler)
                     .setEventListener(eventListener)
                     .setMaxDroppedFramesToNotify(50),
-                halfRate, { textureOn }, even, { evenTiming },
+                halfRate, { textureOn }, even, { evenTiming }, glPace, { glOutput },
             )
         }
         override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink =
@@ -482,6 +488,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         statCodecRule,
         if (textureOn && evenTiming && (exo.videoFormat?.frameRate ?: 0f) >= HalfRate.MIN_FPS) "even picture timing (${even.summary()})" else "",
         halfRate.history().let { if (it.isEmpty()) "" else "60 fps ladder: $it" },
+        if (glOutput && GlPace.eligible(exo.videoFormat?.frameRate ?: 0f, true)) "own-renderer pacing: ${glPace.history()}${if (gl?.urgent == true) "; thread priority urgent" else ""} (pictures held ${even.summary()})" else "",
     ).filter { it.isNotEmpty() }.joinToString("; ")
 
     private val rateTaken = java.util.concurrent.ConcurrentHashMap<String, Int>()
@@ -693,11 +700,18 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             while (exo.isPlaying || exo.isLoading) {
                 sync()
                 // the same clock: does the screen draw as many pictures as the video has? (HalfRate; nothing extra wakes up for it)
-                halfRate.tick(android.os.SystemClock.elapsedRealtime(), FrameStats.framesDrawn(), exo.isPlaying, exo.videoFormat?.frameRate ?: 0f, textureOn)
-                CpuHold.video(halfRate.boost && exo.isPlaying && textureOn, ctx)
+                val fps = exo.videoFormat?.frameRate ?: 0f
+                halfRate.tick(android.os.SystemClock.elapsedRealtime(), FrameStats.framesDrawn(), exo.isPlaying, fps, textureOn)
+                // the own renderer's ladder (GlPace) is judged by how many of the pictures the player released the renderer really took: no extra wake-up either
+                val own = glOutput && gl != null
+                glPace.tick(android.os.SystemClock.elapsedRealtime(), (statCounters?.also { it.ensureUpdated() }?.renderedOutputBufferCount ?: 0).toLong(), (gl?.stats?.let { it.drawn + it.noWindow } ?: 0L), exo.isPlaying, fps, own)
+                val boosting = exo.isPlaying && ((halfRate.boost && textureOn) || (glPace.boost && own && GlPace.eligible(fps, true)))
+                CpuHold.video(boosting, ctx)
+                gl?.setUrgent(boosting && glPace.boost)
                 delay(500)
             }
             CpuHold.video(false, ctx)       // paused, ended or stopped: the 60 fps ladder's hold goes with it
+            gl?.setUrgent(false)
             sync()
         }
     }
@@ -739,6 +753,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
 
     private fun loadNow(s: Stream, o: PlayOptions) {
         halfRate.reset()
+        glPace.reset()
         CpuHold.video(false, ctx)
         // the same video again (fresh stream URLs) keeps the language you picked
         val audioLang = exo.trackSelectionParameters.preferredAudioLanguages.firstOrNull()?.takeIf { stream?.id == s.id }

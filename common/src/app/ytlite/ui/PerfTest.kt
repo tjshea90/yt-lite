@@ -171,20 +171,18 @@ class PerfTest(private val app: AppState) {
         PerfStep("Video A full screen (30 s)", 70_000) { videoA2() },
         PerfStep("Video A in the mini player, list scrolling (about 30 s)", 100_000) { videoA3() },
         PerfStep("Video A opened again from the mini player (10 s)", 45_000) { videoA4() },
-        // the video picture is the one Settings says (since 1.8.0 the sharper TextureView) in every part but the third, which tries the other one
-        // 60 fps video B, the codec and the timing as the dimensions (1.10.0): the 1.5.0 report played VP9 with the stock timing, so the first two parts are the new way and
-        // the old one; each runs with every picture and the ladder off so that it shows what the screen draws by itself. 1.11.0: the third part is the own renderer
-        // (Settings → Own sharp picture), which the 1.9.0 report said is the only way left to 60 pictures a second on the sharp look; every other part runs with it OFF
-        // (the VP9 part of 1.10.0 is gone: with the codec on Automatic, H.264 plays 60 fps video, and the 1.9.0 report has VP9 on the TextureView)
-        PerfStep("Video B (60 fps), H.264, even picture timing (45 s)", 130_000) { videoB("H.264, even timing, every picture", async = false, other = false, half = HalfRate.OFF, codec = "h264", even = true) },
-        PerfStep("Video B, H.264, stock timing (45 s)", 130_000) { videoB("H.264, stock timing, every picture", async = false, other = false, half = HalfRate.OFF, codec = "h264", even = false) },
-        PerfStep("Video B, own sharp picture, H.264 (45 s)", 130_000) { videoB("own sharp picture, H.264", async = false, other = false, half = HalfRate.OFF, codec = "h264", even = true, gl = true) },
-        PerfStep("Video B, H.264, every second picture left out (45 s)", 130_000) { videoB("H.264, even timing, every second picture", async = false, other = false, half = HalfRate.ON, codec = "h264", even = true) },
+        // 60 fps video B (1.12.0): the 1.11.0 report showed the own renderer taking 51 of the 59 pictures a second the player released (a SurfaceTexture's queue replaces a
+        // picture nobody has taken yet), so the parts are the four rungs of its pacing (GlPace) on the same video, then the TextureView and the SurfaceView as the references
+        // the 1.11.0 report has numbers for, then full screen (the way a video is mostly watched). Every part but the own-renderer ones runs with the own renderer OFF.
+        PerfStep("Video B (60 fps), own sharp picture, pacing off: the player's own release, as 1.11.0 (45 s)", 130_000) { videoB("own sharp picture, H.264, pacing off", async = false, other = false, half = HalfRate.OFF, codec = "h264", even = true, gl = true, pace = GlPace.OFF) },
+        PerfStep("Video B, own sharp picture, release held until 32 ms before each picture's time (45 s)", 130_000) { videoB("own sharp picture, H.264, release held", async = false, other = false, half = HalfRate.OFF, codec = "h264", even = true, gl = true, pace = GlPace.LEAD) },
+        PerfStep("Video B, own sharp picture, release held, processor held, thread urgent (45 s)", 130_000) { videoB("own sharp picture, H.264, release held + processor held", async = false, other = false, half = HalfRate.OFF, codec = "h264", even = true, gl = true, pace = GlPace.HOLD) },
+        PerfStep("Video B, own sharp picture, automatic (the ladder at work, 45 s)", 130_000) { videoB("own sharp picture, H.264, automatic", async = false, other = false, half = HalfRate.OFF, codec = "h264", even = true, gl = true, pace = GlPace.AUTO) },
+        PerfStep("Video B, H.264 on the TextureView, every picture (45 s)", 130_000) { videoB("H.264, even timing, every picture", async = false, other = false, half = HalfRate.OFF, codec = "h264", even = true) },
         PerfStep("Video B, H.264, the other video picture (45 s)", 130_000) { videoB("", async = false, other = true, half = HalfRate.OFF, codec = "h264", even = true) },
-        PerfStep("Video B, default settings, the ladder at work (45 s)", 130_000) { videoB("default settings", async = false, other = false, gl = null) },
-        // the way a video is mostly watched, and the heaviest case for a TextureView (60 frames a second): the page's own parts above are not it
-        PerfStep("Video B (60 fps) full screen, H.264, even picture timing (30 s)", 110_000) { videoB("H.264, even timing, every picture", async = false, other = false, full = true, half = HalfRate.OFF, codec = "h264", even = true) },
-        PerfStep("Video B (60 fps) full screen, own sharp picture, H.264 (30 s)", 110_000) { videoB("own sharp picture, H.264", async = false, other = false, full = true, half = HalfRate.OFF, codec = "h264", even = true, gl = true) },
+        // the way a video is mostly watched: full screen, automatic first (what a user gets), then the 1.11.0 way for the comparison
+        PerfStep("Video B (60 fps) full screen, own sharp picture, automatic (30 s)", 110_000) { videoB("own sharp picture, H.264, automatic", async = false, other = false, full = true, half = HalfRate.OFF, codec = "h264", even = true, gl = true, pace = GlPace.AUTO) },
+        PerfStep("Video B (60 fps) full screen, own sharp picture, pacing off (30 s)", 110_000) { videoB("own sharp picture, H.264, pacing off", async = false, other = false, full = true, half = HalfRate.OFF, codec = "h264", even = true, gl = true, pace = GlPace.OFF) },
         // last, so that no video part before it has seen video B opened once already (its streams, its connection): they stay as they were in the report before
         PerfStep("Opening video B, watched from inside (about 10 s)", 60_000) { openBWatched() },
         // the only step that needs the person, so it is the last: nothing before it waits for anyone, and when nobody comes it is skipped and the report is whole
@@ -608,8 +606,11 @@ class PerfTest(private val app: AppState) {
         }
     }
 
-    /** [gl]: the own renderer for this part (true), never (false: the part is the same whatever Settings says), or as Settings says (null) */
-    private suspend fun videoB(config: String, async: Boolean, other: Boolean, full: Boolean = false, half: String? = null, codec: String? = null, even: Boolean? = null, gl: Boolean? = false) {
+    /**
+     * [gl]: the own renderer for this part (true), never (false: the part is the same whatever Settings says), or as Settings says (null);
+     * [pace]: how its pictures are paced ([GlPace.AUTO], [GlPace.OFF], [GlPace.LEAD] or [GlPace.HOLD]), only for the own renderer
+     */
+    private suspend fun videoB(config: String, async: Boolean, other: Boolean, full: Boolean = false, half: String? = null, codec: String? = null, even: Boolean? = null, gl: Boolean? = false, pace: String = GlPace.AUTO) {
         val b = picks.b ?: throw PerfSkip("no 60 fps test video was found")
         if (async && !app.player.canAsyncDecode) throw PerfSkip("Smoother video decoding does not exist on this Android version")
         if (gl == true && !app.player.canGlPicture) throw PerfSkip("the own sharp picture does not exist on this Android version")
@@ -626,6 +627,7 @@ class PerfTest(private val app: AppState) {
         app.playback.codecFor = codec?.let { b to it }
         app.player.setEvenTiming(even ?: store.settings.value.evenTiming)
         app.player.setGlPicture(gl ?: store.settings.value.glPicture)
+        app.player.setGlPace(pace)
         app.stack.clear(); app.stack.add(page)
         delay(1000)
         val t0 = Sys.monoMs()
@@ -801,6 +803,7 @@ class PerfTest(private val app: AppState) {
             app.player.setHalfRate(s.halfRate)
             app.player.setEvenTiming(s.evenTiming)
             app.player.setGlPicture(s.glPicture)
+            app.player.setGlPace(GlPace.AUTO)
             app.playback.codecFor = null
         }
         runCatching { app.perfBars?.invoke(true) }

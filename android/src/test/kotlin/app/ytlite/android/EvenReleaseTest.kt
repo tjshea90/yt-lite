@@ -41,4 +41,27 @@ class EvenReleaseTest {
     @Test fun atMostAFewPicturesAreHeldAtOnce() {
         assertEquals(4, EvenRelease.MAX_HELD)
     }
+
+    @Test fun withALeadAPictureIsHeldUntilThatLongBeforeItsTime() {
+        // handed over 45 ms before its time, lead 32 ms: held 13 ms
+        assertEquals(13 * ms, EvenRelease.holdForLeadNs(targetNs = 1_000 * ms + 45 * ms, nowNs = 1_000 * ms, leadNs = 32 * ms))
+        // 40 ms before its time: 8 ms
+        assertEquals(8 * ms, EvenRelease.holdForLeadNs(targetNs = 1_000 * ms + 40 * ms, nowNs = 1_000 * ms, leadNs = 32 * ms))
+    }
+
+    @Test fun withALeadAPictureThatIsAlreadyCloseEnoughGoesAtOnce() {
+        assertNull(EvenRelease.holdForLeadNs(targetNs = 1_000 * ms + 33 * ms, nowNs = 1_000 * ms, leadNs = 32 * ms))     // 1 ms to hold: not worth it
+        assertNull(EvenRelease.holdForLeadNs(targetNs = 1_000 * ms + 20 * ms, nowNs = 1_000 * ms, leadNs = 32 * ms))     // closer than the lead already
+        assertNull(EvenRelease.holdForLeadNs(targetNs = 900 * ms, nowNs = 1_000 * ms, leadNs = 32 * ms))                 // late
+        assertNull("no lead, no hold", EvenRelease.holdForLeadNs(targetNs = 2_000 * ms, nowNs = 1_000 * ms, leadNs = 0))
+        assertNull(EvenRelease.holdForLeadNs(targetNs = 2_000 * ms, nowNs = 1_000 * ms, leadNs = -1))
+    }
+
+    @Test fun withALeadEveryPictureGoesTheSameDistanceBeforeItsTimeWhateverItsEarlyRelease() {
+        // pictures that Media3 would hand over 41, 44 and 49 ms early all go 32 ms before their time: the hold plus the time already passed = 41 - 32.. etc.
+        for (early in listOf(41L, 44L, 49L)) {
+            val hold = EvenRelease.holdForLeadNs(targetNs = 5_000 * ms + early * ms, nowNs = 5_000 * ms, leadNs = 32 * ms)!!
+            assertEquals(32 * ms, (early * ms) - hold)
+        }
+    }
 }
