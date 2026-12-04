@@ -174,6 +174,8 @@ class PerfTest(private val app: AppState) {
         PerfStep("Video B, Smoother video decoding ON (45 s)", 130_000) { videoB("Smoother video decoding ON", async = true, other = false) },
         PerfStep("Video B, the other video picture (45 s)", 130_000) { videoB("", async = false, other = true) },
         PerfStep("Video B, default settings again (45 s)", 130_000) { videoB("default settings, second time", async = false, other = false) },
+        // the way a video is mostly watched, and the heaviest case for a TextureView (60 frames a second): the page's own parts above are not it
+        PerfStep("Video B (60 fps) full screen (30 s)", 110_000) { videoB("full screen", async = false, other = false, full = true) },
         // last, so that no video part before it has seen video B opened once already (its streams, its connection): they stay as they were in the report before
         PerfStep("Opening video B, watched from inside (about 10 s)", 60_000) { openBWatched() },
         // the only step that needs the person, so it is the last: nothing before it waits for anyone, and when nobody comes it is skipped and the report is whole
@@ -596,7 +598,7 @@ class PerfTest(private val app: AppState) {
         }
     }
 
-    private suspend fun videoB(config: String, async: Boolean, other: Boolean) {
+    private suspend fun videoB(config: String, async: Boolean, other: Boolean, full: Boolean = false) {
         val b = picks.b ?: throw PerfSkip("no 60 fps test video was found")
         if (async && !app.player.canAsyncDecode) throw PerfSkip("Smoother video decoding does not exist on this Android version")
         if (other && !app.player.canPickSurface) throw PerfSkip("the choice of video picture does not exist on this Android version")
@@ -614,9 +616,11 @@ class PerfTest(private val app: AppState) {
         var note = ""
         try {
             first = openAndWait(b)
-            note = if (first < 0) noPicture() else playFor(45)
+            if (full && first >= 0) app.setFull(true)
+            note = if (first < 0) noPicture() else playFor(if (full) 30 else 45)
         } finally {
-            record("Video B (60 fps) in the video page", b, config, t0, null, first, note)
+            record(if (full) "Video B (60 fps) full screen" else "Video B (60 fps) in the video page", b, config, t0, null, first, note)
+            if (full) runCatching { app.setFull(false) }
             closeVideo()
         }
     }
