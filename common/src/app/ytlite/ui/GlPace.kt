@@ -105,7 +105,7 @@ class GlPace {
             return
         }
         if (started < 0) started = nowMs
-        if (since < 0 || released < releasedThen || drawn < drawnThen) { since = nowMs; releasedThen = released; drawnThen = drawn; return }
+        if (since < 0 || released < releasedThen || drawn < drawnThen) { since = nowMs; releasedThen = released; drawnThen = drawn; strikes = 0; return }      // (counters that went back: a new decoder, a new video)
         val span = nowMs - since
         if (span < WINDOW_MS) return
         val dReleased = released - releasedThen
