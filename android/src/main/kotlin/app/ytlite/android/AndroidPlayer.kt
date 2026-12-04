@@ -818,7 +818,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     captions = subs
                 }.also {
                     view = it; views += it
-                    statSurface = if (it.videoSurfaceView is TextureView) "TextureView (compatible: the GPU draws every frame)" else "SurfaceView (the screen's hardware composes it)"
+                    statSurface = if (it.videoSurfaceView is TextureView) "TextureView (sharper picture: the GPU draws every frame)" else "SurfaceView (the screen's hardware composes it)"
                 }
             },
             update = { v ->
