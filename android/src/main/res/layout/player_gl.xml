@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings -> Own sharp picture (experimental, off by default): a player view with NO video surface of its own. AndroidPlayer puts a SurfaceView into its content
+     frame and GlPicture draws every picture onto it with the graphics chip (see GlPicture.kt), so the window itself is not redrawn for each picture -->
+<androidx.media3.ui.PlayerView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    app:use_controller="false"
+    app:surface_type="none" />

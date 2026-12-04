@@ -106,6 +106,7 @@ internal class GlPicture(private val dir: File, private val onFailed: (String) -
     private val size = IntArray(2)
     private val pos: FloatBuffer = floats(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
     private val texCoords: FloatBuffer = floats(floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f))
+    private var canStamp = true
     private var haveFrame = false
     private var firstDone = false
     private var guardOn = false
@@ -152,8 +153,10 @@ internal class GlPicture(private val dir: File, private val onFailed: (String) -
         val v = IntArray(2)
         // (the display is shared with the window's own renderer: initialised again here, never terminated)
         if (!EGL14.eglInitialize(dpy, v, 0, v, 1)) error("eglInitialize failed")
+        // (libEGL of Android itself offers it, so the chip's driver is not asked; if it is missing anyway, pictures are shown as soon as they are drawn and the report says so)
         val ext = EGL14.eglQueryString(dpy, EGL14.EGL_EXTENSIONS) ?: ""
-        if (!ext.contains("EGL_ANDROID_presentation_time")) error("the driver has no EGL_ANDROID_presentation_time (pictures could not be shown at their time)")
+        canStamp = ext.contains("EGL_ANDROID_presentation_time")
+        if (!canStamp) stats.note = "the driver lists no EGL_ANDROID_presentation_time: every picture was shown as soon as it was drawn, not at its time"
         val attrs = intArrayOf(
             EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
             EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT,
@@ -243,8 +246,8 @@ internal class GlPicture(private val dir: File, private val onFailed: (String) -
             val t2 = System.nanoTime()
             // the time Media3 chose for this picture (System.nanoTime's clock): the display hardware holds it until that refresh. A time that cannot be right is not used
             val delta = ts - t2
-            val stamped = ts > 0L && delta < AHEAD_NS && delta > -BEHIND_NS
-            if (stamped) EGLExt.eglPresentationTimeANDROID(dpy, w, ts) else if (ts > 0L) stats.unstampedPicture()
+            val stamped = canStamp && ts > 0L && delta < AHEAD_NS && delta > -BEHIND_NS
+            if (stamped) EGLExt.eglPresentationTimeANDROID(dpy, w, ts) else if (canStamp && ts > 0L) stats.unstampedPicture()
             val swapped = EGL14.eglSwapBuffers(dpy, w)
             val t3 = System.nanoTime()
             if (!swapped) { onSwapFailed(); return }
@@ -285,15 +288,18 @@ internal class GlPicture(private val dir: File, private val onFailed: (String) -
         }
     }
 
-    /** the picture on the screen is changed to [surface] (null: none now). A window that goes is waited for (0.4 s at most): the system wants its surface free when the callback returns */
-    fun setWindow(surface: Surface?) {
+    /**
+     * The picture on the screen is changed to [surface] (null: none now). With [wait] (the default when the window goes: [surface] null) the call returns only when
+     * the old window's EGL surface is gone, 0.4 s at most: the system wants a SurfaceView's surface free when `surfaceDestroyed` returns.
+     */
+    fun setWindow(surface: Surface?, wait: Boolean = surface == null) {
         val h = handler ?: return
         if (failure != null || released) return
         val done = CountDownLatch(1)
         val posted = h.post {
             try { applyWindow(surface) } catch (e: Throwable) { fail("window: " + describe(e)) } finally { done.countDown() }
         }
-        if (posted && surface == null) runCatching { done.await(400, TimeUnit.MILLISECONDS) }
+        if (posted && wait) runCatching { done.await(400, TimeUnit.MILLISECONDS) }
     }
 
     private fun applyWindow(surface: Surface?) {

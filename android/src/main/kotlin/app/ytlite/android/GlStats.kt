@@ -26,6 +26,9 @@ internal class GlStats {
         private fun ms(us: Int) = String.format(Locale.US, "%.1f", us / 1000.0)
     }
 
+    /** something about the driver that changes how to read the numbers (not cleared by [reset]); "" = nothing */
+    @Volatile var note = ""
+
     private val lock = Any()
     private val update = IntArray(RING)
     private val draw = IntArray(RING)
@@ -91,6 +94,7 @@ internal class GlStats {
                 sb.append("; handed over ${String.format(Locale.US, "%.1f", mean)} ms before its time on average, $late of them after their time")
             }
         }
+        if (note.isNotEmpty()) sb.append("; ").append(note)
         if (unstamped > 0) sb.append("; $unstamped carried a time that cannot be right and were shown at once")
         if (redrawn > 0) sb.append("; $redrawn drawn again for a window that came back")
         if (noWindow > 0) sb.append("; $noWindow taken while no window was showing")
