@@ -218,6 +218,8 @@ data class Settings(
     val halfRate: String = "",
     /** 60 fps videos: when the chosen codec's hardware decoder is busy more than two thirds of the time at that size and rate (the tablet's VP9 decoder: 68 frames a second at 720p), the codec whose decoder has room (H.264: 145) plays it. On by default; a codec picked for one video in its own menu is never overruled. */
     val fastDecoder60: Boolean = true,
+    /** 60 fps videos on the sharper picture: each picture is handed to the window one screen refresh before its time, at the same moment of every refresh, instead of up to 50 ms early at wandering moments (EvenRelease.kt). On by default. */
+    val evenTiming: Boolean = true,
     val asyncDecode: Boolean = false,
     /** what the panel beside the video shows first on wide screens: "next" or "comments" */
     val sideTab: String = "next",

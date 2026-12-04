@@ -231,6 +231,8 @@ interface VideoPlayer {
     /** "60 fps videos" on the sharper picture: every second picture is left out where the screen cannot draw them all (see [HalfRate]); [mode] is [HalfRate.AUTO], [HalfRate.ON] or [HalfRate.OFF] */
     val canHalfRate: Boolean get() = false
     fun setHalfRate(mode: String) {}
+    /** pictures of a 60 fps video on the sharper picture reach the window at the same moment of every screen refresh (Settings → Even picture timing); where [canHalfRate] */
+    fun setEvenTiming(on: Boolean) {}
     /** Settings → captions: text size in %, the box behind them in % opacity (0 = an outline instead), 0 bottom / 1 higher / 2 top */
     fun setCaptionStyle(size: Int, bg: Int, pos: Int) {}
     /** the player's controls are up: captions at the bottom move above them instead of under the buttons (YouTube's) */

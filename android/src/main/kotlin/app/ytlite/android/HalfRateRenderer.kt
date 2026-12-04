@@ -19,7 +19,27 @@ internal class HalfRateRenderer(
     builder: Builder,
     private val halfRate: HalfRate,
     private val textureOn: () -> Boolean,
+    /** the even picture timing (see [EvenRelease]): null = never; [evenOn] says whether Settings and the video's frame rate want it now */
+    private val even: EvenRelease? = null,
+    private val evenOn: () -> Boolean = { false },
 ) : MediaCodecVideoRenderer(builder) {
+    private var evenAdapter: EvenAdapter? = null
+
+    /** the codec as the stock renderer should see it: with its timed releases held back while [evenOn] says so */
+    private fun timed(codec: MediaCodecAdapter, format: Format): MediaCodecAdapter {
+        val e = even ?: return codec
+        if (e.broken || !evenOn() || !HalfRate.eligible(format.frameRate, textureOn())) return codec
+        val a = evenAdapter
+        if (a != null && a.inner === codec) return a
+        return EvenAdapter(codec, e).also { evenAdapter = it }
+    }
+
+    // nothing held back may reach a codec that has been flushed (a seek, a new surface) or released
+    override fun onPositionReset(positionUs: Long, joining: Boolean) { even?.cancel(); super.onPositionReset(positionUs, joining) }
+    override fun flushOrReleaseCodec(): Boolean { even?.cancel(); return super.flushOrReleaseCodec() }
+    override fun releaseCodec() { even?.cancel(); super.releaseCodec() }
+    override fun onDisabled() { even?.cancel(); super.onDisabled() }
+
     override fun processOutputBuffer(
         positionUs: Long, elapsedRealtimeUs: Long, codec: MediaCodecAdapter?, buffer: ByteBuffer?, bufferIndex: Int, bufferFlags: Int,
         sampleCount: Int, bufferPresentationTimeUs: Long, isDecodeOnlyBuffer: Boolean, isLastBuffer: Boolean, format: Format,
@@ -33,7 +53,8 @@ internal class HalfRateRenderer(
             return true
         }
         return super.processOutputBuffer(
-            positionUs, elapsedRealtimeUs, codec, buffer, bufferIndex, bufferFlags, sampleCount, bufferPresentationTimeUs, isDecodeOnlyBuffer, isLastBuffer, format,
+            positionUs, elapsedRealtimeUs, if (codec == null) null else timed(codec, format), buffer, bufferIndex, bufferFlags, sampleCount,
+            bufferPresentationTimeUs, isDecodeOnlyBuffer, isLastBuffer, format,
         )
     }
 }

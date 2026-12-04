@@ -92,6 +92,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         @Volatile var textureSurface = true
         /** Settings → 60 fps videos (HalfRate.AUTO / ON / OFF), set before the player is first made */
         @Volatile var halfRateMode = HalfRate.AUTO
+        /** Settings → Even picture timing, set before the player is first made */
+        @Volatile var evenTimingOn = true
     }
 
     override fun setReadAhead(long: Boolean) { longBuffer = long }
@@ -100,6 +102,22 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     // every second picture of a 60 fps video on the TextureView, when the screen cannot draw them all (HalfRate); the stock renderer is swapped for HalfRateRenderer below
     private val halfRate = HalfRate().also { it.mode = halfRateMode }
     @Volatile private var textureOn = false
+    /** pictures of a 60 fps video reach the TextureView at the same moment of every screen refresh (see [EvenRelease]) */
+    private val even = EvenRelease { refreshNs() }
+    @Volatile private var evenTiming = evenTimingOn
+    override fun setEvenTiming(on: Boolean) { evenTimingOn = on; evenTiming = on }
+    private var refreshAt = 0L
+    private var refreshCached = 16_666_667L
+    /** the length of one refresh of the panel in ns, read at most every two seconds (the playback thread asks for every picture) */
+    private fun refreshNs(): Long {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - refreshAt > 2_000L) {
+            refreshAt = now
+            val hz = runCatching { (ctx.getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager).getDisplay(android.view.Display.DEFAULT_DISPLAY).refreshRate }.getOrDefault(0f)
+            if (hz in 20f..240f) refreshCached = (1_000_000_000.0 / hz).toLong()
+        }
+        return refreshCached
+    }
     override val canHalfRate get() = true
     override fun setHalfRate(mode: String) { halfRateMode = mode; halfRate.mode = mode }
     // Media3 turns asynchronous codec queueing on by itself only from Android 12 (API 31; read in DefaultMediaCodecAdapterFactory, 1.7.1)
@@ -242,7 +260,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     .setEventHandler(eventHandler)
                     .setEventListener(eventListener)
                     .setMaxDroppedFramesToNotify(50),
-                halfRate, { textureOn },
+                halfRate, { textureOn }, even, { evenTiming },
             )
         }
         override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink =
@@ -348,7 +366,10 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     @Volatile private var statCodecRule = ""
 
     /** how this video was played, for the report: the pieces are added by the codec rule here and (below) the picture timing and the 60 fps ladder */
-    private fun statHow(): String = listOf(statCodecRule).filter { it.isNotEmpty() }.joinToString("; ")
+    private fun statHow(): String = listOf(
+        statCodecRule,
+        if (textureOn && evenTiming && (exo.videoFormat?.frameRate ?: 0f) >= HalfRate.MIN_FPS) "even picture timing (${even.summary()})" else "",
+    ).filter { it.isNotEmpty() }.joinToString("; ")
 
     private val rateTaken = java.util.concurrent.ConcurrentHashMap<String, Int>()
 

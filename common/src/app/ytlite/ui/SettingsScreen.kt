@@ -518,6 +518,11 @@ private fun SettingsRows(
                 val was = s.halfRate; set { it.copy(halfRate = c) }; if (c != was) app.player.setHalfRate(c)
             }
         }
+        if (app.player.canHalfRate && app.player.canPickSurface) r.row("player", tr("Even picture timing") + " 60 fps frame rate smooth uneven judder vsync refresh") {
+            Toggle(tr("Even picture timing"), tr("For 60 fps videos on the sharper picture: each picture is handed to the screen at the same moment of every refresh, instead of at wandering moments up to 50 ms early, so the motion is even. Costs one small thread that wakes 60 times a second while such a video plays."), s.evenTiming) { b ->
+                set { it.copy(evenTiming = b) }; app.player.setEvenTiming(b)
+            }
+        }
         if (app.player.canHalfRate && app.player.canPickSurface) r.row("player", tr("60 fps videos") + " note") {
             Note(tr("With the sharper video picture, a small tablet's graphics chip cannot draw 60 pictures a second: some are thrown away and the rest come unevenly. Automatic watches this and, if the screen falls behind, shows every second picture (an even 30 a second, half the work) for the rest of that video. A video that is not 60 fps, and the lighter picture, are never touched."))
         }
