@@ -226,6 +226,9 @@ interface VideoPlayer {
     /** the video decoder fed from a thread of its own (Android 6-11, where the player library leaves it off): [canAsyncDecode] says where it can be asked for; from the next video */
     val canAsyncDecode: Boolean get() = false
     fun setAsyncDecode(on: Boolean) {}
+    /** "60 fps videos" on the sharper picture: every second picture is left out where the screen cannot draw them all (see [HalfRate]); [mode] is [HalfRate.AUTO], [HalfRate.ON] or [HalfRate.OFF] */
+    val canHalfRate: Boolean get() = false
+    fun setHalfRate(mode: String) {}
     /** Settings → captions: text size in %, the box behind them in % opacity (0 = an outline instead), 0 bottom / 1 higher / 2 top */
     fun setCaptionStyle(size: Int, bg: Int, pos: Int) {}
     /** the player's controls are up: captions at the bottom move above them instead of under the buttons (YouTube's) */

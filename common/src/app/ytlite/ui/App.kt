@@ -210,6 +210,7 @@ fun App(app: AppState) {
                 LaunchedEffect(settings.longBuffer) { app.player.setReadAhead(settings.longBuffer) }
                 LaunchedEffect(settings.textureSurface) { app.player.setTextureSurface(settings.textureSurface) }
                 LaunchedEffect(settings.asyncDecode) { app.player.setAsyncDecode(settings.asyncDecode) }
+                LaunchedEffect(settings.halfRate) { app.player.setHalfRate(settings.halfRate) }
                 LaunchedEffect(settings.captionSize, settings.captionBg, settings.captionPos) {
                     app.player.setCaptionStyle(settings.captionSize, settings.captionBg, settings.captionPos)
                 }

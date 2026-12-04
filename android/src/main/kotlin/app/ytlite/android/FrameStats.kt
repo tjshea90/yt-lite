@@ -134,6 +134,9 @@ object FrameStats {
         }
     }
 
+    /** how many frames the window has drawn since the app was started (the first, whole-screen frame not counted); the player reads it to see what the screen manages */
+    fun framesDrawn(): Long = synchronized(lock) { all.frames }
+
     /** the performance test starts counting a part of its own (the run's count goes on beside it) */
     fun partBegin() { synchronized(lock) { part = Counts() } }
 

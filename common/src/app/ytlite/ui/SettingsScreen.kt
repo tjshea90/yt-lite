@@ -512,6 +512,15 @@ private fun SettingsRows(
             Toggle(tr("Sharper video picture"), tr("On: the graphics chip draws every frame, which looked clearly sharper on the Go tablet this app is tuned for, and the video fades with the page; it costs more battery and processor. Off: the video goes straight to the screen's own hardware, the lightest way, but softer") +
                 " " + tr("(from the next video page)"), s.textureSurface) { b -> set { it.copy(textureSurface = b) } }
         }
+        if (app.player.canHalfRate && app.player.canPickSurface) r.row("player", tr("60 fps videos") + " frame rate half 30 smooth stutter uneven texture sharper gpu battery") {
+            val opts = listOf(HalfRate.AUTO to tr("Automatic"), HalfRate.ON to tr("Every second picture"), HalfRate.OFF to tr("Every picture"))
+            Choice(tr("60 fps videos"), opts.firstOrNull { it.first == s.halfRate }?.second ?: tr("Automatic"), opts) { c ->
+                val was = s.halfRate; set { it.copy(halfRate = c) }; if (c != was) app.player.setHalfRate(c)
+            }
+        }
+        if (app.player.canHalfRate && app.player.canPickSurface) r.row("player", tr("60 fps videos") + " note") {
+            Note(tr("With the sharper video picture, a small tablet's graphics chip cannot draw 60 pictures a second: some are thrown away and the rest come unevenly. Automatic watches this and, if the screen falls behind, shows every second picture (an even 30 a second, half the work) for the rest of that video. A video that is not 60 fps, and the lighter picture, are never touched."))
+        }
         if (app.player.canAsyncDecode) r.row("player", tr("Smoother video decoding") + " async asynchronous decoder codec thread queueing dropped frames stutter experimental") {
             Toggle(tr("Smoother video decoding"), tr("Experimental. The video decoder is fed from a thread of its own, which can help a slow tablet drop fewer frames. If a video shows black, freezes or stops, turn it off") +
                 " " + tr("(from the next video)"), s.asyncDecode) { b -> set { it.copy(asyncDecode = b) } }

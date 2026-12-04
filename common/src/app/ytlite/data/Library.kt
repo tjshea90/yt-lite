@@ -211,6 +211,11 @@ data class Settings(
      * from Android 12). It is meant to cut dropped frames on slow chips, and it is off here until it has been tried on the tablet: the report says
      * what it did (dropped frames before and after).
      */
+    /**
+     * 60 fps videos on the sharper picture (a TextureView): "" = automatic (every second picture only when the screen is seen not to draw them all), "on" = always,
+     * "off" = never. See `HalfRate`. Only the TextureView needs it; a SurfaceView never does.
+     */
+    val halfRate: String = "",
     val asyncDecode: Boolean = false,
     /** what the panel beside the video shows first on wide screens: "next" or "comments" */
     val sideTab: String = "next",

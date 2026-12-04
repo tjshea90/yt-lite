@@ -53,6 +53,8 @@ data class PlaybackStats(
     val earlyCount: Int = 0,
     /** what the picture is drawn on ("TextureView ..." / "SurfaceView ..."): only a TextureView makes the window redraw once per shown video frame */
     val surface: String = "",
+    /** every second picture was being left out on purpose at the end (HalfRate): the "skipped" count includes them */
+    val leftOut: Boolean = false,
 ) {
     /** how long before its time a frame was ready, on average, in ms (near 0 or below: the decoder is struggling); null: not measured */
     val meanEarlyMs: Double? get() = if (earlyCount > 0) earlyUsTotal.toDouble() / earlyCount / 1000.0 else null
@@ -151,7 +153,8 @@ object PerfReport {
         p.firstPictureMs?.let { out += if (it >= 0) "First picture ${seconds(it)} after opening the video." else "No picture came." }
         out += "Stalls to buffer: ${v.stalls}" + if (v.stalls > 0) " (${v.stallMs} ms in all)." else "."
         val shown = (v.rendered + v.dropped).toLong()
-        out += "Dropped frames: ${v.dropped} of $shown = ${percent(v.dropped.toLong(), shown)} %, at most ${v.maxDroppedInARow} in a row; ${v.skipped} skipped by the decoder."
+        out += "Dropped frames: ${v.dropped} of $shown = ${percent(v.dropped.toLong(), shown)} %, at most ${v.maxDroppedInARow} in a row; ${v.skipped} skipped" +
+            (if (v.leftOut) " (every second picture is left out on purpose here, the 60 fps video is shown at 30)." else " by the decoder.")
         v.meanEarlyMs?.let {
             val m = it.roundToInt()
             out += "Frames were ready ${if (m > 0) "+$m" else "$m"} ms ahead of their time on average (near 0 or below: the decoder is struggling)."
