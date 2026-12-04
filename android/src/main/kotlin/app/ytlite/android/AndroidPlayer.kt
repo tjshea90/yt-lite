@@ -142,6 +142,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private val glViews = mutableListOf<GlView>()
     /** the renderer's decoder surface is ExoPlayer's video output now */
     private var glOutput = false
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val glIdle = Runnable { if (glViews.isEmpty()) clearGlOutput() }
 
     private fun ensureGl(): GlPicture? {
@@ -151,12 +152,12 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         return GlPicture(ctx.filesDir) { why -> glFailed(why) }.also { gl = it; it.start() }
     }
 
-    /** ExoPlayer stops decoding into the renderer (a video with no surface is not decoded at all, as with the plain views) */
+    /**
+     * Nothing shows the video any more: ExoPlayer stops decoding into the renderer (a video with no surface is not decoded at all, as with the plain views) and the
+     * renderer itself (a thread and a GL context) is let go; the next view makes it again, which takes some 30 to 100 ms
+     */
     private fun clearGlOutput() {
-        if (!glOutput) return
-        glOutput = false
-        gl?.decoderSurface?.let { runCatching { exo.clearVideoSurface(it) } }
-        if (!glPicture) releaseGl()
+        releaseGl()
     }
 
     private fun releaseGl() {
@@ -204,7 +205,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         })
         frame.addView(sv, 0)
         glViews += gv
-        Looper.getMainLooper().let { Handler(it).removeCallbacks(glIdle) }
+        mainHandler.removeCallbacks(glIdle)
         if (!glOutput) { exo.setVideoSurface(out); glOutput = true }
         return true
     }
@@ -215,7 +216,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         gv.surface = null
         if (gl != null) glWindow(true) else runCatching { exo.clearVideoSurfaceView(gv.sv) }
         // the decoder keeps its surface for a moment: a page that goes while a full-screen one comes (or the other way) must not restart the decoder
-        if (glViews.isEmpty() && glOutput) Handler(Looper.getMainLooper()).postDelayed(glIdle, 1_500)
+        if (glViews.isEmpty() && gl != null) { mainHandler.removeCallbacks(glIdle); mainHandler.postDelayed(glIdle, 1_500) }
     }
 
     /** the view that shows the video: the player view's own surface, or the SurfaceView of the own renderer */
