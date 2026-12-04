@@ -170,10 +170,10 @@ class PerfTest(private val app: AppState) {
         PerfStep("Video A in the mini player, list scrolling (about 30 s)", 100_000) { videoA3() },
         PerfStep("Video A opened again from the mini player (10 s)", 45_000) { videoA4() },
         // the video picture is the one Settings says (since 1.8.0 the sharper TextureView) in every part but the third, which tries the other one
-        PerfStep("Video B (60 fps), default settings (45 s)", 130_000) { videoB("default settings", async = false, other = false) },
-        PerfStep("Video B, Smoother video decoding ON (45 s)", 130_000) { videoB("Smoother video decoding ON", async = true, other = false) },
-        PerfStep("Video B, the other video picture (45 s)", 130_000) { videoB("", async = false, other = true) },
-        PerfStep("Video B, default settings again (45 s)", 130_000) { videoB("default settings, second time", async = false, other = false) },
+        PerfStep("Video B (60 fps), every picture drawn (45 s)", 130_000) { videoB("all pictures", async = false, other = false, half = HalfRate.OFF) },
+        PerfStep("Video B, every second picture left out (45 s)", 130_000) { videoB("every second picture", async = false, other = false, half = HalfRate.ON) },
+        PerfStep("Video B, the other video picture (45 s)", 130_000) { videoB("", async = false, other = true, half = HalfRate.OFF) },
+        PerfStep("Video B, default settings (45 s)", 130_000) { videoB("default settings", async = false, other = false) },
         // the way a video is mostly watched, and the heaviest case for a TextureView (60 frames a second): the page's own parts above are not it
         PerfStep("Video B (60 fps) full screen (30 s)", 110_000) { videoB("", async = false, other = false, full = true) },
         // last, so that no video part before it has seen video B opened once already (its streams, its connection): they stay as they were in the report before
@@ -598,7 +598,7 @@ class PerfTest(private val app: AppState) {
         }
     }
 
-    private suspend fun videoB(config: String, async: Boolean, other: Boolean, full: Boolean = false) {
+    private suspend fun videoB(config: String, async: Boolean, other: Boolean, full: Boolean = false, half: String? = null) {
         val b = picks.b ?: throw PerfSkip("no 60 fps test video was found")
         if (async && !app.player.canAsyncDecode) throw PerfSkip("Smoother video decoding does not exist on this Android version")
         if (other && !app.player.canPickSurface) throw PerfSkip("the choice of video picture does not exist on this Android version")
@@ -608,6 +608,8 @@ class PerfTest(private val app: AppState) {
         // the two settings are set for this run only (the player's own switches; the stored settings are never written) and put back at the end
         app.player.setAsyncDecode(async)
         app.player.setTextureSurface(texture)
+        // 60 fps on the sharper picture: every picture, every second one, or what Settings says (automatic: it may switch on after a few seconds)
+        app.player.setHalfRate(half ?: store.settings.value.halfRate)
         app.stack.clear(); app.stack.add(page)
         delay(1000)
         val t0 = Sys.monoMs()
@@ -779,6 +781,7 @@ class PerfTest(private val app: AppState) {
             val s = store.settings.value
             app.player.setAsyncDecode(s.asyncDecode)
             app.player.setTextureSurface(s.textureSurface)
+            app.player.setHalfRate(s.halfRate)
         }
         runCatching { app.perfBars?.invoke(true) }
         store.quiet = false

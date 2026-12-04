@@ -109,7 +109,7 @@ class AndroidPlatform(private val app: Application) : Platform {
         (app.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
     }
     private val playerLazy = lazy {
-        runCatching { (app as TubeApp).state.store.settings.value.let { AndroidPlayer.longBuffer = it.longBuffer; AndroidPlayer.textureSurface = it.textureSurface } }
+        runCatching { (app as TubeApp).state.store.settings.value.let { AndroidPlayer.longBuffer = it.longBuffer; AndroidPlayer.textureSurface = it.textureSurface; AndroidPlayer.halfRateMode = it.halfRate } }
         AndroidPlayer(app).also { it.onScreen(appOnScreen) }
     }
     val androidPlayer by playerLazy

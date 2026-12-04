@@ -1,0 +1,116 @@
+package app.ytlite.ui
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Every second picture of a 60 fps video on the TextureView: which pictures, and when the automatic mode switches on. */
+class HalfRateTest {
+    @Test fun every_second_picture_by_its_number_is_left_out_with_even_gaps() {
+        val fps = 60f
+        val us = { n: Int -> (n * 1_000_000.0 / fps).toLong() }
+        val out = (0 until 12).map { HalfRate.leaveOut(us(it), fps) }
+        assertEquals(listOf(false, true, false, true, false, true, false, true, false, true, false, true), out)
+    }
+
+    @Test fun the_small_jitter_of_the_time_stamps_does_not_change_the_choice() {
+        // 59.94 fps: 16 683 us a picture; stamps a few hundred microseconds off still round to the same picture number
+        val fps = 59.94f
+        for (n in 0 until 40) {
+            val exact = (n * 1_000_000.0 / fps).toLong()
+            assertEquals("picture $n", n % 2 == 1, HalfRate.leaveOut(exact + 300, fps))
+            assertEquals("picture $n", n % 2 == 1, HalfRate.leaveOut(exact - 300, fps))
+        }
+    }
+
+    @Test fun a_video_without_a_frame_rate_loses_nothing() {
+        assertFalse(HalfRate.leaveOut(1_000_000L, 0f))
+        assertFalse(HalfRate.leaveOut(1_000_000L, -1f))
+    }
+
+    @Test fun only_fast_videos_on_a_texture_view_are_candidates() {
+        assertTrue(HalfRate.eligible(60f, true))
+        assertTrue(HalfRate.eligible(50f, true))
+        assertTrue(HalfRate.eligible(59.94f, true))
+        assertFalse("30 fps never", HalfRate.eligible(30f, true))
+        assertFalse("29.97 fps never", HalfRate.eligible(29.97f, true))
+        assertFalse("a SurfaceView never", HalfRate.eligible(60f, false))
+    }
+
+    @Test fun on_and_off_do_not_look_at_the_screen() {
+        val h = HalfRate()
+        h.mode = HalfRate.ON
+        assertTrue(h.wants(60f, true))
+        assertFalse(h.wants(30f, true))
+        assertFalse(h.wants(60f, false))
+        h.mode = HalfRate.OFF
+        assertFalse(h.wants(60f, true))
+    }
+
+    /** the window draws [fps] frames a second for [seconds] seconds, ticked twice a second like the player's clock */
+    private fun run(h: HalfRate, drawn: Double, seconds: Int, startMs: Long = 0, startFrames: Long = 0, fps: Float = 60f): Pair<Long, Long> {
+        var frames = startFrames.toDouble()
+        var t = startMs
+        repeat(seconds * 2) { t += 500; frames += drawn / 2; h.tick(t, frames.toLong(), true, fps, true) }
+        return t to frames.toLong()
+    }
+
+    @Test fun automatic_stays_off_while_the_screen_keeps_up() {
+        val h = HalfRate()
+        run(h, drawn = 58.0, seconds = 30)
+        assertFalse(h.active)
+        assertFalse(h.wants(60f, true))
+    }
+
+    @Test fun automatic_switches_on_after_two_slow_windows_in_a_row_and_stays_on() {
+        val h = HalfRate()
+        // the 1.5.0 report: 36 a second for a 60 fps video; the first 3 s window is the baseline, so the answer comes after 3 + 3 + 3 s
+        var (t, f) = run(h, drawn = 36.0, seconds = 5)
+        assertFalse("not yet: one slow window is not two", h.active)
+        val r = run(h, drawn = 36.0, seconds = 5, startMs = t, startFrames = f)
+        assertTrue(h.active)
+        assertTrue(h.wants(60f, true))
+        // it stays on for this video even when the window then draws 30 a second (that is the point of it)
+        run(h, drawn = 30.0, seconds = 10, startMs = r.first, startFrames = r.second)
+        assertTrue(h.active)
+    }
+
+    @Test fun one_slow_window_between_good_ones_is_forgiven() {
+        val h = HalfRate()
+        var (t, f) = run(h, drawn = 58.0, seconds = 6)
+        run(h, drawn = 30.0, seconds = 3, startMs = t, startFrames = f).also { t = it.first; f = it.second }
+        run(h, drawn = 58.0, seconds = 6, startMs = t, startFrames = f)
+        assertFalse(h.active)
+    }
+
+    @Test fun a_pause_starts_the_count_again_and_a_new_video_starts_it_over() {
+        val h = HalfRate()
+        var t = 0L; var f = 0L
+        repeat(5) {
+            val r = run(h, drawn = 36.0, seconds = 4, startMs = t, startFrames = f); t = r.first; f = r.second
+            h.tick(t, f, false, 60f, true)   // paused or loading: the count is dropped
+        }
+        assertFalse("never two slow windows in a row without a break", h.active)
+        run(h, drawn = 36.0, seconds = 12, startMs = t, startFrames = f)
+        assertTrue(h.active)
+        h.reset()
+        assertFalse(h.active)
+    }
+
+    @Test fun a_slow_video_a_surface_view_or_the_off_mode_never_switch_it_on() {
+        for (case in 0..2) {
+            val h = HalfRate()
+            var t = 0L; var f = 0.0
+            repeat(40) {
+                t += 500; f += 10
+                when (case) {
+                    0 -> h.tick(t, f.toLong(), true, 30f, true)
+                    1 -> h.tick(t, f.toLong(), true, 60f, false)
+                    else -> { h.mode = HalfRate.OFF; h.tick(t, f.toLong(), true, 60f, true) }
+                }
+            }
+            assertFalse("case $case", h.active)
+        }
+    }
+}

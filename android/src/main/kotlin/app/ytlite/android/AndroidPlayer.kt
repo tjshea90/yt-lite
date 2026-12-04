@@ -60,6 +60,7 @@ import app.ytlite.engine.Quality
 import app.ytlite.engine.Stream
 import app.ytlite.engine.YouTube
 import app.ytlite.ui.PlayOptions
+import app.ytlite.ui.HalfRate
 import app.ytlite.ui.PlayerState
 import app.ytlite.ui.VideoPlayer
 import java.io.IOException
@@ -89,11 +90,18 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         @Volatile var longBuffer = false
         /** Settings → Sharper video picture: a TextureView below Android 14 (read when a video page makes its view); off = a SurfaceView, as on 14+ (on by default since 1.8.0) */
         @Volatile var textureSurface = true
+        /** Settings → 60 fps videos (HalfRate.AUTO / ON / OFF), set before the player is first made */
+        @Volatile var halfRateMode = HalfRate.AUTO
     }
 
     override fun setReadAhead(long: Boolean) { longBuffer = long }
     override val canPickSurface get() = Build.VERSION.SDK_INT < 34
     override fun setTextureSurface(on: Boolean) { textureSurface = on }
+    // every second picture of a 60 fps video on the TextureView, when the screen cannot draw them all (HalfRate); the stock renderer is swapped for HalfRateRenderer below
+    private val halfRate = HalfRate().also { it.mode = halfRateMode }
+    @Volatile private var textureOn = false
+    override val canHalfRate get() = true
+    override fun setHalfRate(mode: String) { halfRateMode = mode; halfRate.mode = mode }
     // Media3 turns asynchronous codec queueing on by itself only from Android 12 (API 31; read in DefaultMediaCodecAdapterFactory, 1.7.1)
     override val canAsyncDecode get() = Build.VERSION.SDK_INT in 23..30
     @Volatile private var asyncDecode = false
@@ -134,6 +142,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             // how long before its time a frame was ready: near 0 or below on average = the decoder is struggling
             earlyUsTotal = if (c != null && offsets > 0) c.totalVideoFrameProcessingOffsetUs else 0, earlyCount = offsets,
             surface = statSurface,
+            leftOut = halfRate.wants(exo.videoFormat?.frameRate ?: 0f, textureOn),
         )
     }
 
@@ -215,6 +224,26 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         // a hardware decoder that won't start (a MediaTek one that is still held by something, say) hands over to the next decoder
         // for the format, the software one, in place of ending the video with an error
         init { setEnableDecoderFallback(true) }
+        // the same renderer the library would make (DefaultRenderersFactory 1.7.1: 50 dropped frames per report, the factory's own adapter factory), as HalfRateRenderer
+        override fun buildVideoRenderers(
+            context: Context, extensionRendererMode: Int, mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector, enableDecoderFallback: Boolean,
+            eventHandler: Handler, eventListener: androidx.media3.exoplayer.video.VideoRendererEventListener, allowedVideoJoiningTimeMs: Long,
+            out: ArrayList<androidx.media3.exoplayer.Renderer>,
+        ) {
+            super.buildVideoRenderers(context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener, allowedVideoJoiningTimeMs, out)
+            val at = out.indexOfFirst { it is androidx.media3.exoplayer.video.MediaCodecVideoRenderer }
+            if (at >= 0) out[at] = HalfRateRenderer(
+                androidx.media3.exoplayer.video.MediaCodecVideoRenderer.Builder(context)
+                    .setCodecAdapterFactory(getCodecAdapterFactory())
+                    .setMediaCodecSelector(mediaCodecSelector)
+                    .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
+                    .setEnableDecoderFallback(enableDecoderFallback)
+                    .setEventHandler(eventHandler)
+                    .setEventListener(eventListener)
+                    .setMaxDroppedFramesToNotify(50),
+                halfRate, { textureOn },
+            )
+        }
         override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink =
             androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
                 .setEnableFloatOutput(enableFloatOutput)
@@ -504,7 +533,12 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private fun tick() {
         if (ticker?.isActive == true) return
         ticker = scope.launch {
-            while (exo.isPlaying || exo.isLoading) { sync(); delay(500) }
+            while (exo.isPlaying || exo.isLoading) {
+                sync()
+                // the same clock: does the screen draw as many pictures as the video has? (HalfRate; nothing extra wakes up for it)
+                halfRate.tick(android.os.SystemClock.elapsedRealtime(), FrameStats.framesDrawn(), exo.isPlaying, exo.videoFormat?.frameRate ?: 0f, textureOn)
+                delay(500)
+            }
             sync()
         }
     }
@@ -545,6 +579,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     override fun load(s: Stream, o: PlayOptions) = Slow.time("loading a video into the player") { loadNow(s, o) }
 
     private fun loadNow(s: Stream, o: PlayOptions) {
+        halfRate.reset()
         // the same video again (fresh stream URLs) keeps the language you picked
         val audioLang = exo.trackSelectionParameters.preferredAudioLanguages.firstOrNull()?.takeIf { stream?.id == s.id }
         stream = s
@@ -819,6 +854,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     captions = subs
                 }.also {
                     view = it; views += it
+                    textureOn = it.videoSurfaceView is TextureView
                     statSurface = if (it.videoSurfaceView is TextureView) "TextureView (sharper picture: the GPU draws every frame)" else "SurfaceView (the screen's hardware composes it)"
                 }
             },
@@ -831,7 +867,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             onRelease = { v ->
                 Slow.time("taking the video surface away") { v.player = null }
                 views -= v
-                if (view === v) { view = null; captions = null }
+                if (view === v) { view = null; captions = null; textureOn = false }
             },
             modifier = modifier,
         )
