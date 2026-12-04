@@ -170,12 +170,16 @@ class PerfTest(private val app: AppState) {
         PerfStep("Video A in the mini player, list scrolling (about 30 s)", 100_000) { videoA3() },
         PerfStep("Video A opened again from the mini player (10 s)", 45_000) { videoA4() },
         // the video picture is the one Settings says (since 1.8.0 the sharper TextureView) in every part but the third, which tries the other one
-        PerfStep("Video B (60 fps), every picture drawn (45 s)", 130_000) { videoB("all pictures", async = false, other = false, half = HalfRate.OFF) },
-        PerfStep("Video B, every second picture left out (45 s)", 130_000) { videoB("every second picture", async = false, other = false, half = HalfRate.ON) },
-        PerfStep("Video B, the other video picture (45 s)", 130_000) { videoB("", async = false, other = true, half = HalfRate.OFF) },
-        PerfStep("Video B, default settings (45 s)", 130_000) { videoB("default settings", async = false, other = false) },
+        // 60 fps video B, the codec and the timing as the dimensions (1.10.0): the 1.5.0 report played VP9 with the stock timing, so the first two parts are the new way and
+        // the old one, the third is the old codec; each runs with every picture and the ladder off so that it shows what the screen draws by itself
+        PerfStep("Video B (60 fps), H.264, even picture timing (45 s)", 130_000) { videoB("H.264, even timing, every picture", async = false, other = false, half = HalfRate.OFF, codec = "h264", even = true) },
+        PerfStep("Video B, H.264, stock timing (45 s)", 130_000) { videoB("H.264, stock timing, every picture", async = false, other = false, half = HalfRate.OFF, codec = "h264", even = false) },
+        PerfStep("Video B, VP9 (the old codec), even picture timing (45 s)", 130_000) { videoB("VP9, even timing, every picture", async = false, other = false, half = HalfRate.OFF, codec = "vp9", even = true) },
+        PerfStep("Video B, H.264, every second picture left out (45 s)", 130_000) { videoB("H.264, even timing, every second picture", async = false, other = false, half = HalfRate.ON, codec = "h264", even = true) },
+        PerfStep("Video B, H.264, the other video picture (45 s)", 130_000) { videoB("", async = false, other = true, half = HalfRate.OFF, codec = "h264", even = true) },
+        PerfStep("Video B, default settings, the ladder at work (45 s)", 130_000) { videoB("default settings", async = false, other = false) },
         // the way a video is mostly watched, and the heaviest case for a TextureView (60 frames a second): the page's own parts above are not it
-        PerfStep("Video B (60 fps) full screen (30 s)", 110_000) { videoB("", async = false, other = false, full = true) },
+        PerfStep("Video B (60 fps) full screen, H.264, even picture timing (30 s)", 110_000) { videoB("H.264, even timing, every picture", async = false, other = false, full = true, half = HalfRate.OFF, codec = "h264", even = true) },
         // last, so that no video part before it has seen video B opened once already (its streams, its connection): they stay as they were in the report before
         PerfStep("Opening video B, watched from inside (about 10 s)", 60_000) { openBWatched() },
         // the only step that needs the person, so it is the last: nothing before it waits for anyone, and when nobody comes it is skipped and the report is whole
@@ -598,7 +602,7 @@ class PerfTest(private val app: AppState) {
         }
     }
 
-    private suspend fun videoB(config: String, async: Boolean, other: Boolean, full: Boolean = false, half: String? = null) {
+    private suspend fun videoB(config: String, async: Boolean, other: Boolean, full: Boolean = false, half: String? = null, codec: String? = null, even: Boolean? = null) {
         val b = picks.b ?: throw PerfSkip("no 60 fps test video was found")
         if (async && !app.player.canAsyncDecode) throw PerfSkip("Smoother video decoding does not exist on this Android version")
         if (other && !app.player.canPickSurface) throw PerfSkip("the choice of video picture does not exist on this Android version")
@@ -610,6 +614,9 @@ class PerfTest(private val app: AppState) {
         app.player.setTextureSurface(texture)
         // 60 fps on the sharper picture: every picture, every second one, or what Settings says (automatic: it may switch on after a few seconds)
         app.player.setHalfRate(half ?: store.settings.value.halfRate)
+        // the codec this part plays (as a codec picked in the video's own menu: the faster-decoder rule leaves it alone) and the picture timing
+        app.playback.codecFor = codec?.let { b to it }
+        app.player.setEvenTiming(even ?: store.settings.value.evenTiming)
         app.stack.clear(); app.stack.add(page)
         delay(1000)
         val t0 = Sys.monoMs()
@@ -624,6 +631,7 @@ class PerfTest(private val app: AppState) {
             record(if (full) "Video B (60 fps) full screen" else "Video B (60 fps) in the video page", b, config, t0, null, first, note)
             if (full) runCatching { app.setFull(false) }
             closeVideo()
+            app.playback.codecFor = null
         }
     }
 
@@ -782,6 +790,8 @@ class PerfTest(private val app: AppState) {
             app.player.setAsyncDecode(s.asyncDecode)
             app.player.setTextureSurface(s.textureSurface)
             app.player.setHalfRate(s.halfRate)
+            app.player.setEvenTiming(s.evenTiming)
+            app.playback.codecFor = null
         }
         runCatching { app.perfBars?.invoke(true) }
         store.quiet = false
@@ -832,6 +842,12 @@ class PerfTest(private val app: AppState) {
                 .append("; hide the tabs while scrolling ").append(if (set.autoHideNav) "on" else "off")
                 .append("; smoother video decoding ").append(if (set.asyncDecode) "on" else "off")
                 .append("; sharper video picture ").append(if (set.textureSurface) "on (TextureView)" else "off (SurfaceView)")
+                .append("; 60 fps videos ").append(when (set.halfRate) { HalfRate.ON -> "every second picture"; HalfRate.OFF -> "every picture"; else -> "automatic" })
+                .append("; even picture timing ").append(if (set.evenTiming) "on" else "off")
+                .append("; faster decoder for 60 fps ").append(if (set.fastDecoder60) "on" else "off")
+                .append("; ambient mode ").append(if (set.ambient) "on" else "off")
+                .append("; captions ").append(if (set.captions) "on" else "off")
+                .append("; hide the bars ").append(if (set.hideBars) "on" else "off")
                 .append("; scroll boost ").append(when (set.scrollBoost) { null -> "automatic (" + (if (platform.lowRam) "on" else "off") + " on this device)"; true -> "on"; false -> "off" })
                 .append("; DeArrow ").append(if (set.dearrow) "on" else "off")
                 .append("; smart downloads ").append(if (set.smartDownloads) "on" else "off")

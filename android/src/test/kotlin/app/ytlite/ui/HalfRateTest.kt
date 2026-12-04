@@ -101,12 +101,12 @@ class HalfRateTest {
 
     @Test fun the_hold_gets_a_window_to_take_hold_before_it_is_judged() {
         val h = HalfRate()
-        val (t, f) = run(h, drawn = 36.0, seconds = 10)
+        // the hold starts at 6.5 s (baseline 0.5 s, windows end 3.5 and 6.5 s); the window ending at 9.5 s is the clock climbing, the one at 12.5 s decides
+        var r = run(h, drawn = 36.0, seconds = 7)
         assertTrue(h.boost)
-        // one slow window while the clock climbs, then fast ones: not judged on the first
-        var r = run(h, drawn = 36.0, seconds = 3, startMs = t, startFrames = f)
+        r = run(h, drawn = 36.0, seconds = 3, startMs = r.first, startFrames = r.second)   // a slow window while the clock climbs
         assertFalse(h.active)
-        r = run(h, drawn = 58.0, seconds = 6, startMs = r.first, startFrames = r.second)
+        r = run(h, drawn = 58.0, seconds = 6, startMs = r.first, startFrames = r.second)   // then fast ones
         assertFalse(h.active)
         assertTrue(h.boost)
     }
@@ -146,13 +146,14 @@ class HalfRateTest {
 
     @Test fun a_pause_while_the_hold_is_on_makes_it_settle_again() {
         val h = HalfRate()
-        var (t, f) = run(h, drawn = 36.0, seconds = 10)
+        var r = run(h, drawn = 36.0, seconds = 7)
         assertTrue(h.boost)
-        run(h, drawn = 36.0, seconds = 3, startMs = t, startFrames = f).also { t = it.first; f = it.second }   // one window under the hold
-        h.tick(t, f, false, 60f, true)                                                                         // paused
+        r = run(h, drawn = 36.0, seconds = 3, startMs = r.first, startFrames = r.second)    // the window at 9.5 s: the clock climbing
+        h.tick(r.first, r.second, false, 60f, true)                                          // paused: the hold is let go
         // after the pause the first slow window is the clock climbing again: it must not end the hold
-        run(h, drawn = 36.0, seconds = 4, startMs = t, startFrames = f)
+        run(h, drawn = 36.0, seconds = 4, startMs = r.first, startFrames = r.second)
         assertFalse(h.active)
+        assertTrue(h.boost)
     }
 
     @Test fun the_on_mode_is_half_from_the_start_and_says_so() {
