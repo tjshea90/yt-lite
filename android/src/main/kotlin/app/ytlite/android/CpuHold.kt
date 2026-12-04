@@ -20,6 +20,8 @@ import android.os.SystemClock
  */
 object CpuHold {
     private const val CAP_NS = 40_000_000_000L
+    /** a 60 fps video's hold (the second step of the ladder in HalfRate) may run longer: it ends with the video, a pause, or the system's call to save power */
+    private const val VIDEO_CAP_NS = 15L * 60_000_000_000L
     /** a flick is often followed by another, and a clock that fell back takes a while to climb again: the boost outlasts the scroll a little */
     private const val TAIL_MS = 400L
     /** the thread looks at the power state when it starts and then this often (its own work, not the main thread's) */
@@ -32,6 +34,8 @@ object CpuHold {
     /** the test's hold ([set]) and the scroll boost ([scroll]): the thread runs while either is on */
     @Volatile private var held = false
     @Volatile private var scrolling = false
+    /** the 60 fps ladder's hold ([video]) while a video that the window cannot keep up with plays */
+    @Volatile private var video = false
     /** the system's power service (read once on the first scroll; the thread asks it, never the main thread) */
     @Volatile private var power: PowerManager? = null
     @Volatile private var awayUntil = 0L
@@ -45,7 +49,7 @@ object CpuHold {
 
     @Synchronized private fun update(change: () -> Unit) {
         change()
-        if (!(held || scrolling)) { spinner = null; return }      // the thread sees this and ends
+        if (!(held || scrolling || video)) { spinner = null; return }      // the thread sees this and ends
         if (spinner?.isAlive == true) return                       // one at a time (a thread that ran out its 40 s, or gave way, is dead and does not count)
         val t = Thread({ spin(Thread.currentThread()) }, "perf-cpu-hold")
         t.isDaemon = true
@@ -56,12 +60,12 @@ object CpuHold {
     }
 
     private fun spin(me: Thread) {
-        val end = System.nanoTime() + CAP_NS
+        val begin = System.nanoTime()
         var look = 0L                      // the first look is at once
         var x = 1.0
-        while (spinner === me && (held || scrolling)) {
+        while (spinner === me && (held || scrolling || video)) {
             val now = System.nanoTime()
-            if (now >= end) break
+            if (now - begin >= if (video) VIDEO_CAP_NS else CAP_NS) break
             if (now >= look) {
                 look = now + LOOK_NS
                 // only the boost gives way to power saver and to the system's call to cool down; the test's hold is an experiment that asked for it
@@ -76,6 +80,19 @@ object CpuHold {
     private fun spare(): Boolean {
         val pm = power ?: return true
         return runCatching { !pm.isPowerSaveMode && pm.currentThermalStatus < PowerManager.THERMAL_STATUS_MODERATE }.getOrDefault(true)
+    }
+
+    /**
+     * The 60 fps ladder's hold: [on] while the video plays and HalfRate says the processor should be held, off when it stops, pauses or the ladder moves on.
+     * Gives way to power saver and to the system's call to cool down like the scroll boost. May be called often with the same value (the player's clock).
+     */
+    fun video(on: Boolean, c: Context) {
+        if (video == on) return
+        if (on) {
+            if (power == null) power = c.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            if (SystemClock.elapsedRealtime() < awayUntil) return
+        }
+        update { video = on }
     }
 
     /**

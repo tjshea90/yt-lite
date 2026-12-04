@@ -369,6 +369,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private fun statHow(): String = listOf(
         statCodecRule,
         if (textureOn && evenTiming && (exo.videoFormat?.frameRate ?: 0f) >= HalfRate.MIN_FPS) "even picture timing (${even.summary()})" else "",
+        halfRate.history().let { if (it.isEmpty()) "" else "60 fps ladder: $it" },
     ).filter { it.isNotEmpty() }.joinToString("; ")
 
     private val rateTaken = java.util.concurrent.ConcurrentHashMap<String, Int>()
@@ -581,8 +582,10 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 sync()
                 // the same clock: does the screen draw as many pictures as the video has? (HalfRate; nothing extra wakes up for it)
                 halfRate.tick(android.os.SystemClock.elapsedRealtime(), FrameStats.framesDrawn(), exo.isPlaying, exo.videoFormat?.frameRate ?: 0f, textureOn)
+                CpuHold.video(halfRate.boost && exo.isPlaying && textureOn, ctx)
                 delay(500)
             }
+            CpuHold.video(false, ctx)       // paused, ended or stopped: the 60 fps ladder's hold goes with it
             sync()
         }
     }
@@ -624,6 +627,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
 
     private fun loadNow(s: Stream, o: PlayOptions) {
         halfRate.reset()
+        CpuHold.video(false, ctx)
         // the same video again (fresh stream URLs) keeps the language you picked
         val audioLang = exo.trackSelectionParameters.preferredAudioLanguages.firstOrNull()?.takeIf { stream?.id == s.id }
         stream = s
