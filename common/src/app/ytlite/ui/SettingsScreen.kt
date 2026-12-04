@@ -557,6 +557,11 @@ private fun SettingsRows(
             val opts = listOf("" to tr("Automatic"), "h264" to "H.264 (AVC)", "vp9" to "VP9", "av1" to "AV1")
             Choice(tr("Video codec"), opts.firstOrNull { it.first == s.codec }?.second ?: tr("Automatic"), opts) { c -> val was = s.codec; set { it.copy(codec = c) }; if (c != was) app.playback.settingsChanged(keepHeight = true) }
         }
+        r.row("quality", tr("Faster decoder for 60 fps videos") + " 60 fps 720p60 h264 vp9 decoder codec smooth") {
+            Toggle(tr("Faster decoder for 60 fps videos"), tr("A 60 frames-a-second video uses the codec whose decoder has room to spare. On this kind of tablet that is H.264: its decoder has more than twice the room of the VP9 one at 720p60, and YouTube gives H.264 more data per second, so the picture is as sharp or sharper. Off: the codec above is used for every video. A codec picked in a video's own menu is never changed."), s.fastDecoder60) { b ->
+                set { it.copy(fastDecoder60 = b) }; app.playback.settingsChanged(keepHeight = true)
+            }
+        }
         r.row("quality", tr("Sound quality") + " audio opus m4a aac bitrate") {
             val opts = listOf("" to tr("Best"), "opus" to "Opus", "m4a" to "M4A (AAC)", "low" to tr("Data saver"))
             Choice(tr("Sound quality"), opts.firstOrNull { it.first == s.audioQuality }?.second ?: tr("Best"), opts) { c -> val was = s.audioQuality; set { it.copy(audioQuality = c) }; if (c != was) app.playback.settingsChanged(keepHeight = true) }

@@ -143,6 +143,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             earlyUsTotal = if (c != null && offsets > 0) c.totalVideoFrameProcessingOffsetUs else 0, earlyCount = offsets,
             surface = statSurface,
             leftOut = halfRate.wants(exo.videoFormat?.frameRate ?: 0f, textureOn),
+            how = statHow(),
         )
     }
 
@@ -343,6 +344,28 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             }
         }
     }
+
+    @Volatile private var statCodecRule = ""
+
+    /** how this video was played, for the report: the pieces are added by the codec rule here and (below) the picture timing and the 60 fps ladder */
+    private fun statHow(): String = listOf(statCodecRule).filter { it.isNotEmpty() }.joinToString("; ")
+
+    private val rateTaken = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /**
+     * How many frames a second the best hardware decoder of the format's codec says it manages at this size (0: it did not say). This is the number the
+     * report prints as "VP9 68 fps at 720p" (the tablet: H.264 145, VP9 68).
+     */
+    private fun decoderRate(f: Format): Int {
+        val type = when (f.codecFamily) { "av1" -> "video/av01"; "vp9" -> "video/x-vnd.on2.vp9"; "h264" -> "video/avc"; else -> return 0 }
+        if (f.width <= 0 || f.height <= 0) return 0
+        return rateTaken.getOrPut("$type ${f.width}x${f.height}") {
+            limits(type).maxOfOrNull { v -> v?.let { runCatching { it.getSupportedFrameRatesFor(f.width, f.height).upper.toInt() }.getOrNull() } ?: 0 } ?: 0
+        }
+    }
+
+    /** a fast picture whose decoder is busy more than two thirds of the time at its rate: [Quality.plan] looks for another codec (see [Quality.Plan]) */
+    private fun busyDecoder(f: Format): Boolean = f.fps > 30 && decoderRate(f).let { it in 1 until f.fps * 3 / 2 }
 
     /** a 10-bit picture (VP9 profile 2, 10-bit AV1: YouTube's "HDR" formats), from its codec string ("vp09.02.…", "av01.0.12M.10") */
     private fun tenBit(f: Format): Boolean {
@@ -593,7 +616,12 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         st.value = PlayerState(videoId = s.id, buffering = true, speed = o.speed, captions = caption, captionsTranslated = translateTo)
         // Settings → Default video quality: the video starts at it, or at the next best one it has, pinned (no ramp-up from a low quality) with the
         // most bits at that size; "Auto" in the quality menu lets it adapt to the connection up to it again
-        plan = if (o.quality >= 0 && !s.live && s.video.isNotEmpty()) Quality.plan(s.video, familyOrder(o), o.quality, plays = ::decodes, fits = ::fitsScreen, preferPremium = o.codec.isEmpty()) else null
+        plan = if (o.quality >= 0 && !s.live && s.video.isNotEmpty()) Quality.plan(s.video, familyOrder(o), o.quality, plays = ::decodes, fits = ::fitsScreen, preferPremium = o.codec.isEmpty(), slow = if (o.fastDecoder) ::busyDecoder else { _ -> false }) else null
+        // said in the report when the 60 fps rule moved the video to another codec (what the chosen one would have been is asked once more, without the rule)
+        statCodecRule = plan?.takeIf { o.fastDecoder && it.format.fps > 30 }?.let { p ->
+            val plain = Quality.plan(s.video, familyOrder(o), o.quality, plays = ::decodes, fits = ::fitsScreen, preferPremium = o.codec.isEmpty())
+            if (plain != null && plain.family != p.family) "${p.family.uppercase()} instead of ${plain.family.uppercase()} (its decoder manages ${decoderRate(plain.format)} frames a second at that size, the video has ${plain.format.fps})" else ""
+        } ?: ""
         val pin = plan?.format?.height ?: 0
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .setMinVideoSize(0, pin)

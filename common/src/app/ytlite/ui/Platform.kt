@@ -181,6 +181,8 @@ data class PlayOptions(
     val audioOnly: Boolean = false,
     /** the video codec to prefer where there is a choice: "" automatic, "h264", "vp9", "av1" */
     val codec: String = "",
+    /** a 60 frames-a-second picture whose decoder has no room to spare goes to the codec whose decoder has (Quality.plan's `slow`); off when the codec was picked for this video by hand */
+    val fastDecoder: Boolean = false,
     /** Settings → Sound quality: "" best, "opus", "m4a", "low" (see Dash.audioFor) */
     val audioQuality: String = "",
     /** for the system media controls */

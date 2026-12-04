@@ -55,6 +55,8 @@ data class PlaybackStats(
     val surface: String = "",
     /** every second picture was being left out on purpose at the end (HalfRate): the "skipped" count includes them */
     val leftOut: Boolean = false,
+    /** how the video was played, in words: the codec rule, the picture timing, the steps of the 60 fps ladder; empty when plain (the report prints it after "Played:") */
+    val how: String = "",
 ) {
     /** how long before its time a frame was ready, on average, in ms (near 0 or below: the decoder is struggling); null: not measured */
     val meanEarlyMs: Double? get() = if (earlyCount > 0) earlyUsTotal.toDouble() / earlyCount / 1000.0 else null
@@ -150,6 +152,7 @@ object PerfReport {
         val v = p.video ?: return listOf("The player could not say how it did.")
         val out = mutableListOf<String>()
         out += "Played: ${v.format.ifEmpty { "?" }}; decoder ${v.decoder.ifEmpty { "?" }}."
+        if (v.how.isNotEmpty()) out += "How: ${v.how}."
         p.firstPictureMs?.let { out += if (it >= 0) "First picture ${seconds(it)} after opening the video." else "No picture came." }
         out += "Stalls to buffer: ${v.stalls}" + if (v.stalls > 0) " (${v.stallMs} ms in all)." else "."
         val shown = (v.rendered + v.dropped).toLong()

@@ -149,4 +149,41 @@ class QualityTest {
         assertEquals("Best available", Quality.label(0))
         assertEquals("720p", Quality.label(720))
     }
+
+    // 60 frames a second: the codec whose decoder has room (the user's tablet: VP9 68 frames a second at 720p, H.264 145)
+    private val sixty = listOf(
+        f(480, 700, codec = "vp09.00.40.08", fps = 30), f(720, 3000, codec = "vp09.00.40.08", fps = 60, label = "720p60"),
+        f(480, 900), f(720, 4200, fps = 60, label = "720p60"),
+    )
+    private val vp9Busy: (Format) -> Boolean = { it.codecFamily == "vp9" && it.fps > 30 }
+
+    @Test fun aFastPictureGoesToTheCodecWhoseDecoderHasRoom() {
+        val p = Quality.plan(sixty, listOf("vp9", "h264"), 720, slow = vp9Busy)!!
+        assertEquals("h264", p.family)
+        assertEquals(60, p.format.fps)
+        assertEquals(4200_000, p.format.bitrate)
+    }
+
+    @Test fun withoutTheRuleTheChosenCodecStays() {
+        assertEquals("vp9", Quality.plan(sixty, listOf("vp9", "h264"), 720)!!.family)
+    }
+
+    @Test fun aDecoderWithRoomIsLeftAlone() {
+        assertEquals("vp9", Quality.plan(sixty, listOf("vp9", "h264"), 720, slow = { false })!!.family)
+    }
+
+    @Test fun aThirtyFrameVideoNeverMoves() {
+        // 480p exists at 30 only: the rule is about fast pictures
+        assertEquals("vp9", Quality.plan(sixty, listOf("vp9", "h264"), 480, slow = { true })!!.family)
+    }
+
+    @Test fun theOtherCodecMustKeepTheFrameRate() {
+        // H.264 has 720p at 30 only: a slower picture is no answer to a decoder that is busy
+        val only = listOf(f(720, 3000, codec = "vp09.00.40.08", fps = 60, label = "720p60"), f(720, 2500, fps = 30))
+        assertEquals("vp9", Quality.plan(only, listOf("vp9", "h264"), 720, slow = vp9Busy)!!.family)
+    }
+
+    @Test fun whenNoCodecHasRoomTheChosenOneStays() {
+        assertEquals("vp9", Quality.plan(sixty, listOf("vp9", "h264"), 720, slow = { true })!!.family)
+    }
 }

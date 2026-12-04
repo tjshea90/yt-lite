@@ -54,4 +54,11 @@ class SettingsTest {
         // encodeDefaults = false: a default value is not written, so a later change of the default reaches this install too
         assertEquals("{}", storeJson.encodeToString(Settings.serializer(), Settings()))
     }
+
+    @Test fun theFasterDecoderFor60FpsIsOnUnlessTheFileSaysOtherwise() {
+        assertTrue(Settings().fastDecoder60)
+        // a file from before 1.10.0 has no key: it gets the default
+        assertTrue(storeJson.decodeFromString(Settings.serializer(), """{"codec":"vp9"}""").fastDecoder60)
+        assertEquals(false, storeJson.decodeFromString(Settings.serializer(), """{"fastDecoder60":false}""").fastDecoder60)
+    }
 }

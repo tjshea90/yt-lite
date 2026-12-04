@@ -46,7 +46,7 @@ object Quality {
      */
     fun plan(
         video: List<Format>, order: List<String>, wanted: Int, plays: (Format) -> Boolean = { true },
-        fits: (Format) -> Boolean = { true }, preferPremium: Boolean = true,
+        fits: (Format) -> Boolean = { true }, preferPremium: Boolean = true, slow: (Format) -> Boolean = { false },
     ): Plan? {
         val all = video.filter { it.indexRange != null }
         if (all.isEmpty()) return null
@@ -61,7 +61,23 @@ object Quality {
         val premium = if (preferPremium) at.filter(::isPremium) else emptyList()
         if (premium.isNotEmpty()) return premium.maxWith(rank).let { Plan(it.codecFamily, it) }
         val family = order.firstOrNull { c -> at.any { it.codecFamily == c } } ?: at.first().codecFamily
-        return Plan(family, at.filter { it.codecFamily == family }.maxWith(rank))
+        val first = at.filter { it.codecFamily == family }.maxWith(rank)
+        return faster(at, order, first, rank, slow) ?: Plan(family, first)
+    }
+
+    /**
+     * A fast picture (above 30 frames a second) whose decoder has no room to spare ([slow]) goes to the first other codec of [order] that has the same
+     * size at the same frame rate or more and a decoder with room (a hardware VP9 decoder that manages 68 frames a second at 720p is busy 88 % of the time
+     * at 60; the H.264 one, 145, 41 %). Null: keep [first].
+     */
+    private fun faster(at: List<Format>, order: List<String>, first: Format, rank: Comparator<Format>, slow: (Format) -> Boolean): Plan? {
+        if (first.fps <= 30 || !slow(first)) return null
+        for (c in order) {
+            if (c == first.codecFamily) continue
+            val pick = at.filter { it.codecFamily == c && it.fps >= first.fps && !slow(it) }.maxWithOrNull(rank) ?: continue
+            return Plan(c, pick)
+        }
+        return null
     }
 
     private fun isPremium(f: Format) = f.qualityLabel.contains("Premium", true)
