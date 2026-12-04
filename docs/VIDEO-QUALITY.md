@@ -83,7 +83,7 @@ Things to look at in the tablet's own Settings (names vary by maker; none verifi
 | B | Video codec = H.264 | the codec |
 | C | B + Compatible video picture ON (next video page) | the picture path |
 | D | quality 1080p, codec H.264 | bits per screen pixel (resolution) |
-The Screenshot button saves the decoder's own frame (PixelCopy at the video's size): if A's screenshot and C's screenshot look the same but the screen looks different, the difference is the display path, not the decode.
+The Screenshot button copies the frame off the surface at the video's own size (PixelCopy / `getBitmap`, `AndroidPlayer.screenshot`, not verified to be the raw decoder output on this chip): if A's and C's screenshots look alike but the screen looks different, the difference is probably the display path (scaler / colour conversion), not the decode.
 
 ## 6. Open (needs the user's go-ahead, nothing built)
 - Rank formats by `averageBitrate` and add "Prefer sharper (more data)" = H.264 at the highest size the hardware takes.
