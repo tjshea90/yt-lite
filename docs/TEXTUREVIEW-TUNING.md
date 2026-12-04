@@ -23,7 +23,7 @@ Every claim carries its basis: SOURCE (read in code or a document), OWN (from th
 - SOURCE (`EglManager.cpp`, `CanvasContext::computeDirtyRect`): HWUI redraws only the damaged region when the EGL driver lists `EGL_EXT_buffer_age` or `EGL_KHR_partial_update`
   (otherwise it keeps the buffer or discards it); a TextureView frame damages only the TextureView's bounds. UNKNOWN whether the MT8168 driver lists them: **1.9.0's report prints it**.
 - OWN (probe, 2026-12-04, JCr6cJwDHFw and LXb3EKWsInQ): for a 60 fps source YouTube offers 30 fps only at **480p and below**; every tier from 720p up is 60 fps only.
-- 1.9.0 answer: `HalfRate` (Settings -> Player -> "60 fps videos": Automatic / Every second picture / Every picture). The renderer leaves every second picture of a 60 fps video
+- 1.9.0 answer: `HalfRate` (Settings -> Player & playback -> "60 fps videos": Automatic / Every second picture / Every picture). The renderer leaves every second picture of a 60 fps video
   out (counted as *skipped*, not *dropped*), so the screen gets an even 30 a second at half the work. Automatic switches it on, for that video only, when the window is seen to
   draw under 80 % of the video's rate in two 3-second windows in a row (a faster screen, or fullscreen if it keeps up, never switches it). Only ever on the TextureView.
   NOT verified on the tablet: that 30 even looks smoother than 36 uneven to the eye. The Performance test now runs 60 fps video as every picture / every second picture / the other
@@ -82,21 +82,21 @@ Tags: SPEC = a vendor/Arm document, SRC = vendor kernel source (Amazon's Fire HD
 ## 5. What 1.9.0 changes, and what it deliberately does not
 Changed (each one measured or sourced above):
 1. **TextureView stays the default** (1.8.0) because it is sharper on this panel by the user's own test.
-2. **60 fps videos on the TextureView: "Automatic" leaves every second picture out** when the window cannot keep up (section 2). Settings -> Player -> 60 fps videos: Automatic / Every second picture / Every picture.
+2. **60 fps videos on the TextureView: "Automatic" leaves every second picture out** when the window cannot keep up (section 2). Settings -> Player & playback -> 60 fps videos: Automatic / Every second picture / Every picture.
 3. **The report grew the missing facts** (panel modes, GL driver, EGL/GL extensions, decoder colour formats, pictures shown per second, a full-screen 60 fps step, the A/B steps) so the next run settles what this document marks UNKNOWN.
 
 Looked at and left alone (and why):
 - **Quality plan.** "Best available" already limits the picture to 1.25x the panel's short side (600 px -> 720p) and pins the highest-bitrate stream of the chosen codec at that size. 720p is also the size where a TextureView's plain bilinear
   filter stays honest on the video page (2.13x down; 1080p would be 3.2x and alias). In full screen 720p is 1.25x down and 1080p 1.9x: 1080p would look finer there, but the size is chosen once per video and a 1080p60 stream
-  is at the hardware decoder's limit (64 fps), so I did not make 1080p the default. If you want it for 30 fps videos, pick 1080p in Settings -> Default video quality.
+  is at the hardware decoder's limit (64 fps), so I did not make 1080p the default. If you want it for 30 fps videos, pick 1080p in Settings -> Quality -> Default video quality.
 - **Codec.** Your Settings holds codec = VP9 (all three reports). For the same 720p, YouTube's H.264 has about 1.3x the bits of its VP9 (own probe), and the hardware H.264 decoder runs 2x faster (145 vs 68 fps).
-  More bits is sharper in principle; faster decode is cooler and cheaper. **Try Settings -> Video codec -> Automatic (H.264 first) and compare by eye on the same video.** I did not change a stored choice behind your back.
+  More bits is sharper in principle; faster decode is cooler and cheaper. **Try Settings -> Quality -> Video codec -> Automatic (on this low-RAM tablet: H.264 first) and compare by eye on the same video.** I did not change a stored choice behind your back.
 - **`setMaxVideoFrameRate(30)`, a bitrate cap, bigger buffers, `setOpaque`, reusing the SurfaceTexture** (section 3): wrong, no-ops, or contradicting your goal.
 - **Picture-in-picture:** Go devices disable it anyway and it costs nothing when unused; nothing to change.
 - **GPU clock:** an app cannot set it (MediaTek GED). The CPU spinner already used for scrolling (CpuHold) does not raise the GPU clock and is not used for video.
 - **HWC / MDP resize path, PQ engine:** closed vendor code; no app control. The only knob is the SurfaceView/TextureView choice, already made.
 
-## 6. How to read your next report (after installing 1.9.0 and running Settings -> Performance test)
+## 6. How to read your next report (after installing 1.9.0 and running Settings -> About -> Performance test)
 1. "Panel:" line: the real refresh rate and modes. If it lists more than one mode (e.g. 60 and 90), tell me.
 2. "Graphics driver:" lines: the Mali name (MC1 or MC2), and whether `EGL_EXT_buffer_age` / `EGL_KHR_partial_update` are present. If **missing**, the window repaints fully on every video frame; that is the first place to look for cost.
 3. 60 fps video steps: compare window frames per second and "Pictures shown" between "every picture drawn", "every second picture left out", and "the other video picture" (SurfaceView). If "every second picture" shows a steady ~30 and "every picture" ~36 uneven, Automatic is right.
