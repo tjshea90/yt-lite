@@ -45,18 +45,22 @@ internal class GlStats {
     /** pictures handed over after their own time */
     @Volatile var late = 0L; private set
 
-    fun reset(nowMs: Long) = synchronized(lock) {
-        stored = 0; next = 0; sinceMs = nowMs
-        drawn = 0; noWindow = 0; redrawn = 0; errors = 0; late = 0
+    fun reset(nowMs: Long) {
+        synchronized(lock) {
+            stored = 0; next = 0; sinceMs = nowMs
+            drawn = 0; noWindow = 0; redrawn = 0; errors = 0; late = 0
+        }
     }
 
     /** one picture drawn: the steps in microseconds and how far ahead of its time it went ([aheadUs] = null when it had no time) */
-    fun picture(updateUs: Int, drawUs: Int, swapUs: Int, aheadUs: Int?) = synchronized(lock) {
-        update[next] = updateUs; draw[next] = drawUs; swap[next] = swapUs
-        if (aheadUs != null) { ahead[next] = aheadUs; if (aheadUs < 0) late++ } else ahead[next] = Int.MIN_VALUE
-        next = (next + 1) % RING
-        if (stored < RING) stored++
-        drawn++
+    fun picture(updateUs: Int, drawUs: Int, swapUs: Int, aheadUs: Int?) {
+        synchronized(lock) {
+            update[next] = updateUs; draw[next] = drawUs; swap[next] = swapUs
+            if (aheadUs != null) { ahead[next] = aheadUs; if (aheadUs < 0) late++ } else ahead[next] = Int.MIN_VALUE
+            next = (next + 1) % RING
+            if (stored < RING) stored++
+            drawn++
+        }
     }
 
     fun noWindowPicture() { noWindow++ }
@@ -80,7 +84,7 @@ internal class GlStats {
             sb.append("; each picture, median / 90 % under / worst, in ms: taking it from the decoder ${steps(update, stored)}, drawing it ${steps(draw, stored)}, handing it to the screen ${steps(swap, stored)}")
             val timed = (0 until stored).filter { ahead[it] != Int.MIN_VALUE }
             if (timed.isNotEmpty()) {
-                val mean = timed.sumOf { ahead[it].toLong() } / timed.size / 1000.0
+                val mean = timed.sumOf { ahead[it].toLong() }.toDouble() / timed.size / 1000.0
                 sb.append("; handed over ${String.format(Locale.US, "%.1f", mean)} ms before its time on average, $late of them after their time")
             }
         }
