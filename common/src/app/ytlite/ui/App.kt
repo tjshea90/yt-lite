@@ -393,7 +393,11 @@ private fun Shell(app: AppState) {
                     }
                     val last = app.playback.video ?: app.store.lib.state.collectAsState().value.hist.firstOrNull()?.video()
                     if (last != null) SmallRailItem(Sym.History.outline, tr("Resume"), cur is Screen.Watch) {
-                        if (app.playback.video?.id == last.id) app.go(Screen.Watch(last.id)) else app.watch(last)
+                        if (app.playback.video?.id == last.id) {
+                            // the player may have been stopped under the page (the app was swiped away): load the video again where it stood
+                            app.playback.revive(autoplay = true)
+                            app.go(Screen.Watch(last.id))
+                        } else app.watch(last)
                     }
                     SmallRailItem(Sym.Settings.outline, tr("Settings"), cur == Screen.Settings) { app.go(Screen.Settings) }
                     // the video page has no top bar, so search sits here too

@@ -274,6 +274,9 @@ class MainActivity : ComponentActivity() {
         // the picture is loaded again while the app is on the screen
         tube.platform.appOnScreen = true
         FrameStats.attach(window)
+        // the service stops the player when the app is swiped away, but the process and the video page outlive that: load the video again where
+        // it stood (paused), so the play button and the picture are not left dead (does nothing when the player is in use)
+        state.playback.revive(autoplay = false)
         // opening the app again (it often stays alive in the background): the YouTube fixes, at most once a day
         state.checkForUpdates()
     }
@@ -357,8 +360,10 @@ class MainActivity : ComponentActivity() {
         // a fling that was under way when the app went away never reports its end (Compose pauses its frames meanwhile): the processor is let go here
         CpuHold.scroll(false, applicationContext)
         // the resume point is kept every 15 s while a video plays: bring it up to the second before the files are written
-        state.playback.saveResume()
-        state.store.flush()
+        Slow.time("saving the library when the app left the screen") {
+            state.playback.saveResume()
+            state.store.flush()
+        }
         // background play is off: pause when the app goes away (but not into picture-in-picture)
         // (music always keeps playing, as a music app does)
         if (!state.store.settings.value.backgroundPlay && !state.pip && !state.playback.music) state.platform.player.pause()

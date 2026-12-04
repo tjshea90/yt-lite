@@ -326,6 +326,7 @@ class AndroidPlatform(private val app: Application) : Platform {
         }
         if (playerLazy.isInitialized()) sb.append(androidPlayer.stats())
         sb.append(FrameStats.report())
+        sb.append(Slow.report())
         val decoders = android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos.filter { !it.isEncoder }
         for ((label, type) in listOf("H.264" to "video/avc", "VP9" to "video/x-vnd.on2.vp9", "AV1" to "video/av01", "HEVC" to "video/hevc")) {
             val of = decoders.filter { c -> c.supportedTypes.any { it.equals(type, true) } }

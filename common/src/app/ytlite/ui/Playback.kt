@@ -385,6 +385,28 @@ class Playback(private val app: AppState) {
         start(s, posMs / 1000, autoplay)
     }
 
+    /**
+     * Where [revive] would start, in ms, or null when there is nothing to bring back: this screen still has a video and its stream, nothing is loading
+     * or failed, it is no live stream, and the player is IDLE on this very video (the service stops it when the app is swiped away, but the process
+     * and this state outlive that, so the page showed the video with a play button that did nothing: "it doesn't load").
+     * The player's own position wins when it moved, else the saved one.
+     */
+    fun reviveAt(): Long? {
+        val v = video ?: return null
+        val s = stream ?: return null
+        if (loading || error != null || s.live || s.video.isEmpty()) return null
+        val st = player.state.value
+        if (!st.idle || st.videoId != v.id) return null
+        if (st.positionMs > 0) return st.positionMs
+        return if (music) 0L else (store.position(v.id) ?: 0L) * 1000
+    }
+
+    /** loads the video this screen shows again where it stood when the player was stopped under it; [autoplay] false: paused there (the app only came back on screen) */
+    fun revive(autoplay: Boolean) {
+        val at = reviveAt() ?: return
+        replay(at, autoplay)
+    }
+
     private fun start(s: Stream, startSec: Long?, autoplay: Boolean = true) {
         val set = store.settings.value
         val choice = captionChoice(s)

@@ -22,6 +22,7 @@ import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -68,6 +69,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -223,6 +226,10 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         .setHandleAudioBecomingNoisy(true)
+        // a video surface that is attached or taken away makes the MAIN thread wait for the player's own thread (2 s by default, and the page, the
+        // fullscreen and the mini player each swap it, up to four times in a move): a decoder that is slow to let go froze the screen for seconds and
+        // the system's "isn't responding" dialog came up. 1 s: if the player does not answer by then it fails with a timeout, which recover() mends
+        .setDetachSurfaceTimeoutMs(1_000)
         // while it plays (and only then): the CPU stays awake and the Wi-Fi at full power, so background play with the screen off doesn't run dry
         // when a small tablet naps between two reads of the network (the lock is let go on pause, and WAKE_LOCK is in the manifest)
         .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -534,7 +541,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         }
     }
 
-    override fun load(s: Stream, o: PlayOptions) {
+    override fun load(s: Stream, o: PlayOptions) = Slow.time("loading a video into the player") { loadNow(s, o) }
+
+    private fun loadNow(s: Stream, o: PlayOptions) {
         // the same video again (fresh stream URLs) keeps the language you picked
         val audioLang = exo.trackSelectionParameters.preferredAudioLanguages.firstOrNull()?.takeIf { stream?.id == s.id }
         stream = s
@@ -779,7 +788,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
 
     @Composable
     override fun View(modifier: Modifier) {
-        val s by state.collectAsState()
+        // only the flag the view needs: the whole state changes twice a second while a video plays, and every change would run `update` again
+        val playing by remember(state) { state.map { it.playing }.distinctUntilChanged() }.collectAsState(state.value.playing)
         AndroidView(
             factory = { c ->
                 // A SurfaceView everywhere, since M5 (the Mali-G52 tablet): the decoder writes into a layer of its own that the screen's
@@ -814,11 +824,11 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             update = { v ->
                 // the controls are drawn in Compose (PlayerControls.kt), the same on every screen
                 v.useController = false
-                if (v.player !== exo) v.player = exo
-                v.keepScreenOn = s.playing
+                if (v.player !== exo) Slow.time("attaching the video surface") { v.player = exo }
+                v.keepScreenOn = playing
             },
             onRelease = { v ->
-                v.player = null
+                Slow.time("taking the video surface away") { v.player = null }
                 views -= v
                 if (view === v) { view = null; captions = null }
             },
