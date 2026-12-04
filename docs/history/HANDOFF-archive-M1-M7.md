@@ -1,6 +1,6 @@
 # HANDOFF archive, M1 to M7 (history moved out of HANDOFF.md on 2026-12-04, task M10)
 
-Why this file exists: `HANDOFF.md` had grown to 152 KB and every cold-resume session read all of it. The finished history was moved here WORD FOR WORD:
+Why this file exists: `HANDOFF.md` had grown to 153 KB and every cold-resume session read all of it. The finished history was moved here WORD FOR WORD:
 nothing below was rewritten, shortened or re-dated; only the five part headings, the one bracketed note and this introduction are new. Nothing in this file is a to-do: the open work is in
 `HANDOFF.md` under `## NEXT STEPS`. Read this file only to find out why something was done, what a number was, or what an old plan said.
 
