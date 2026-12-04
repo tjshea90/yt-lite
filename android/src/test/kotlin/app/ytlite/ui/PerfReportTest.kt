@@ -330,6 +330,26 @@ class PerfReportTest {
         assertTrue(uneven, uneven.contains("200 frames drawn"))
     }
 
+    @Test fun a_plain_part_that_drew_far_fewer_frames_is_set_aside_and_the_rest_is_still_compared() {
+        // the 1.12.0 report of the user's finger: 591 / 639 / 424 frames, 7.2 / 2.3 / 7.3 % over 33 ms; the first version refused all three because 424 is 66 % of 639
+        val real = PerfReport.scrollComparisons(listOf(
+            finger(PerfTitles.FINGER_PLAIN, 591, 43, 1006), finger(PerfTitles.FINGER_BOOSTED, 639, 15, 2001), finger(PerfTitles.FINGER_PLAIN_AGAIN, 424, 31, 886),
+        )).single()
+        assertTrue(real, real.contains("clearly fewer frames missed a refresh than the time without it that drew about as many frames (591): it helps under a finger too."))
+        assertTrue(real, real.contains("The other part without the boost drew 424 frames, too different to be set beside it, and missed 7.3 % over 33 ms: about what the part it is compared with missed, so your flicks varied little"))
+        assertFalse(real, real.contains("cannot be compared fairly") || real.contains("both times"))
+        // a plain part that drew fewer frames AND missed a different share says that the variation is not known
+        val odd = PerfReport.scrollComparisons(listOf(
+            finger(PerfTitles.FINGER_PLAIN, 591, 43, 1006), finger(PerfTitles.FINGER_BOOSTED, 639, 15, 2001), finger(PerfTitles.FINGER_PLAIN_AGAIN, 424, 12, 886),
+        )).single()
+        assertTrue(odd, odd.contains("missed 2.8 % over 33 ms: not what the part it is compared with missed, so how much your flicks vary from one time to the next is not known."))
+        // no part alike at all: still refused, with the range of all three
+        val none = PerfReport.scrollComparisons(listOf(
+            finger(PerfTitles.FINGER_PLAIN, 300, 20, 1006), finger(PerfTitles.FINGER_BOOSTED, 639, 15, 2001), finger(PerfTitles.FINGER_PLAIN_AGAIN, 424, 31, 886),
+        )).single()
+        assertTrue(none, none.contains("The parts drew different numbers of frames (300 to 639)"))
+    }
+
     @Test fun with_one_part_without_the_boost_it_is_not_called_both_times() {
         val one = PerfReport.scrollComparisons(listOf(finger(PerfTitles.FINGER_PLAIN, 500, 60, 1000), finger(PerfTitles.FINGER_BOOSTED, 520, 15, 1900))).single()
         assertTrue(one, one.contains("clearly fewer frames missed a refresh than the time without it (one part only, so how much your flicks differ from one time to the next is not known): it helps under a finger too."))

@@ -363,8 +363,9 @@ object PerfReport {
      * The last step, a person's own finger on the list: a part with the boost forced off, one on, one off again (the second "off" is what one
      * person's flicks vary by from one time to the next). Whether a real finger already gets a fast clock without the app's boost (the tablet's
      * own touch boost, or just a steady load) shows in the clock of the parts without it, and decides whether the app's boost is needed at all.
-     * A verdict about the boost is given only when the parts drew a similar number of frames (a list that moved much less in one part is not the
-     * same test), and says "both times" only when there were two parts without it. [top] is the highest clock any part of the report saw.
+     * A verdict about the boost is given only against the parts without it that drew a similar number of frames (a list that moved much less in one part
+     * is not the same test): a plain part that drew far fewer is set aside, and said so with its own share, which shows how much one person's flicks vary.
+     * "Both times" is said only when two parts without it were compared. [top] is the highest clock any part of the report saw.
      */
     private fun fingerComparison(part: (String) -> PerfPhase?, share: (PerfPhase) -> String, mhz: (PerfPhase) -> Int, top: Int): String? {
         val off1 = part(PerfTitles.FINGER_PLAIN)
@@ -377,19 +378,36 @@ object PerfReport {
         val told = parts.joinToString("; ") { "${it.first} (${it.second.seconds} s): ${share(it.second)}, ${it.second.frames!!.frames} frames drawn${clock(it.second)}" }
         val offs = listOfNotNull(off1, off2)
         val drawn = parts.map { it.second.frames!!.frames }
-        val similar = drawn.min() * 10L >= drawn.max() * 7L
+        // only a part that drew about as many frames as the boosted one (the fewest at least 70 % of the most) was the same test as it. The 1.12.0 report of a
+        // real finger had 591 / 639 / 424 frames: the first plain part and the boosted one were alike, the second plain part was not, and the verdict was refused for
+        // all three although the two plain parts agreed (7.2 and 7.3 % over 33 ms against 2.3 % with the boost)
+        fun alike(a: Long, b: Long) = minOf(a, b) * 10L >= maxOf(a, b) * 7L
+        val alikeOffs = if (on == null) offs else offs.filter { alike(it.frames!!.frames, on.frames!!.frames) }
         val verdict = if (on != null && gaveWay(on)) {
             "The tablet was on power saver or had been told to cool down in the part with the boost: the boost stays off then, by design, so that part is not a test of it."
+        } else if (on != null && offs.isNotEmpty() && alikeOffs.isEmpty()) {
+            "The parts drew different numbers of frames (${drawn.min()} to ${drawn.max()}): the list moved much more in some than in others, so they cannot be compared fairly."
         } else if (on != null && offs.isNotEmpty()) {
             val a = on.frames!!.over33Tenths
-            val low = offs.minOf { it.frames!!.over33Tenths }
-            val high = offs.maxOf { it.frames!!.over33Tenths }
-            val than = if (offs.size >= 2) "both times without it" else "the time without it (one part only, so how much your flicks differ from one time to the next is not known)"
+            val low = alikeOffs.minOf { it.frames!!.over33Tenths }
+            val high = alikeOffs.maxOf { it.frames!!.over33Tenths }
+            val than = when {
+                alikeOffs.size >= 2 -> "both times without it"
+                offs.size == 1 -> "the time without it (one part only, so how much your flicks differ from one time to the next is not known)"
+                else -> "the time without it that drew about as many frames (${alikeOffs[0].frames!!.frames})"
+            }
+            // a part without the boost that was left out of the comparison for its frame count still says how much one person's flicks vary
+            val rest = offs.filter { it !in alikeOffs }.joinToString("") { o ->
+                val t = o.frames!!.over33Tenths
+                val d = kotlin.math.abs(t - low)
+                " The other part without the boost drew ${o.frames!!.frames} frames, too different to be set beside it, and missed ${percent(o.frames!!.over33, o.frames!!.frames)} % over 33 ms: " +
+                    if (d <= 15 || d * 4 <= maxOf(t, low)) "about what the part it is compared with missed, so your flicks varied little from one time to the next here."
+                    else "not what the part it is compared with missed, so how much your flicks vary from one time to the next is not known."
+            }
             when {
-                !similar -> "The parts drew different numbers of frames (${drawn.min()} to ${drawn.max()}): the list moved much more in some than in others, so they cannot be compared fairly."
-                a * 10 <= low * 7 && low - a >= 20 -> "With the boost on, clearly fewer frames missed a refresh than $than: it helps under a finger too."
-                a * 10 >= high * 13 && a - high >= 20 -> "With the boost on, clearly more frames missed a refresh than without it: here it did not help."
-                else -> "No clear difference between with and without the boost (one person's flicks differ from one time to the next, so only a big difference counts)."
+                a * 10 <= low * 7 && low - a >= 20 -> "With the boost on, clearly fewer frames missed a refresh than $than: it helps under a finger too.$rest"
+                a * 10 >= high * 13 && a - high >= 20 -> "With the boost on, clearly more frames missed a refresh than without it: here it did not help.$rest"
+                else -> "No clear difference between with and without the boost (one person's flicks differ from one time to the next, so only a big difference counts).$rest"
             }
         } else ""
         val clocks = offs.map { mhz(it) }.filter { it > 0 }

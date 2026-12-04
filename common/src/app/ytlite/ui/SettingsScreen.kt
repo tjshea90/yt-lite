@@ -708,7 +708,7 @@ private fun SettingsRows(
             }
         }
         r.row("about", tr("Performance test") + " speed smooth frames benchmark measure report") {
-            SItem(tr("Performance test"), tr("The app tests itself for about 14 minutes (scrolling, two videos) and writes one report to send to Claude, for tuning it to this tablet. Nothing is added to your history.")) { app.perf.asking = true }
+            SItem(tr("Performance test"), tr("The app tests itself for about 10 minutes (scrolling, two videos) and writes one report to send to Claude, for tuning it to this tablet. Nothing is added to your history.")) { app.perf.asking = true }
         }
         r.row("about", tr("Disclaimer")) { SItem(tr("Disclaimer"), tr("YT Lite is independent, free, open-source software (GPL-3.0, a modified copy of TubeHaus by biolend83), not affiliated with YouTube or Google. It doesn't host any videos and comes with no warranty. Downloaded videos are for your own viewing: sharing or re-uploading them is your own responsibility. Use it in line with your local laws and the terms of the services it connects to.")) {} }
         if (q.isNotEmpty() && r.count == 0) item { Empty(tr("No setting matches \"{q}\"").replace("{q}", q)) }
