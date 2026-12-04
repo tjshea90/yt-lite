@@ -44,11 +44,13 @@ internal class GlStats {
     @Volatile var errors = 0L; private set
     /** pictures handed over after their own time */
     @Volatile var late = 0L; private set
+    /** pictures that carried a time too far from the clock to be right (shown at once instead of at that time) */
+    @Volatile var unstamped = 0L; private set
 
     fun reset(nowMs: Long) {
         synchronized(lock) {
             stored = 0; next = 0; sinceMs = nowMs
-            drawn = 0; noWindow = 0; redrawn = 0; errors = 0; late = 0
+            drawn = 0; noWindow = 0; redrawn = 0; errors = 0; late = 0; unstamped = 0
         }
     }
 
