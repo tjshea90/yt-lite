@@ -252,7 +252,8 @@ internal class GlPicture(private val dir: File, private val onFailed: (String) -
             val t3 = System.nanoTime()
             if (!swapped) { onSwapFailed(); return }
             stats.picture(((t1 - t0) / 1000L).toInt(), ((t2 - t1) / 1000L).toInt(), ((t3 - t2) / 1000L).toInt(), if (stamped) (delta / 1000L).coerceIn(-1_000_000L, 1_000_000L).toInt() else null)
-            if (!firstDone) { firstDone = true; checkGl("drawing the first picture"); guardOn = false; guard(false) }
+            // (the marker stays until a first picture has been drawn without a GL error: a driver that only complains is not a crash, and three complaints in a row end in fail())
+            if (!firstDone) { checkGl("drawing the first picture"); firstDone = true; guardOn = false; guard(false) }
             fails = 0
         } catch (e: Throwable) {
             stats.error()
