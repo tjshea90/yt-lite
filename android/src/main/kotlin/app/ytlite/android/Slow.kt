@@ -1,7 +1,5 @@
 package app.ytlite.android
 
-import android.os.SystemClock
-
 /**
  * Main-thread work that took long, for the report ("the app is not responding" came up on the tablet and left no trace).
  *
@@ -17,11 +15,11 @@ object Slow {
     private var count = 0
 
     inline fun <T> time(what: String, block: () -> T): T {
-        val t0 = SystemClock.elapsedRealtime()
+        val t0 = System.nanoTime()
         try {
             return block()
         } finally {
-            note(what, SystemClock.elapsedRealtime() - t0)
+            note(what, (System.nanoTime() - t0) / 1_000_000L)
         }
     }
 
