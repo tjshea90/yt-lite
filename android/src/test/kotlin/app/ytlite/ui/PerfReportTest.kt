@@ -414,4 +414,24 @@ class PerfReportTest {
         assertNull(PerfReport.bridgeLine(listOf(PerfPhase("no profile", 12, scrolling = true))))
         assertTrue(PerfReport.bridgeLine(listOf(profiled("p", 500, 300, 50)))!!.contains("took 10.0 % of the UI thread's time (16.6 % of its busy time)"))
     }
+
+    @Test fun the_pictures_shown_are_counted_against_the_videos_frame_rate_on_a_texture_view_only() {
+        // the 1.5.0 report, part 23: a 60 fps video, 1714 window frames in 47 s = 36 a second, 0 dropped by the decoder
+        val tex = video(2737, 0).copy(surface = "TextureView (sharper picture: the GPU draws every frame)")
+        val slow = PerfPhase("Video B", 47, frames = FrameTimes(frames = 1714, avgMs = 34), video = tex, videoId = "abcdefghijk")
+        val line = PerfReport.shownLine(slow)!!
+        assertTrue(line, line.startsWith("Pictures shown: at most about 36 a second against the video's 60"))
+        assertTrue(line, line.contains("the screen showed fewer pictures than the video has (the decoder dropped 0)"))
+        assertTrue("it is part of the report", PerfReport.phase(1, slow).contains(line))
+        // a screen that keeps up says no more than the numbers
+        val fine = slow.copy(frames = FrameTimes(frames = 2800, avgMs = 14))
+        assertEquals("Pictures shown: at most about 60 a second against the video's 60.", PerfReport.shownLine(fine))
+        // on a SurfaceView the window does not redraw per video frame: its frame count says nothing about the pictures
+        assertNull(PerfReport.shownLine(slow.copy(video = tex.copy(surface = "SurfaceView (the screen's hardware composes it)"))))
+        assertNull(PerfReport.shownLine(slow.copy(video = tex.copy(surface = ""))))
+        // nothing to say without window frames, a length of time or a frame rate in the format
+        assertNull(PerfReport.shownLine(slow.copy(frames = null)))
+        assertNull(PerfReport.shownLine(slow.copy(seconds = 0)))
+        assertNull(PerfReport.shownLine(slow.copy(video = tex.copy(format = "avc1 1280x720"))))
+    }
 }

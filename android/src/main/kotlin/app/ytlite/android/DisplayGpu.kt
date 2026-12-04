@@ -5,7 +5,6 @@ import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.GLES20
 import android.os.PowerManager
-import android.view.Display
 import android.view.WindowManager
 import java.util.concurrent.atomic.AtomicReference
 
@@ -84,7 +83,4 @@ object DisplayGpu {
             if (ctx != null && ctx != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(d, ctx)
         }
     }.getOrElse { "Graphics driver: could not be read (${it.javaClass.simpleName})\n" }
-
-    /** unused import guard for the Display type (the doc above names it) */
-    @Suppress("unused") private val displayType = Display::class
 }

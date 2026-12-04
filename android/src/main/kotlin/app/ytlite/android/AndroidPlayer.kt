@@ -133,6 +133,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             maxDroppedInARow = c?.maxConsecutiveDroppedBufferCount ?: 0,
             // how long before its time a frame was ready: near 0 or below on average = the decoder is struggling
             earlyUsTotal = if (c != null && offsets > 0) c.totalVideoFrameProcessingOffsetUs else 0, earlyCount = offsets,
+            surface = statSurface,
         )
     }
 

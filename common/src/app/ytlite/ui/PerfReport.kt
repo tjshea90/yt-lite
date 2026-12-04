@@ -51,6 +51,8 @@ data class PlaybackStats(
     /** the sum, in microseconds, of how long before its time each frame was ready, and how many frames it is the sum of */
     val earlyUsTotal: Long = 0,
     val earlyCount: Int = 0,
+    /** what the picture is drawn on ("TextureView ..." / "SurfaceView ..."): only a TextureView makes the window redraw once per shown video frame */
+    val surface: String = "",
 ) {
     /** how long before its time a frame was ready, on average, in ms (near 0 or below: the decoder is struggling); null: not measured */
     val meanEarlyMs: Double? get() = if (earlyCount > 0) earlyUsTotal.toDouble() / earlyCount / 1000.0 else null
@@ -157,6 +159,22 @@ object PerfReport {
         return out
     }
 
+    /**
+     * How many pictures the screen can have shown, against the video's own frame rate. On a TextureView the window is redrawn once per shown video frame, so its
+     * frame count over the part's time is the MOST the screen showed (other redraws count too). Lower than the video has: the decoder delivered them (it dropped
+     * none) but the graphics chip or the window could not draw them all, so they never reached the screen and the rest came unevenly. Null when it does not apply.
+     */
+    fun shownLine(p: PerfPhase): String? {
+        val v = p.video ?: return null
+        val f = p.frames ?: return null
+        if (!v.surface.startsWith("TextureView") || p.seconds <= 0 || f.frames <= 0) return null
+        val fps = Regex("""(\d+(?:\.\d+)?) fps""").find(v.format)?.groupValues?.get(1)?.toDoubleOrNull()?.takeIf { it > 0 } ?: return null
+        val shown = f.frames.toDouble() / p.seconds
+        val text = "Pictures shown: at most about ${shown.roundToInt()} a second against the video's ${fps.roundToInt()}"
+        return if (shown < fps * 0.9) "$text: the screen showed fewer pictures than the video has (the decoder dropped ${v.dropped}); the graphics chip or the window is the limit, and the pictures come unevenly."
+        else "$text."
+    }
+
     fun phase(n: Int, p: PerfPhase): String = buildString {
         append("== ").append(n).append(". ").append(p.title)
         if (p.config.isNotEmpty()) append(" [").append(p.config).append(']')
@@ -168,6 +186,7 @@ object PerfReport {
             if (p.video != null) append("The window meanwhile: ")
             frameLines(f).forEach { append(it).append('\n') }
         }
+        shownLine(p)?.let { append(it).append('\n') }
         p.steps?.let { append(it.line()).append('\n') }
         p.clocks?.let { append(it.line()).append('\n') }
         p.profile?.lines()?.forEach { append(it).append('\n') }

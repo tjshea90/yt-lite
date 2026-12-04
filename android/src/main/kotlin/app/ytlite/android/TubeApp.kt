@@ -318,6 +318,7 @@ class AndroidPlatform(private val app: Application) : Platform {
         sb.append("WebView: ").append(if (wv != null) wv.packageName + " " + wv.versionName else "none").append('\n')
         val dm = app.resources.displayMetrics
         sb.append("Screen: ").append(dm.widthPixels).append('x').append(dm.heightPixels).append(" at ").append(dm.densityDpi).append(" dpi\n")
+        sb.append(DisplayGpu.display(app)).append(DisplayGpu.gl())
         // this app's own memory (proportional set size): what the system counts against it, native engines and pictures included
         runCatching {
             val pm = am.getProcessMemoryInfo(intArrayOf(android.os.Process.myPid())).firstOrNull()
@@ -357,11 +358,13 @@ class AndroidPlatform(private val app: Application) : Platform {
             if (caps.isFeatureSupported(android.media.MediaCodecInfo.CodecCapabilities.FEATURE_SecurePlayback)) add("secure")
             if (Build.VERSION.SDK_INT >= 30 && caps.isFeatureSupported(android.media.MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency)) add("low-latency")
         }
+        // what the decoder can hand out (the format the graphics chip then has to read): 0x7f... values are the maker's own
+        val colours = caps.colorFormats.joinToString(" ") { "0x" + Integer.toHexString(it) }
         val points = if (Build.VERSION.SDK_INT >= 29) v?.supportedPerformancePoints?.joinToString(" ") { it.toString() } else null
         "  ${c.name}: ${fps(1280, 720)} fps at 720p, ${fps(1920, 1080)} fps at 1080p, level " +
             (if (top == null) "?" else if (avc) avcLevel(top) else "0x" + Integer.toHexString(top)) +
             ", up to ${caps.maxSupportedInstances} at once, " + (if (feats.isEmpty()) "no extras" else feats.joinToString("/")) +
-            (if (points.isNullOrEmpty()) "" else ", points $points") + "\n"
+            (if (points.isNullOrEmpty()) "" else ", points $points") + ", colour formats $colours\n"
     }.getOrDefault("")
 
     private fun avcLevel(l: Int) = when (l) {
