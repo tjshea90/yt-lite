@@ -37,4 +37,8 @@ class EvenReleaseTest {
         assertEquals(1_028L, EvenRelease.uptimeAt(1_000L, 28_300_000L))
         assertEquals(1_029L, EvenRelease.uptimeAt(1_000L, 28_500_000L))
     }
+
+    @Test fun atMostAFewPicturesAreHeldAtOnce() {
+        assertEquals(4, EvenRelease.MAX_HELD)
+    }
 }

@@ -26,6 +26,8 @@ internal class EvenRelease(private val vsyncNs: () -> Long) {
     companion object {
         /** under this much to wait there is nothing to even out: the picture goes as the stock renderer would send it */
         const val MIN_HOLD_NS = 2_000_000L
+        /** pictures held back at once, at most: the decoder needs free buffers to go on decoding (a SurfaceView's frames wait in the screen compositor, about 4 of them, without trouble) */
+        const val MAX_HELD = 4
         private const val STRIKES_MAX = 5
         private const val STRIKE_WINDOW_MS = 10_000L
 
@@ -49,6 +51,7 @@ internal class EvenRelease(private val vsyncNs: () -> Long) {
         private set
     private var strikes = 0
     private var strikeSince = 0L
+    private var pending = 0
     private var thread: HandlerThread? = null
     private var handler: Handler? = null
     /** how many pictures were handed over late, on time (held) since the process began; for the report */
@@ -73,8 +76,10 @@ internal class EvenRelease(private val vsyncNs: () -> Long) {
     fun release(codec: MediaCodecAdapter, index: Int, targetNs: Long) {
         val hold = if (broken) null else holdNs(targetNs, System.nanoTime(), vsyncNs())
         val h = if (hold == null) null else looper()
-        if (hold == null || h == null) { sentAsStock++; codec.releaseOutputBuffer(index, targetNs); return }
-        val mine = synchronized(lock) { generation }
+        val mine: Int
+        val room: Boolean
+        synchronized(lock) { mine = generation; room = pending < MAX_HELD; if (room && h != null && hold != null) pending++ }
+        if (hold == null || h == null || !room) { sentAsStock++; codec.releaseOutputBuffer(index, targetNs); return }
         heldTotal++
         h.postAtTime({ fire(codec, index, mine) }, uptimeAt(SystemClock.uptimeMillis(), hold))
     }
@@ -82,6 +87,7 @@ internal class EvenRelease(private val vsyncNs: () -> Long) {
     private fun fire(codec: MediaCodecAdapter, index: Int, mine: Int) {
         synchronized(lock) {
             if (mine != generation) return
+            if (pending > 0) pending--
             try {
                 codec.releaseOutputBuffer(index, true)
             } catch (e: RuntimeException) {
@@ -97,6 +103,7 @@ internal class EvenRelease(private val vsyncNs: () -> Long) {
     fun cancel() {
         synchronized(lock) {
             generation++
+            pending = 0
             handler?.removeCallbacksAndMessages(null)
         }
     }
