@@ -64,7 +64,11 @@ class PerfReportTest {
         assertEquals("First picture 1.5 s after opening the video.", lines[1])
         assertEquals("Stalls to buffer: 0.", lines[2])
         assertEquals("Dropped frames: 30 of 2730 = 1.0 %, at most 4 in a row; 0 skipped by the decoder.", lines[3])
-        assertEquals("Frames were ready +8 ms ahead of their time on average (near 0 or below: the decoder is struggling).", lines[4])
+        assertEquals("Frames were ready +8 ms ahead of their time on average (the decoder is only a little ahead).", lines[4])
+        // the 1.9.0 report said "+45 ms ... the decoder is struggling" of a decoder that was fine: 45 is what a decoder that keeps ahead reads
+        val ahead = { ms: Int -> PerfReport.videoLines(p.copy(video = video(rendered = 2700, dropped = 30, earlyMs = ms)))[4] }
+        assertTrue(ahead(45), ahead(45).startsWith("Frames were ready +45 ms ahead of their time on average (the decoder keeps ahead"))
+        assertEquals("Frames were ready -3 ms ahead of their time on average (the decoder was late).", ahead(-3))
         // a part that did not open the video has no first-picture line; one where none came says so
         assertFalse(PerfReport.videoLines(p.copy(firstPictureMs = null)).any { it.startsWith("First picture") || it.startsWith("No picture") })
         assertEquals("No picture came.", PerfReport.videoLines(p.copy(firstPictureMs = -1))[1])
@@ -421,11 +425,15 @@ class PerfReportTest {
         val slow = PerfPhase("Video B", 47, frames = FrameTimes(frames = 1714, avgMs = 34), video = tex, videoId = "abcdefghijk")
         val line = PerfReport.shownLine(slow)!!
         assertTrue(line, line.startsWith("Pictures shown: at most about 36 a second against the video's 60"))
-        assertTrue(line, line.contains("the screen showed fewer pictures than the video has (the decoder dropped 0)"))
+        assertTrue(line, line.contains("the screen showed fewer pictures than the player handed over (the decoder dropped 0)"))
         assertTrue("it is part of the report", PerfReport.phase(1, slow).contains(line))
         // a screen that keeps up says no more than the numbers
         val fine = slow.copy(frames = FrameTimes(frames = 2800, avgMs = 14))
         assertEquals("Pictures shown: at most about 60 a second against the video's 60.", PerfReport.shownLine(fine))
+        // every second picture left out on purpose (HalfRate): the player hands 30 a second over, the window draws 33, which is not "fewer than the video has"
+        val half = slow.copy(video = tex.copy(rendered = 1410, skipped = 1330, leftOut = true), frames = FrameTimes(frames = 1560, avgMs = 18))
+        val halfLine = PerfReport.shownLine(half)!!
+        assertEquals("Pictures shown: at most about 33 a second against the video's 60 (the player handed 30 a second to the screen: the others were left out on purpose or dropped).", halfLine)
         // on a SurfaceView the window does not redraw per video frame: its frame count says nothing about the pictures
         assertNull(PerfReport.shownLine(slow.copy(video = tex.copy(surface = "SurfaceView (the screen's hardware composes it)"))))
         assertNull(PerfReport.shownLine(slow.copy(video = tex.copy(surface = ""))))
