@@ -70,7 +70,7 @@ class GlStatsTest {
         g.reset(5_000)
         assertEquals("the driver lists no EGL_ANDROID_presentation_time", g.note)
         assertEquals(0L, g.drawn)
-        assertEquals("", g.summary(6_000, 60f).takeIf { g.drawn == 0L && g.noWindow == 0L && g.errors == 0L } ?: "")
+        assertEquals("nothing counted since the reset: nothing to say", "", g.summary(6_000, 60f))
     }
 
     @Test fun only_the_last_pictures_that_fit_the_ring_are_remembered_but_all_are_counted() {
