@@ -1,0 +1,87 @@
+[DIGEST of the Performance test the user pasted on 2026-12-04, build 1.12.0 (own sharp picture ON, 60 fps videos Automatic, even picture timing ON, faster decoder ON), tablet time 18:17:32, finished after 12 min 26 s. This is NOT the whole paste: it keeps the head, "What stood out", one line of numbers for every scroll part, the video parts' sentences word for word where they carry the finding, and the device report word for word. Left out on purpose (the paste was 45 KB): the four "Where the UI thread's time went" stack profiles of steps 9, 10, 11 and 30, the "Slowest frames" lists and the per-step lists of the scroll parts. No accessibility service was switched on, so there was nothing to redact. Step numbers are the report's own.]
+
+== HEAD
+Tablet at the start: battery 55 %, 34.2 C, thermal none, power saver off, Wi-Fi. At the end: battery 52 %, 35.1 C (highest 35.3 C). CPU governor schedutil, 850 to 2001 MHz in 16 steps, cores 0-3; the GPU's clock is not readable.
+Screen readers: accessibility ON, touch exploration off, NO service switched on. Compose's screen-reader work: OFF (nothing to skip).
+Compilation of the app's code: a profile is in place and waits to be compiled (result code 2): the tablet has not compiled it (it does that only idle and charging).
+GPU probe (the same pass over a 1024 x 600 surface, timed to its end): first job after 1.5 s idle 5.4 ms, then 4.8 / 6.6 / 4.9 / 6.3; back to back 4.7 (90 % under 5.3); one every 16.7 ms 5.6 (90 % under 7.0); one every 33 ms 6.0 (90 % under 6.8); back to back again 5.0. FLAT: the chip does not clock down between jobs.
+Settings in force: quality 720p, codec automatic; hide the tabs while scrolling on; smoother video decoding off; sharper video picture on (TextureView); 60 fps videos automatic; even picture timing on; own sharp picture on; faster decoder for 60 fps on; ambient off; captions off; hide the bars off; scroll boost automatic (on on this device); DeArrow on; smart downloads off; auto-save channels 0; signed in yes.
+
+== WHAT STOOD OUT (word for word, shortened only where marked ...)
+- Fast flicks, tabs hide and show: 12.9 % of the frames took over 33 ms (1 over 100 ms), slowest in recomposition and animation.
+- Search results, fast flicks: 6.9 % over 33 ms (0 over 100 ms), recomposition and animation.
+- Your finger flicking the list, the scroll boost off: 7.2 % over 33 ms (5 over 100 ms), UI thread busy before the frame.
+- Your finger flicking the list, the scroll boost off, a second time: 7.3 % over 33 ms (3 over 100 ms), UI thread busy before the frame.
+- The same video under each setting: 0.0 % dropped in every setting (own sharp picture H.264 pacing off / release held / release held + processor held / automatic; H.264 even timing every picture on the TextureView; the lighter SurfaceView). Frames the window drew meanwhile: own renderer 116 / 107 / 105 / 108 / (TextureView 1855) / (SurfaceView 107) / full screen 17 and 19.
+- The same slow scroll with the tabs in each state, in the order it ran: stay 0.5 % over 33 ms (11.6 % over 17); hide and show 0.9 % (18.5 %); stay a second time 0.2 % (3.5 %); hidden all the time 0.1 % (2.3 %). Both passes with the tabs in place high and the others low: the tabs cost frames; the second as low as the others: it was the order (warming up).
+- The same fast flicks three times: 12.9 % over 33 ms / 30.4 % over 17 ms, clock 1106 MHz; minutes later 2.9 % / 18.2 %, 1020 MHz; then with the CPU held busy 1.4 % / 11.3 %, 2001 MHz.
+- With the app's own scroll boost: 0.7 % / 10.7 %, clock 1567 MHz, against 2.9 % / 18.2 %, 1020 MHz without it (CPU held, the most that can be had: 1.4 % / 11.3 %, 2001 MHz). The boost works.
+- Your finger on the list, in the order the parts ran: boost off (15 s) 7.2 % over 33 ms, 21.9 % over 17 ms, 591 frames, clock 1006 MHz; boost on (15 s) 2.3 % / 10.6 %, 639 frames, 2001 MHz; boost off again (15 s) 7.3 % / 21.2 %, 424 frames, 886 MHz. The report said the parts drew different numbers of frames (424 to 639) so they cannot be compared fairly (its rule: the fewest must be 70 % of the most; 424 is 66 % of 639). Without the boost the clock averaged only 946 MHz under a finger (highest seen 2001): nothing kept it up.
+
+== SCROLL PARTS (frames drawn; average ms; over 33 ms; over 17 ms; CPU clock average MHz)
+ 2 sitting still 10 s: 1 frame, 28 ms; clock 850
+ 3 slow scroll, first pass 15 s: 981; 14 ms; 15 = 1.5 %; 117 = 11.9 %; 1480
+ 4 slow, tabs stay: 982; 14; 5 = 0.5 %; 114 = 11.6 %; 1054
+ 5 slow, tabs hide and show: 984; 14; 9 = 0.9 %; 183 = 18.5 % (waiting for the GPU the long step in 139); 976
+ 6 fast flicks 11 s: 217; 18; 28 = 12.9 %; 66 = 30.4 %; 1106
+ 7 Search, slow 15 s: 987; 14; 6 = 0.6 %; 143 = 14.4 %; 901
+ 8 Search, fast flicks 7 s: 173; 16; 12 = 6.9 %; 49 = 28.3 %; 1070
+ 9 watched, slow, tabs stay 12 s: 792; 13; 2 = 0.2 %; 36 = 4.5 %; 1075 (UI thread busy 33.1 % of 570 looks; 1 GC, 7.3 MB allocated)
+10 watched, slow, tabs hide and show 12 s: 791; 12; 4 = 0.5 %; 18 = 2.2 %; 899 (busy 36.0 % of 569; 7.0 MB)
+11 watched, fast flicks 9 s: 226; 14; 6 = 2.6 %; 47 = 20.7 %; 914 (busy 20.7 % of 452; 2 GCs, 8.4 MB)
+12 slow, tabs stay, second time 15 s: 989; 13; 2 = 0.2 %; 35 = 3.5 %; 1016
+13 slow, tabs hidden 15 s: 991; 12; 1 = 0.1 %; 23 = 2.3 %; 938
+14 fast flicks, second time 11 s: 274; 14; 8 = 2.9 %; 50 = 18.2 %; 1020
+15 fast flicks with the app's boost 11 s: 280; 11; 2 = 0.7 %; 30 = 10.7 %; 1567
+16 fast flicks, CPU held 11 s: 281; 12; 4 = 1.4 %; 32 = 11.3 %; 2001
+31 finger, boost OFF 15 s: 591; 17; 43 = 7.2 % (5 over 100 ms); 130 = 21.9 %; 1006 (list moving in 121 of 143 looks)
+32 finger, boost ON 15 s: 639; 12; 15 = 2.3 % (1 over 100 ms); 68 = 10.6 %; 2001 flat (moving in 118 of 146)
+33 finger, boost OFF again 15 s: 424; 17; 31 = 7.3 % (3 over 100 ms); 90 = 21.2 %; 886 (moving in 108 of 145)
+
+== VIDEO PARTS
+17 test videos: A = EYJm7hIYLSU (720p H.264, 25 fps), B = JCr6cJwDHFw (720p H.264, 60 fps; the player released 59 pictures a second).
+18 Video A in the video page, 62 s: avc 1280x720 at 25 fps; own renderer: 1503 pictures drawn in 61.7 s (24 a second), the player released 1503 and it took every one; each picture median / 90 % under / worst in ms: taking it from the decoder 8.4 / 10.8 / 44.7 (the thread's own processor time in it: median 1.1, 90 % under 1.3), drawing it 2.0 / 3.8 / 27.7, handing it to the screen 2.3 / 3.6 / 22.9; handed over 31.7 ms before its time on average, 8 after their time; 1 % already waiting; no errors. First picture 1.9 s after opening. Stalls 0. Dropped 0 of 1503. Window meanwhile: 150 frames, 40 ms average, 30 = 20.0 % over 33 ms (13 over 100 ms; slowest 321, 268, 249, 200, 161 ms); clock avg 1011 MHz.
+19 Video A full screen, 30 s: dropped 0 of 756; window drew 11 frames at 32 ms (4 over 33 ms); clock avg 962.
+20 Scrolling the list while video A plays in the mini player, 22 s: dropped 0 of 567; window drew 1174 frames at 14 ms, 31 = 2.6 % over 33 ms, 17.1 % over 17 ms; clock avg 1598.
+21 Video A opened again from the mini player, 10 s: dropped 0 of 251; window 29 frames at 45 ms, 10 = 34.4 % over 33 ms, slowest 276 ms (UI thread busy before the frame) and 258 ms (drawing (recording)); clock avg 941.
+(The own-renderer sentence of 19 to 21 counts from the start of video A: 2250 / 2911 / 3163 pictures drawn in 92.0 / 119.2 / 129.3 s, 24 a second, every released picture taken.)
+
+22 Video B, video page, OWN RENDERER, PACING OFF (= 1.11.0), 46 s: How: own-renderer pacing: the player's own release (pacing off, a test setting). Own renderer: 2426 pictures drawn in 46.1 s (52 a second against the video's 60); the player released 2710 pictures to it and it took 2426 (90 %): 284 were replaced in the decoder's queue before it could take them; taking it from the decoder 8.2 / 10.2 / 49.6 (processor time in it: median 1.0, 90 % under 1.1), drawing it 3.8 / 15.9 / 25.6, handing it to the screen 2.0 / 3.4 / 16.3; handed over 25.6 ms before its time on average, 4 after; 67 % of the pictures were already waiting when the thread finished the one before; no errors. First picture 1.2 s. Dropped 0 of 2710. Window: 116 frames at 32 ms, 20 = 17.2 % over 33 ms (3 over 100; slowest 193 ms drawing, 169 ms UI thread busy); clock avg 1254.
+23 same, RELEASE HELD until 32 ms before each picture's time (held 2683, sent as stock 7), 46 s: 2674 pictures drawn in 45.7 s (58 a second); released 2690, took 2674 (99 %): 16 replaced; taking it from the decoder 8.1 / 10.0 / 38.6 (processor time median 1.0, 90 % under 1.1), drawing 2.2 / 5.2 / 16.3, to the screen 2.0 / 3.6 / 18.6; handed over 18.3 ms before its time on average, 8 after; 42 % already waiting; no errors. First picture 1.0 s. Dropped 0 of 2690. Window: 107 frames at 32 ms, 17 = 15.8 % over 33 ms (5 over 100); clock avg 1373.
+24 same, RELEASE HELD + PROCESSOR HELD + THREAD URGENT (held 5385, sent as stock 15), 46 s: 2679 drawn in 45.9 s (58 a second); released 2708, took 2679 (99 %): 29 replaced; taking it from the decoder 7.7 / 9.7 / 43.2 (processor time median 0.8, 90 % under 1.0), drawing 2.2 / 5.5 / 17.0, to the screen 1.6 / 3.3 / 27.3; 18.8 ms before its time, 12 after; 30 % already waiting; no errors. Dropped 0 of 2708. Window: 105 frames at 31 ms, 19 = 18.0 % over 33 ms (6 over 100); clock avg 1975.
+25 same, AUTOMATIC (the ladder; its How: names only the lead, no rung 2 or 3 was reached) (held 8070, sent as stock 22), 46 s: 2679 drawn in 45.8 s (58 a second); released 2691, took 2679 (100 %): 12 replaced; taking it from the decoder 8.1 / 9.9 / 31.5 (processor time median 1.0, 90 % under 1.1), drawing 2.4 / 5.3 / 14.2, to the screen 2.0 / 3.6 / 17.4; 18.4 ms before its time, 7 after; 43 % already waiting; no errors. Dropped 0 of 2691. Window: 108 frames at 33 ms, 15 = 13.8 % over 33 ms (5 over 100); clock avg 1212.
+26 Video B, TEXTUREVIEW, H.264, even timing, every picture, 46 s: How: even picture timing (held 10777, sent as stock 25); 60 fps ladder: plain; processor held high (the window drew 37 a second of 60) from 6 s. Dropped 0 of 2708. Window: 1855 frames at 31 ms (about 40 a second), 504 = 27.1 % over 33 ms (5 over 100), GPU commands the long step in 1699 of 1782 late frames. Pictures shown: at most about 40 a second against the video's 60: the screen showed fewer pictures than the player handed over; clock avg 1940 (held). The CPU hold changed nothing (1.11.0 without it: 42 a second).
+27 Video B, SURFACEVIEW (the lighter picture), H.264, 46 s: dropped 0 of 2700; window 107 frames at 36 ms, 27 = 25.2 % over 33 ms (7 over 100); clock avg 1001.
+28 Video B FULL SCREEN, own renderer, AUTOMATIC (held 12584, sent as stock 37), 31 s: 1773 drawn in 31.0 s (57 a second); released 1819, took 1789 (98 %): 30 replaced; taking it from the decoder 8.1 / 9.9 / 26.3 (processor time 1.0 / 1.1), drawing 2.1 / 4.8 / 14.7, to the screen 2.3 / 4.1 / 48.7; 18.6 ms before its time, 10 after; 40 % already waiting; 2 drawn again for a window that came back; 16 taken while no window was showing; no errors. Dropped 0 of 1819. Window: 17 frames at 51 ms, 7 = 41.1 % over 33 ms (3 over 100; slowest 150 ms UI thread busy, 135 ms drawing); clock avg 1256.
+29 Video B FULL SCREEN, own renderer, PACING OFF, 31 s: 1619 drawn in 31.1 s (52 a second); released 1807, took 1630 (90 %): 177 replaced; taking it from the decoder 8.3 / 10.2 / 27.8 (processor time 1.0 / 1.2), drawing 3.2 / 15.1 / 23.0, to the screen 2.4 / 3.7 / 12.9; 25.5 ms before its time, 2 after; 67 % already waiting; no errors. Window: 19 frames at 52 ms, 8 = 42.1 % over 33 ms (4 over 100); clock avg 1110.
+30 Opening video B, watched from inside (the first 4 s after the press): the first picture came 1.2 s after the press. The window drew 14 frames at 64 ms on average, 9 = 64.2 % over 33 ms (2 over 100; slowest 127, 115, 95, 86, 83 ms; the long step: UI thread busy before the frame (6), GPU commands (2), drawing (1)). The UI thread was busy in 33 of 185 looks (17.8 %): composing 66.6 %, this app's code 42.4 %, layout 39.3 %, drawing 21.2 %, lazy list 15.1 %, waiting for the render thread 12.1 %, waiting for another process (binder) 12.1 %. App code innermost: AndroidPlayer$$ExternalSyntheticLambda11 12.1 %, PlaybackService.onUpdateNotification 9.0 %, AndroidPlayer.loadNow 6.0 %, CommentsTeaser 3.0 %, Profiles.add 3.0 %, PlayerControls.Track 3.0 %, Playback.openVideo 3.0 %. Binder: BinderProxy.transact < IActivityManager.startService < ContextImpl.startForegroundService 6.0 %. 4 GCs, 25.5 MB allocated in 4 s. Clock avg 1850.
+
+Memory: the most this app used was 131 MB (proportional set size).
+
+== DEVICE REPORT (word for word)
+Device: alps 711, Android 10 (API 29), ABI armeabi-v7a/armeabi
+RAM: 1954 MB total, 1137 MB free; app heap limit 128 MB; low-RAM device: true
+WebView: com.android.webview 74.0.3729.186
+Screen: 600x973 at 170 dpi
+Panel: refresh 65.32 Hz now; modes: 600x1024 at 65.32 Hz; HDR types 0; wide colour gamut no; sustained-performance mode not supported
+Graphics driver: Mali-G52 MC2 (ARM), OpenGL ES 3.2 v1.r20p0-01rel0.1736f181fe152c329cb4303b5523103a; EGL 1.0; largest texture 8192, 16 texture units
+  EGL extensions of interest: EGL_KHR_partial_update EGL_KHR_swap_buffers_with_damage EGL_ANDROID_front_buffer_auto_refresh; missing: EGL_EXT_buffer_age EGL_EXT_swap_buffers_with_damage EGL_ANDROID_native_fence_sync EGL_EXT_protected_content
+  GL extensions of interest: GL_OES_EGL_image_external GL_OES_EGL_image_external_essl3 GL_EXT_YUV_target GL_EXT_texture_filter_anisotropic GL_EXT_texture_format_BGRA8888 GL_ARM_shader_framebuffer_fetch GL_EXT_multisampled_render_to_texture GL_KHR_texture_compression_astc_ldr GL_EXT_texture_sRGB_decode; missing: GL_EXT_shader_framebuffer_fetch GL_OES_texture_float
+App memory now: 131 MB (java heap 26, native 23, graphics 38)
+Video picture: Own renderer (the graphics chip draws each picture onto a SurfaceView of its own; the window is not redrawn for it)
+Own sharp picture: on (from the next video page; no own-renderer view is showing now)
+Decoder queueing: synchronous (the Android 10 default; Settings -> Smoother video decoding is off)
+Last video: avc 1280x720 at 60 fps, 3777 kbit/s, decoder OMX.MTK.VIDEO.DECODER.AVC (started in 82 ms), dropped frames 0
+Start: the first picture 1312 ms after the process was created (that frame took 1583 ms)
+Smoothness since the app started: 14785 frames drawn, average 18 ms (half took 14 ms or less, nine in ten 31 ms or less). Missed a refresh (over 33 ms): 1051 = 7%; over 100 ms 109, over 700 ms 2. Over the 60 Hz budget (17 ms): 4272 = 28%
+  What the frames over 33 ms spent most time on: GPU commands 537, UI thread busy before the frame 309, recomposition and animation 123, drawing (recording) 80, waiting for the GPU 2
+  What the late frames spent most time on: GPU commands 3175, UI thread busy before the frame 446, recomposition and animation 335, waiting for the GPU 213, drawing (recording) 98, input 5
+  Slowest: 943 ms (UI thread busy before the frame), 830 ms (drawing (recording)), 518 ms (UI thread busy before the frame), 513 ms (drawing (recording)), 499 ms (UI thread busy before the frame)
+Slow main-thread calls (>= 250 ms): none since the app started
+H.264 decoders: hw OMX.MTK.VIDEO.DECODER.AVC 1080p30; sw c2.android.avc.decoder 1080p30; sw OMX.google.h264.decoder 1080p30
+  OMX.MTK.VIDEO.DECODER.AVC: 145 fps at 720p, 64 fps at 1080p, level 4.2, up to 8 at once, adaptive, points PerformancePoint(1920x1088@30), colour formats 0x7f000001 0x7f420888 0x13 0x7f00a000
+VP9 decoders: hw OMX.MTK.VIDEO.DECODER.VP9 1080p30; sw c2.android.vp9.decoder below 1080p30; sw OMX.google.vp9.decoder below 1080p30
+  OMX.MTK.VIDEO.DECODER.VP9: 68 fps at 720p, 30 fps at 1080p, level 0x100, up to 8 at once, adaptive, points PerformancePoint(1920x1088@30), colour formats 0x7f000001 0x7f420888 0x13 0x7f00a000
+AV1 decoders: sw c2.android.av1.decoder below 1080p30
+HEVC decoders: hw OMX.MTK.VIDEO.DECODER.HEVC 1080p30; sw c2.android.hevc.decoder below 1080p30; sw OMX.google.hevc.decoder below 1080p30
+  OMX.MTK.VIDEO.DECODER.HEVC: 145 fps at 720p, 64 fps at 1080p, level 0x1000, up to 8 at once, adaptive, points PerformancePoint(1920x1088@30), colour formats 0x7f000001 0x7f420888 0x13 0x7f00a000
