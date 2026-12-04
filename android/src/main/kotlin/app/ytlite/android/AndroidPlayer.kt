@@ -789,7 +789,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     @Composable
     override fun View(modifier: Modifier) {
         // only the flag the view needs: the whole state changes twice a second while a video plays, and every change would run `update` again
-        val playing by remember(state) { state.map { it.playing }.distinctUntilChanged() }.collectAsState(state.value.playing)
+        val playing by remember(state) { state.map { it.playing }.distinctUntilChanged() }.collectAsState(false)
         AndroidView(
             factory = { c ->
                 // A TextureView below Android 14 unless Settings → Sharper video picture is off (since 1.8.0; 1.2.0 to 1.7.0 used a SurfaceView): on the
