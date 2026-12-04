@@ -175,7 +175,7 @@ class PerfTest(private val app: AppState) {
         PerfStep("Video B, the other video picture (45 s)", 130_000) { videoB("", async = false, other = true) },
         PerfStep("Video B, default settings again (45 s)", 130_000) { videoB("default settings, second time", async = false, other = false) },
         // the way a video is mostly watched, and the heaviest case for a TextureView (60 frames a second): the page's own parts above are not it
-        PerfStep("Video B (60 fps) full screen (30 s)", 110_000) { videoB("full screen", async = false, other = false, full = true) },
+        PerfStep("Video B (60 fps) full screen (30 s)", 110_000) { videoB("", async = false, other = false, full = true) },
         // last, so that no video part before it has seen video B opened once already (its streams, its connection): they stay as they were in the report before
         PerfStep("Opening video B, watched from inside (about 10 s)", 60_000) { openBWatched() },
         // the only step that needs the person, so it is the last: nothing before it waits for anyone, and when nobody comes it is skipped and the report is whole
