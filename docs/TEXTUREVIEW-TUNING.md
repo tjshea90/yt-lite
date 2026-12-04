@@ -1,4 +1,4 @@
-# TextureView on the MT8168 tablet: what the sources say, what is measured, what 1.9.0 does
+# TextureView on the MT8168 tablet: what the sources say, what is measured, what 1.9.0 and 1.10.0 do
 
 Written 2026-12-04 (session branch `ccr-14b08e66-ebwl8k`, request M12). Method: two research agents read primary sources (AOSP `android10-release`
 frameworks/base and native, Media3 1.7.1 source on GitHub, developer.android.com, source.android.com, vendor and driver documents), I read our own reports
@@ -102,3 +102,65 @@ Looked at and left alone (and why):
 3. 60 fps video steps: compare window frames per second and "Pictures shown" between "every picture drawn", "every second picture left out", and "the other video picture" (SurfaceView). If "every second picture" shows a steady ~30 and "every picture" ~36 uneven, Automatic is right.
 4. Full-screen step: does the TextureView keep 60 there?
 Save it as `docs/perf/1.9.0-report.txt` with the accessibility service ids removed.
+
+## 7. 720p60 in the sharp picture (1.10.0, request M13)
+Request (2026-12-04): "You said this display can handle 60 fps. I want to watch 720p60 in the sharp TextureView mode. The problem is the dropped and uneven frames. Optimize it for 720p60 on my exact
+hardware with all available hardware acceleration and RAM/CPU/GPU, and turn off anything unnecessary that slows playback or hogs RAM or CPU." **No new measurement exists and nothing here was run on the tablet:**
+what follows is built from the 1.5.0 report, Media3 1.7.1 source and the vendor facts of section 4. Every change below is therefore a hypothesis the next report must confirm or reject; each one switches itself off if it does not help
+or can be switched off in Settings.
+
+### 7.1 Re-reading the 1.5.0 numbers
+- OWN, part 23 (TextureView, 60 fps video on the video page): 1714 window frames in 47 s = 36 a second, 34 ms each, "GPU commands" the longest step in 1590 of 1673 late frames, decoder drops 0.0 %.
+- OWN, part 18 (full-screen SurfaceView: the window draws almost nothing, 10 sparse frames): each window frame still took **38 ms**. And the scroll part (part 19), which keeps the chip busy back to back, averaged **22 ms** a frame.
+  So a window frame costs 22-38 ms whatever is on it, and **the page's content is not what costs it**; frames are *cheaper* when they follow each other without a rest. That is the signature of a per-frame fixed cost
+  (wake-up, clock, driver) and not of too much to draw. (INF.)
+- SRC (section 4): MediaTek's GED raises the GPU clock only at 70 % load, no faster than every 50 ms. A window frame that takes 2 refreshes (33 ms) keeps the GPU about 60 % busy: **below the threshold, so the clock stays low, so the frame
+  stays at 33 ms.** A lockstep at 30 window frames a second, which is what 36 (and 24 pictures a second thrown away) looks like. (INF, unproven: the probe in 7.5 is built to test exactly this.)
+
+### 7.2 Uneven arrival (SOURCE, Media3 1.7.1, `javap` of the jar the app is built with)
+- `VideoFrameReleaseControl.getFrameReleaseAction`: a picture is released as soon as it is less than `MAX_EARLY_US_THRESHOLD` = 50 ms early; ExoPlayer's playback loop runs every `RENDERING_INTERVAL_MS` = 10 ms. So a picture is handed to the
+  surface at the first 10 ms tick that finds it within 50 ms of its time: anywhere from 0 to 50 ms early, not at a fixed moment of the refresh.
+- `VideoFrameReleaseHelper.adjustReleaseTime` snaps the time to a refresh (minus 80 % of one) and `MediaCodec.releaseOutputBuffer(index, releaseTimeNs)` passes it on. **A SurfaceView's picture is held by the display hardware until that
+  refresh. A TextureView's picture is a SurfaceTexture that ignores the time** (section 2): the window shows the newest picture it has at each draw. With arrivals at wandering phases against the 60 Hz draw, some draws find two pictures (one is thrown
+  away), some find none, so the cadence is uneven even when the window keeps up.
+- 1.10.0 answer, **"Even picture timing"** (Settings -> Player & playback, default on; only on the TextureView, only for a video above 30 fps): `EvenRelease` holds each picture on a thread of its own and hands it over **one refresh before Media3's own snapped time**,
+  by a plain `releaseOutputBuffer(index, true)` (render now). Every picture then reaches the window at the same phase of the refresh. At most 4 pictures are held at once (the decoder needs free buffers; a SurfaceView keeps about 4 waiting in the compositor);
+  a picture with under 2 ms to wait goes at once as the stock renderer sends it; flush, seek, codec release and disabling the renderer cancel every held picture under the lock the release takes; a release that still hits a changed codec is swallowed, and 5 such
+  strikes in 10 s turn the feature off for the process (and say so in the report). Cost: the picture shows up to about one refresh (17 ms) later or earlier than stock, an offset nobody sees in lip sync (INF). The report's "How:" line says how many pictures were held and how many went as stock.
+  NOT verified: that the MT8168's decoders accept a release that is deferred this way, and that the phase it produces is a good one for the window's draw.
+
+### 7.3 The decoder has to have room (OWN, section 3)
+The user's stored codec is VP9. Its hardware decoder is rated 68 fps at 720p: **a 60 fps video keeps it 88 % busy**, with nothing in hand for a hiccup, more memory traffic and more heat. The H.264 decoder is rated 145 fps (41 % busy) and H.264 has about 1.3x the bits at the same size (own probe),
+which is sharper in principle, not softer.
+- Rule (`Quality.plan(slow = ...)`, `AndroidPlayer.busyDecoder`): for a video above 30 fps, when the chosen codec's hardware decoder is rated under **1.5x the video's rate at that picture size**, the first other codec in the user's order that has the *same size and a decoder with room* takes over.
+  The size is never lowered to get it. Settings -> Quality -> **"Faster decoder for 60 fps videos"** (default on). A codec picked in the video's own menu is never overruled; for 30 fps videos nothing changes.
+- The report says it: "How: H264 instead of VP9 (its decoder manages 68 frames a second at that size, the video has 60)". Compare by eye on the same video; if you prefer VP9's picture, switch the setting off.
+
+### 7.4 The ladder when the window still cannot keep up (Automatic in "60 fps videos")
+Each rung is judged by what the window really draws, in 3 s windows, for that video only:
+1. **plain**; 2. **CPU held high** (`CpuHold`, the lowest-priority spinner the scroll boost uses): the GL driver's and the UI thread's own work per window frame is CPU work and the A53 cluster's governor lags behind a frame loop
+   (OWN: 1.5.0 flicks 7.8 % -> 2.5 % missed with the clock held). **It does not raise the GPU clock** (section 5 stays true); whether it helps a video window is UNKNOWN, so it gets one window to take hold and is dropped for the next rung if the window is still under 80 % of the video's rate.
+   It gives way to power saver and thermal throttling, ends when the video pauses or the app stops, and has a 15 minute cap; 3. **every second picture** (section 2).
+A faster window never leaves rung 1. "Every second picture" in Settings goes straight to rung 3; "Every picture" never leaves a picture out (it may still use rung 2). The report's "How:" line lists the rungs the video went through, with the window's rate at each step.
+
+### 7.5 Features off while the sharp picture plays, and what was looked at
+Audit of everything that draws or runs while a video plays (grep and reading, nothing measured):
+- **Ambient glow: now off whenever the picture is a TextureView.** Its draw (two bitmaps and two gradients through an offscreen layer 1.24 x 2.1 times the video's size) would run at every window frame, i.e. up to 60 times a second on a chip that cannot keep up
+  as it is. Settings -> Ambient mode says so. (It still works on the SurfaceView.)
+- Steady playback otherwise has no per-frame work of ours: the Watch page's position tick is 1 s, the player's own ticker 2 a second, the controls overlay hides itself after 2.5-3 s and animates nothing while hidden. Captions, SponsorBlock, DeArrow and Return YouTube Dislike
+  do network and text work, not per-frame work; the scroll boost runs only while a list moves; Compose's screen-reader work has been skipped since 1.7.0 whenever no screen reader is on. Picture-in-picture is unavailable on Go and costs nothing unused. Full screen draws nothing under the video but black.
+- **Looked at and not done:** caching the page below the video in an offscreen layer (a guess; the evidence says content is not the cost); a window of its own for the video (too invasive to ship without being able to run it); removing the window background (its cost is negligible);
+  a GPU "hold" thread that keeps the chip loaded (contention risk, no way to test; only the probe below was built); `setMaxVideoFrameRate(30)` (would pick 480p30).
+- Whether the window repaints fully at every video frame depends on the driver listing `EGL_EXT_buffer_age` / `EGL_KHR_partial_update` (section 2): still UNKNOWN until a 1.9.0/1.10.0 report prints "Graphics driver:".
+
+### 7.6 What the next report adds (Settings -> About -> Performance test, now about 13 minutes)
+- **The GPU probe** (a fixed shader job on a throwaway 1024 x 600 surface): the first job after 1.5 s idle, the next ones, back to back, one every 16.7 ms, one every 33 ms, back to back again. Reading: jobs that are **slower at the sparse cadences** than back to back mean the chip rests and clocks down between jobs
+  (the lockstep of 7.1 is then very likely, and the answer is a steady frame cadence, rung 2 of the ladder or half rate); jobs that are the same speed everywhere mean the cost is not the clock.
+- **Video B, all on the same 720p60 test video (45 s each, full screen 30 s):** (1) H.264, even timing, every picture; (2) H.264, stock timing; (3) VP9 (the old codec), even timing; (4) H.264, every second picture; (5) H.264 on the SurfaceView (the other picture);
+  (6) the default settings with the ladder at work; (7) full screen, H.264, even timing. Compare window frames a second, "Pictures shown", late frames and the "How:" line: 1 vs 2 is the effect of even timing, 1 vs 3 the effect of the codec, 1 vs 4 half rate, 1 vs 5 the TextureView's price.
+- The "Settings in force" line now names the 60 fps mode, even timing, the faster-decoder choice, ambient, captions and the hidden bars.
+- Save the report as `docs/perf/1.10.0-report.txt` with the accessibility service ids replaced by `<accessibility service N>` (public repo).
+
+### 7.7 What is NOT verified (everything)
+That 720p60 is smooth on the tablet in any of these ways; that the window-frame cost is the lockstep of 7.1; that deferring `releaseOutputBuffer` is accepted by this tablet's decoders and gives a better phase; the A/V offset of up to one refresh; that the CPU hold helps a video window and what it
+costs in battery; whether H.264 at the same size is sharper or softer than VP9 on this panel; the ladder's thresholds (80 %, two windows of 3 s) on a real device.
