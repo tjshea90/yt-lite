@@ -56,6 +56,8 @@ internal class HalfRateRenderer(
     override fun flushOrReleaseCodec(): Boolean { even?.cancel(); return super.flushOrReleaseCodec() }
     override fun releaseCodec() { even?.cancel(); super.releaseCodec() }
     override fun onDisabled() { even?.cancel(); super.onDisabled() }
+    // the flushes Media3 makes by itself reach the codec through here too, not through the three above: a sample too large for the codec, the end of a stream that needs a flush (checked in its source: flushCodec() is private and has three more callers)
+    override fun resetCodecStateForFlush() { even?.cancel(); super.resetCodecStateForFlush() }
 
     override fun processOutputBuffer(
         positionUs: Long, elapsedRealtimeUs: Long, codec: MediaCodecAdapter?, buffer: ByteBuffer?, bufferIndex: Int, bufferFlags: Int,
