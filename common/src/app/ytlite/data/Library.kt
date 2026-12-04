@@ -220,6 +220,8 @@ data class Settings(
     val fastDecoder60: Boolean = true,
     /** 60 fps videos on the sharper picture: each picture is handed to the window one screen refresh before its time, at the same moment of every refresh, instead of up to 50 ms early at wandering moments (EvenRelease.kt). On by default. */
     val evenTiming: Boolean = true,
+    /** the video drawn by the app's own renderer onto a SurfaceView (AndroidPlayer, GlPicture.kt) instead of a TextureView: the same sampled look without a window redraw for every picture. Experimental, off by default; switched off by itself if the app stopped while it started */
+    val glPicture: Boolean = false,
     val asyncDecode: Boolean = false,
     /** what the panel beside the video shows first on wide screens: "next" or "comments" */
     val sideTab: String = "next",

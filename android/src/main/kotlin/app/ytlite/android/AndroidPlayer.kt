@@ -8,6 +8,8 @@ import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
+import android.view.Surface
+import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.TextureView
 import android.media.MediaCodecInfo
@@ -94,6 +96,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         @Volatile var halfRateMode = HalfRate.AUTO
         /** Settings → Even picture timing, set before the player is first made */
         @Volatile var evenTimingOn = true
+        /** Settings → Own sharp picture (experimental, off by default): the video drawn by our own renderer ([GlPicture]) onto a SurfaceView; set before the player is first made */
+        @Volatile var glPicture = false
     }
 
     override fun setReadAhead(long: Boolean) { longBuffer = long }
@@ -120,6 +124,101 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     }
     override val canHalfRate get() = true
     override fun setHalfRate(mode: String) { halfRateMode = mode; halfRate.mode = mode }
+
+    // ---- the own renderer (GlPicture.kt): the picture is drawn by the graphics chip onto a SurfaceView, so the window is not redrawn for every picture ----
+    override val canGlPicture get() = canPickSurface
+    override fun setGlPicture(on: Boolean) {
+        glPicture = on
+        // switching it off and on again is the way to try again after a failure; the views alive keep what they have until they go
+        if (!on) { glBroken = false; if (glViews.isEmpty()) releaseGl() }
+    }
+    /** the renderer: null when it is not wanted, not started yet or given up on (main thread) */
+    private var gl: GlPicture? = null
+    private var glBroken = false
+    /** why the renderer was given up on in this run ("" = it was not); the video then plays on a plain SurfaceView */
+    @Volatile private var glReason = ""
+    /** a player view of the own-renderer kind and the SurfaceView of ours inside it; [surface] is that view's window while it has one */
+    private class GlView(val player: PlayerView, val sv: SurfaceView) { var surface: Surface? = null }
+    private val glViews = mutableListOf<GlView>()
+    /** the renderer's decoder surface is ExoPlayer's video output now */
+    private var glOutput = false
+    private val glIdle = Runnable { if (glViews.isEmpty()) clearGlOutput() }
+
+    private fun ensureGl(): GlPicture? {
+        gl?.let { return it }
+        if (glBroken || !glPicture || !canGlPicture) return null
+        return GlPicture(ctx.filesDir) { why -> glFailed(why) }.also { gl = it; it.start() }
+    }
+
+    /** ExoPlayer stops decoding into the renderer (a video with no surface is not decoded at all, as with the plain views) */
+    private fun clearGlOutput() {
+        if (!glOutput) return
+        glOutput = false
+        gl?.decoderSurface?.let { runCatching { exo.clearVideoSurface(it) } }
+        if (!glPicture) releaseGl()
+    }
+
+    private fun releaseGl() {
+        val g = gl ?: return
+        gl = null
+        if (glOutput) { glOutput = false; g.decoderSurface?.let { runCatching { exo.clearVideoSurface(it) } } }
+        g.release()
+    }
+
+    /** the renderer stopped working (told on the main thread): the video goes on a plain SurfaceView of ours from here on, and the next video page makes no own-renderer view */
+    private fun glFailed(why: String) {
+        val g = gl ?: return
+        gl = null
+        glBroken = true
+        glReason = why
+        if (glOutput) { glOutput = false; g.decoderSurface?.let { runCatching { exo.clearVideoSurface(it) } } }
+        g.release()
+        glViews.lastOrNull()?.let { v -> runCatching { exo.setVideoSurfaceView(v.sv) } }
+        statSurface = "SurfaceView (the own renderer stopped: $why)"
+    }
+
+    /** the window of the renderer is the newest view that has one; [wait]: the old window must be gone when this returns (a surface that is being destroyed) */
+    private fun glWindow(wait: Boolean) {
+        val g = gl ?: return
+        g.setWindow(glViews.lastOrNull { it.surface?.isValid == true }?.surface, wait)
+    }
+
+    private fun contentFrameOf(v: View): AspectRatioFrameLayout? {
+        if (v is AspectRatioFrameLayout) return v
+        if (v is ViewGroup) for (i in 0 until v.childCount) contentFrameOf(v.getChildAt(i))?.let { return it }
+        return null
+    }
+
+    /** a player view without a video surface: a SurfaceView of ours goes into its content frame (under the captions and the shutter, as the library's own would), and the renderer's decoder surface becomes the video output */
+    private fun attachGl(g: GlPicture, pv: PlayerView): Boolean {
+        val frame = contentFrameOf(pv) ?: return false
+        val out = g.decoderSurface ?: return false
+        val sv = SurfaceView(pv.context)
+        sv.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        val gv = GlView(pv, sv)
+        sv.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) { gv.surface = holder.surface; glWindow(false) }
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) { gv.surface = holder.surface; glWindow(false); gl?.redraw() }
+            override fun surfaceDestroyed(holder: SurfaceHolder) { gv.surface = null; glWindow(true) }
+        })
+        frame.addView(sv, 0)
+        glViews += gv
+        Looper.getMainLooper().let { Handler(it).removeCallbacks(glIdle) }
+        if (!glOutput) { exo.setVideoSurface(out); glOutput = true }
+        return true
+    }
+
+    private fun detachGl(pv: PlayerView) {
+        val gv = glViews.firstOrNull { it.player === pv } ?: return
+        glViews -= gv
+        gv.surface = null
+        if (gl != null) glWindow(true) else runCatching { exo.clearVideoSurfaceView(gv.sv) }
+        // the decoder keeps its surface for a moment: a page that goes while a full-screen one comes (or the other way) must not restart the decoder
+        if (glViews.isEmpty() && glOutput) Handler(Looper.getMainLooper()).postDelayed(glIdle, 1_500)
+    }
+
+    /** the view that shows the video: the player view's own surface, or the SurfaceView of the own renderer */
+    private fun videoSurfaceOf(pv: PlayerView?): View? = pv?.videoSurfaceView ?: glViews.firstOrNull { it.player === pv }?.sv
     // Media3 turns asynchronous codec queueing on by itself only from Android 12 (API 31; read in DefaultMediaCodecAdapterFactory, 1.7.1)
     override val canAsyncDecode get() = Build.VERSION.SDK_INT in 23..30
     @Volatile private var asyncDecode = false
@@ -162,12 +261,23 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             surface = statSurface,
             leftOut = halfRate.wants(exo.videoFormat?.frameRate ?: 0f, textureOn),
             how = statHow(),
+            gl = if (glOutput) gl?.stats?.summary(android.os.SystemClock.elapsedRealtime(), exo.videoFormat?.frameRate ?: 0f) ?: "" else "",
         )
+    }
+
+    /** Settings → Own sharp picture in one phrase for the report; "" when it is off and nothing happened to it */
+    private fun glLine(): String = when {
+        GlPicture.crashNote.isNotEmpty() -> "switched off: ${GlPicture.crashNote}"
+        glReason.isNotEmpty() -> "stopped on this run, the video went on a plain SurfaceView: $glReason"
+        gl != null && glOutput -> "on, drawing now"
+        glPicture -> "on (from the next video page; no own-renderer view is showing now)"
+        else -> ""
     }
 
     /** the facts about the last video's decoding, one line each, for the report the account page makes (no personal data) */
     fun stats(): String = buildString {
         append("Video picture: ").append(statSurface.ifEmpty { "not shown yet" }).append('\n')
+        glLine().let { if (it.isNotEmpty()) append("Own sharp picture: ").append(it).append('\n') }
         append("Decoder queueing: ").append(
             if (Build.VERSION.SDK_INT >= 31) "asynchronous (Android's default from 12)"
             else if (asyncDecode) "asynchronous (Settings → Smoother video decoding is ON)" else "synchronous (the Android 10 default; Settings → Smoother video decoding is off)",
@@ -217,7 +327,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
 
     /** the frame showing now, copied off the video surface at the video's own size (as many pixels as it shows) */
     override suspend fun screenshot(path: String): Boolean {
-        val surface = view?.videoSurfaceView ?: return false
+        val surface = videoSurfaceOf(view) ?: return false
         val vs = exo.videoSize
         val w = if (vs.width > 0) vs.width else surface.width
         val h = if (vs.height > 0) vs.height else surface.height
@@ -634,6 +744,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         opts = o
         statDropped = 0; statDecoder = ""; statFormat = ""
         statCounters = null; statFirstPicture = 0L; statStalls = 0; statStallMs = 0L; stallStart = 0L; statVideoId = s.id
+        gl?.stats?.reset(android.os.SystemClock.elapsedRealtime())
         caption = o.captions
         translateTo = if (o.captions != null && o.captionLang != null && o.captions.lang.substringBefore('-') != o.captionLang) o.captionLang else null
         loadedCaption = caption ?: o.standbyCaption
@@ -773,7 +884,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
 
     /** the picture copied off the video surface at 32×18 (the copy scales it), then blurred: scaled up it is a soft wash of colour */
     override suspend fun frame(): ImageBitmap? {
-        val surface = view?.videoSurfaceView ?: return null
+        val surface = videoSurfaceOf(view) ?: return null
         if (surface.width == 0 || surface.height == 0) return null
         val bmp = Bitmap.createBitmap(32, 18, Bitmap.Config.ARGB_8888)
         val ok = runCatching {
@@ -887,8 +998,15 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 // lets the display hardware scale it). The price is measured in docs/perf/1.5.0-report.txt: the window draws every frame (about 17 times the
                 // frames of the SurfaceView in the video page) and the GPU copies each one; video frames were still dropped 0.0 %.
                 // A SurfaceView (the switch off, and always on Android 14+) is the lighter way: its own layer, nothing copied, but a fade is not followed.
-                val made = if (android.os.Build.VERSION.SDK_INT >= 34 || !textureSurface) PlayerView(c)
-                    else android.view.LayoutInflater.from(c).inflate(R.layout.player_texture, null) as PlayerView
+                // Settings → Own sharp picture (experimental, off by default, Android 13 and older): the same GPU sampling as the TextureView, but drawn by
+                // our own renderer onto a SurfaceView of ours, so the window is not redrawn for each picture (GlPicture.kt). The renderer starts with the
+                // first view and is asked to be ready (normally 30 to 100 ms); if it is not, or fails, this view is an ordinary one
+                val g = ensureGl()
+                val own = g != null && (g.awaitReady(1_200) || run { glFailed(g.failure ?: "the renderer was not ready in 1.2 s"); false })
+                val inflater = android.view.LayoutInflater.from(c)
+                val made = if (own) inflater.inflate(R.layout.player_gl, null) as PlayerView
+                    else if (android.os.Build.VERSION.SDK_INT >= 34 || !textureSurface) PlayerView(c)
+                    else inflater.inflate(R.layout.player_texture, null) as PlayerView
                 made.apply {
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                     setShowNextButton(false)
@@ -907,8 +1025,12 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     captions = subs
                 }.also {
                     view = it; views += it
-                    textureOn = it.videoSurfaceView is TextureView
-                    statSurface = if (it.videoSurfaceView is TextureView) "TextureView (sharper picture: the GPU draws every frame)" else "SurfaceView (the screen's hardware composes it)"
+                    val drawn = own && gl?.let { r -> attachGl(r, it) } == true
+                    if (own && !drawn) glFailed("the player view has no place for a video surface")
+                    textureOn = !drawn && it.videoSurfaceView is TextureView
+                    statSurface = if (drawn) "Own renderer (the graphics chip draws each picture onto a SurfaceView of its own; the window is not redrawn for it)"
+                        else if (it.videoSurfaceView is TextureView) "TextureView (sharper picture: the GPU draws every frame)"
+                        else "SurfaceView (the screen's hardware composes it)" + if (glReason.isNotEmpty()) "; the own renderer stopped: $glReason" else ""
                 }
             },
             update = { v ->
@@ -918,6 +1040,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 v.keepScreenOn = playing
             },
             onRelease = { v ->
+                detachGl(v)
                 Slow.time("taking the video surface away") { v.player = null }
                 views -= v
                 if (view === v) { view = null; captions = null; textureOn = false }

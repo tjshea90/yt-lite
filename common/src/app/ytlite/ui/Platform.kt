@@ -235,6 +235,13 @@ interface VideoPlayer {
     fun setHalfRate(mode: String) {}
     /** pictures of a 60 fps video on the sharper picture reach the window at the same moment of every screen refresh (Settings → Even picture timing); where [canHalfRate] */
     fun setEvenTiming(on: Boolean) {}
+    /**
+     * Settings → Own sharp picture (experimental, off by default): the video is drawn by the app's own renderer, with the graphics chip sampling each picture as the
+     * TextureView does, but onto a SurfaceView of its own, so the window is not redrawn for every picture (a 60 fps video then reaches the screen the way a SurfaceView's does).
+     * [canGlPicture] says where there is a choice (the same places as [canPickSurface]); from the next video page
+     */
+    val canGlPicture: Boolean get() = false
+    fun setGlPicture(on: Boolean) {}
     /** Settings → captions: text size in %, the box behind them in % opacity (0 = an outline instead), 0 bottom / 1 higher / 2 top */
     fun setCaptionStyle(size: Int, bg: Int, pos: Int) {}
     /** the player's controls are up: captions at the bottom move above them instead of under the buttons (YouTube's) */

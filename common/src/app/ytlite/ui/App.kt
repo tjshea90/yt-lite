@@ -212,6 +212,7 @@ fun App(app: AppState) {
                 LaunchedEffect(settings.asyncDecode) { app.player.setAsyncDecode(settings.asyncDecode) }
                 LaunchedEffect(settings.halfRate) { app.player.setHalfRate(settings.halfRate) }
                 LaunchedEffect(settings.evenTiming) { app.player.setEvenTiming(settings.evenTiming) }
+                LaunchedEffect(settings.glPicture) { app.player.setGlPicture(settings.glPicture) }
                 LaunchedEffect(settings.captionSize, settings.captionBg, settings.captionPos) {
                     app.player.setCaptionStyle(settings.captionSize, settings.captionBg, settings.captionPos)
                 }
