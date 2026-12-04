@@ -205,3 +205,56 @@ Why the TextureView looks sharper (bilinear sampling by the GPU against the disp
 The only path that showed 60 pictures a second is the one where the window does not draw them. The sharp look is the GPU's own filtering of the decoder's picture, so M14 keeps that and moves it off the window: ExoPlayer decodes into a SurfaceTexture that the app owns on a thread of its own, the GPU draws each picture
 onto the Surface of an ordinary SurfaceView (bilinear, as the TextureView does), and the picture is stamped with the time Media3 chose (`eglPresentationTimeANDROID`), so the display hardware shows it at the right refresh. The window is then redrawn for a video no more than it is for a SurfaceView. Opt-in (Settings -> Player & playback -> "Own sharp picture (experimental)"), default off,
 with a fall back to the plain SurfaceView on any failure and a crash guard. NOT verified: that the Mali driver samples the decoder's pictures quickly on a thread of its own (an assumption; the 1.9.0 data does not test it), that it looks as sharp as the TextureView, its memory cost.
+
+## 9. The own renderer (1.11.0, request M13 continued; the code is `GlPicture.kt`, `GlStats.kt`, `AndroidPlayer.attachGl`)
+
+### 9.1 The pipeline
+```
+MediaCodec (H.264 hardware decoder, OMX.MTK.VIDEO.DECODER.AVC)
+   -> Surface(SurfaceTexture)            owned by GlPicture, set as ExoPlayer's video output with setVideoSurface
+   -> GL thread "gl-picture" (THREAD_PRIORITY_DISPLAY), woken by onFrameAvailable for each picture:
+        updateTexImage()                 takes the picture (the texture is bound to the decoder's buffer)
+        draw one quad, GL_LINEAR         external-OES shader, the texture matrix from getTransformMatrix
+        eglPresentationTimeANDROID(ts)   ts = SurfaceTexture.getTimestamp() = the release time Media3 gave the picture
+        eglSwapBuffers                   swap interval 1: the swap never waits for a refresh, only for a free buffer
+   -> Surface of an ordinary SurfaceView, composed by SurfaceFlinger / the display hardware at that refresh
+```
+The window (HWUI) is not redrawn for a picture: the only thing that changes in the app's own window is the video's layer, as with the SurfaceView path of 1.9.0 that showed 58.8 pictures a second with 109 window frames in 46 s.
+HalfRate, EvenRelease and the CPU hold (`CpuHold.video`) are for the TextureView and are off here (`textureOn` is false): the pictures are no longer handed to the window at wandering moments, they are stamped with their time.
+
+### 9.2 Why it is built this way (SOURCE = read in this session or in the Media3 1.7.1 jars; OWN = reasoning; INF = from memory of AOSP 10, not read here)
+- **Bilinear sampling by the GPU is the only thing taken from the TextureView.** The user's A/B test says the TextureView looks sharper; the cause is not proven (INF: the GPU's bilinear filter of the 1280x720 picture to the 600x338 layer against the display hardware's scaler, or a colour-range difference). The own renderer draws the picture at the SurfaceView's own pixel size, one GPU sample per pixel, the same filter. Whether the result looks the same is for the user's eye to say.
+- **A presentation time instead of an early hand-over.** Media3 releases a picture at most 50 ms before its time and the codec stamps the buffer with that time. A SurfaceTexture ignores it (7.2), a window layer stamped with `eglPresentationTimeANDROID` does not: SurfaceFlinger keeps the buffer until the refresh the time falls in (INF, AOSP `Layer`/`BufferQueueLayer` desired present time). A time more than 250 ms ahead or 5 s behind the clock is not used (counted as "carried a time that cannot be right").
+- **Swap interval 1** keeps the BufferQueue synchronous: with 0 it would be asynchronous and drop pictures instead of waiting.
+- **`glClear` before the quad** although the quad covers every pixel: on a tile-based GPU it tells the driver the old contents of the buffer are not needed (INF).
+- **The renderer owns its own EGL context** (a 1x1 pbuffer to bootstrap, then the window's EGL surface): nothing is shared with HWUI's context, so the app's own drawing never waits for it and the reverse.
+- **A SurfaceView of ours inside the PlayerView's content frame** (layout `player_gl.xml`, `surface_type="none"`, the view put at index 0 as the library does for its own): the aspect ratio, the zoom, the captions, the shutter and the overlay keep working through the library's own code.
+- **The decoder keeps its surface for 1.5 s after the last view goes**, so a page that goes while a full-screen view comes (or the reverse) does not restart the decoder.
+- **Rejected:** a `GLSurfaceView` (its render thread is paced by the choreographer, not by the pictures); `TextureView.setOpaque` and `SurfaceTexture` reuse (7.x, no effect on the window cost); a `PixelCopy` loop (a copy per picture); drawing in the window with a custom view (the window is the problem).
+
+### 9.3 What happens when something goes wrong
+- No EGL, no GL ES 2 configuration, a shader that will not compile or link, a GL error at set-up: `fail()` -> `AndroidPlayer.glFailed` (main thread): ExoPlayer's output is cleared, the renderer released, the video goes on a plain SurfaceView of ours, the next video page makes an ordinary view; the report says `Own sharp picture: stopped on this run ...` and the video line says `SurfaceView (... the own renderer stopped: ...)`. Switching the setting off and on again tries once more.
+- Three errors in a row while drawing or swapping end the same way. A swap that fails because the window went away (BAD_SURFACE, BAD_NATIVE_WINDOW) just waits for the next window; a lost context (CONTEXT_LOST) ends the renderer.
+- The driver not listing `EGL_ANDROID_presentation_time` (libEGL of Android itself offers it, so not expected): pictures are shown as soon as they are drawn, and the renderer line says so.
+- **Crash guard:** the file `filesDir/glpicture.trying` exists from the start of the renderer until it has set itself up, and from the first picture until it has drawn one without a GL error. If the next start finds it, the app stopped for good in the graphics driver: `Settings.glPicture` is switched off and the report says so (`switched off: the app stopped while ...`). Not guarded: a crash after the first picture.
+- Surfaces: `surfaceDestroyed` takes the window away and waits (0.4 s at most) until the renderer has let go of it; `surfaceChanged` draws the last picture again at the new size, which also fills a paused video.
+
+### 9.4 Expected cost (OWN, not measured)
+One 600x338 (video page) or 1024x600 (full screen) quad per picture, 60 times a second: 12 to 37 Mpixel a second of one texture fetch, a fraction of what the Mali-G52 MC2 does. The unknowns are the driver's CPU work per picture (GL commands were the longest step in the window frames), the wait for the decoder's fence inside `updateTexImage` (no native fence sync: INF a CPU wait), and what `eglSwapBuffers` waits for. The report measures the three separately (`taking it from the decoder`, `drawing it`, `handing it to the screen`, median / 90 % / worst in ms).
+Memory: a second EGL context and a thread (a few MB: INF), three display buffers of 0.8 MB (page) to 2.4 MB (full screen), the decoder's own output buffers as before. The report's `App memory now` line is the measurement.
+
+### 9.5 How to read the 1.11.0 report (Settings -> About -> Performance test, now about 14 minutes)
+Look at the two parts `own sharp picture, H.264` (video page, 45 s; full screen, 30 s) against the same pages with the TextureView and the SurfaceView, and at the line `Own renderer: ...` in each.
+| What the report shows | What it means | What follows |
+|---|---|---|
+| pictures a second at or above 55, window frames few (like the SurfaceView's 109 in 46 s), 0 dropped | the window path was the whole limit; the renderer passes 720p60 | judge the look by eye; if as sharp as the TextureView, make it the choice for 60 fps videos on Android 13 and older and say so in Settings |
+| pictures a second between 45 and 55, `handing it to the screen` high (a median over 8 ms) | the swap waits: SurfaceFlinger holds the buffers, the display is the limit | look at `before its time` and the late count; try one buffer fewer / `eglSwapInterval 0` as an experiment |
+| `taking it from the decoder` high (a median over 6 ms) | `updateTexImage` waits for the decoder's fence on the CPU | the decoder, not the draw, is the limit: try the SurfaceView-direct path for 60 fps only |
+| `drawing it` high | the driver's per-draw CPU work; the same limit that hit the window | the GPU-side explanation (7.1 clock lockstep) was right: the next lever is a GPU hold on the renderer's thread |
+| late count high, `before its time` near 0 or below | pictures reach the display after their time: a refresh of delay and uneven cadence | the thread priority, or the 50 ms look-ahead is spent before the picture arrives |
+| `stopped on this run` / `switched off` | the renderer failed or crashed | the reason text names the step; fix that step |
+| `taken while no window was showing` more than a few | pictures arrived while the page had no surface (page transitions) | normal at the start of a video: a few; many = the window logic |
+"Taken while no window was showing" is normal for the first pictures of a video, which arrive before the SurfaceView has its surface.
+
+### 9.6 NOT verified (nothing was run on the tablet, no emulator)
+That the driver samples the decoder's pictures quickly on a thread of its own; that `eglPresentationTimeANDROID` is honoured by SurfaceFlinger on this MT8168 build; that the picture is as sharp as the TextureView; the memory cost; behaviour at page / full-screen / mini-player changes and across the app leaving the screen and coming back; the first picture's delay; that a paused video is redrawn after a window comes back; that captions and zoom still sit right over the SurfaceView; that Compose's `AndroidView` keeps the extra SurfaceView alive as it does the library's own. Everything above is from the source of the pieces and from the 1.9.0 numbers.
