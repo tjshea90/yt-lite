@@ -130,7 +130,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     override fun setGlPicture(on: Boolean) {
         glPicture = on
         // switching it off and on again is the way to try again after a failure; the views alive keep what they have until they go
-        if (!on) { glBroken = false; if (glViews.isEmpty()) releaseGl() }
+        if (!on) { glBroken = false; glReason = ""; if (glViews.isEmpty()) releaseGl() }
     }
     /** the renderer: null when it is not wanted, not started yet or given up on (main thread) */
     private var gl: GlPicture? = null
@@ -149,7 +149,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         // asked first: a renderer that is still alive (a view went a moment ago, its idle timer has not run) must not make the next view an own-renderer one once the setting is off
         if (glBroken || !glPicture || !canGlPicture) return null
         gl?.let { return it }
-        return GlPicture(ctx.filesDir) { why -> glFailed(why) }.also { gl = it; it.start() }
+        return GlPicture(ctx.filesDir) { r, why -> if (r === gl) glFailed(why) }.also { gl = it; it.start() }
     }
 
     /**
@@ -746,7 +746,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         opts = o
         statDropped = 0; statDecoder = ""; statFormat = ""
         statCounters = null; statFirstPicture = 0L; statStalls = 0; statStallMs = 0L; stallStart = 0L; statVideoId = s.id
-        gl?.stats?.reset(android.os.SystemClock.elapsedRealtime())
+        gl?.let { it.stats.reset(android.os.SystemClock.elapsedRealtime()); it.forget() }
         caption = o.captions
         translateTo = if (o.captions != null && o.captionLang != null && o.captions.lang.substringBefore('-') != o.captionLang) o.captionLang else null
         loadedCaption = caption ?: o.standbyCaption
@@ -982,6 +982,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     override fun stop() {
         exo.stop()
         exo.clearMediaItems()
+        gl?.forget()
         stream = null
         st.value = PlayerState()
         // the performance test's counters are of a video that is no longer there (the report's "Last video" line keeps what it knew)

@@ -31,12 +31,13 @@ import java.util.concurrent.TimeUnit
  * (bilinear, as the TextureView's) onto the Surface of an ordinary SurfaceView, stamped with the time Media3 chose for it (`eglPresentationTimeANDROID`), so the
  * display hardware shows it at that refresh, exactly as it does a picture sent straight to a SurfaceView. The window is not redrawn for it.
  *
- * Safety: any failure (no EGL, a shader that will not compile, GL errors while drawing, a swap that keeps failing) is reported once to [onFailed], which makes the
+ * Safety: any failure (no EGL, a shader that will not compile, GL errors while drawing, a swap that keeps failing) is reported once to [onFailed] (with this renderer, so a
+ * late report of a renderer that was let go is not taken for the next one), which makes the
  * player show the video the plain way (SurfaceView); a marker file around the two risky moments (start, first picture) lets the next run see that the app stopped
  * for good there ([crashedBefore]) and switch this off. All GL work is on the thread of this class; [setWindow] waits (at most 0.4 s) only when a window is taken away,
  * because the system wants the surface let go of when `surfaceDestroyed` returns. Nothing here has run on the tablet.
  */
-internal class GlPicture(private val dir: File, private val onFailed: (String) -> Unit) {
+internal class GlPicture(private val dir: File, private val onFailed: (GlPicture, String) -> Unit) {
     companion object {
         private const val MARKER = "glpicture.trying"
         private const val FAILS_MAX = 3
@@ -76,7 +77,8 @@ internal class GlPicture(private val dir: File, private val onFailed: (String) -
         fun describe(e: Throwable) = e.javaClass.simpleName + (e.message?.let { ": " + it.take(160) } ?: "")
     }
 
-    val stats = GlStats()
+    /** (counting starts now: a video that was loaded before this renderer was made never calls reset) */
+    val stats = GlStats().also { it.reset(android.os.SystemClock.elapsedRealtime()) }
     /** the surface the decoder draws on (null until the start has finished); given to ExoPlayer with setVideoSurface */
     @Volatile var decoderSurface: Surface? = null; private set
     /** why it stopped working, null while it works */
@@ -109,6 +111,8 @@ internal class GlPicture(private val dir: File, private val onFailed: (String) -
     private var canStamp = true
     private var haveFrame = false
     private var firstDone = false
+    /** the first picture has been taken from the decoder without the app stopping (with or without a window) */
+    private var texOk = false
     private var guardOn = false
     private var fails = 0
 
@@ -117,6 +121,10 @@ internal class GlPicture(private val dir: File, private val onFailed: (String) -
     private fun guard(on: Boolean) {
         runCatching { val f = File(dir, MARKER); if (on) f.writeText("1") else f.delete() }
     }
+
+    /** the marker (see the class comment) is on disk before the first picture is taken from the decoder and drawn, once, and off again as soon as the call has come back */
+    private fun arm() { if (!firstDone && !guardOn) { guardOn = true; guard(true) } }
+    private fun disarm() { if (guardOn) { guardOn = false; guard(false) } }
 
     /** starts the thread and sets everything up on it; returns at once ([awaitReady] says when it is done) */
     fun start() {
@@ -230,16 +238,22 @@ internal class GlPicture(private val dir: File, private val onFailed: (String) -
     /** the picture that just arrived: taken from the decoder, drawn, stamped with its time and handed to the screen's buffer */
     private fun onFrame() {
         val s = st ?: return
-        if (failure != null || released) return
+        if (released) return
+        // after a failure the pictures still arriving are taken from the decoder and thrown away: a SurfaceTexture nobody empties stops the decoder, and the player
+        // (which is changing over to the plain view on the main thread) would wait for it
+        if (failure != null) { runCatching { s.updateTexImage() }; return }
         try {
-            // the marker (see the class comment) is written once, before the first picture is taken from the decoder, and cleared after the first one is on the screen
-            if (!firstDone && !guardOn) { guardOn = true; guard(true) }
+            // the two calls a driver could stop the app in are covered: the first picture taken from the decoder, and the first one drawn into a window (so a long run
+            // without a window, a video played in the background, writes the marker no more than once)
+            if (!texOk || win != EGL14.EGL_NO_SURFACE) arm()
             val t0 = System.nanoTime()
             s.updateTexImage()
+            texOk = true
             val t1 = System.nanoTime()
             haveFrame = true
             val w = win
-            if (w == EGL14.EGL_NO_SURFACE) { stats.noWindowPicture(); return }
+            // (no window: the picture is taken and thrown away; the marker is let go, the next picture arms it again while no picture has been drawn)
+            if (w == EGL14.EGL_NO_SURFACE) { disarm(); stats.noWindowPicture(); return }
             val ts = s.timestamp
             s.getTransformMatrix(mat)
             drawQuad(w)
@@ -253,7 +267,7 @@ internal class GlPicture(private val dir: File, private val onFailed: (String) -
             if (!swapped) { onSwapFailed(); return }
             stats.picture(((t1 - t0) / 1000L).toInt(), ((t2 - t1) / 1000L).toInt(), ((t3 - t2) / 1000L).toInt(), if (stamped) (delta / 1000L).coerceIn(-1_000_000L, 1_000_000L).toInt() else null)
             // (the marker stays until a first picture has been drawn without a GL error: a driver that only complains is not a crash, and three complaints in a row end in fail())
-            if (!firstDone) { checkGl("drawing the first picture"); firstDone = true; guardOn = false; guard(false) }
+            if (!firstDone) { checkGl("drawing the first picture"); firstDone = true; disarm() }
             fails = 0
         } catch (e: Throwable) {
             stats.error()
@@ -308,11 +322,17 @@ internal class GlPicture(private val dir: File, private val onFailed: (String) -
         dropWindow()
         if (surface == null || !surface.isValid) return
         val w = EGL14.eglCreateWindowSurface(dpy, cfg, surface, intArrayOf(EGL14.EGL_NONE), 0)
-        if (w == null || w == EGL14.EGL_NO_SURFACE) error("eglCreateWindowSurface failed (0x" + Integer.toHexString(EGL14.eglGetError()) + ")")
+        if (w == null || w == EGL14.EGL_NO_SURFACE) {
+            val err = EGL14.eglGetError()
+            // the Surface was given up between the check above and now (the page was left, the screen went off): wait for the next one
+            if (err == EGL14.EGL_BAD_NATIVE_WINDOW || err == EGL14.EGL_BAD_SURFACE) { stats.error(); return }
+            error("eglCreateWindowSurface failed (0x" + Integer.toHexString(err) + ")")
+        }
         if (!EGL14.eglMakeCurrent(dpy, w, w, ctx)) {
             val err = EGL14.eglGetError()
             EGL14.eglDestroySurface(dpy, w)
             EGL14.eglMakeCurrent(dpy, pbuf, pbuf, ctx)
+            if (err == EGL14.EGL_BAD_NATIVE_WINDOW || err == EGL14.EGL_BAD_SURFACE) { stats.error(); return }
             error("eglMakeCurrent on the window failed (0x" + Integer.toHexString(err) + ")")
         }
         EGL14.eglSwapInterval(dpy, 1)
@@ -342,9 +362,22 @@ internal class GlPicture(private val dir: File, private val onFailed: (String) -
         val w = win
         val s = st
         if (w == EGL14.EGL_NO_SURFACE || s == null || !haveFrame || failure != null) return
+        arm()
         s.getTransformMatrix(mat)
         drawQuad(w)
-        if (EGL14.eglSwapBuffers(dpy, w)) stats.redraw() else onSwapFailed()
+        if (EGL14.eglSwapBuffers(dpy, w)) {
+            stats.redraw()
+            // the call came back: the first draw into a window did not stop the app (a GL error is still looked at on the first picture of the video)
+            if (!firstDone && GLES20.glGetError() == GLES20.GL_NO_ERROR) firstDone = true
+            disarm()
+        } else { disarm(); onSwapFailed() }
+    }
+
+    /** a new video is loaded (or the player stopped): the last picture of the old one must not be drawn again into a window that comes now */
+    fun forget() {
+        val h = handler ?: return
+        if (released) return
+        h.post { haveFrame = false }
     }
 
     /** it stopped working: the window's EGL surface is let go (the plain picture needs the Surface free), then [onFailed] is told once, on the main thread */
@@ -352,7 +385,7 @@ internal class GlPicture(private val dir: File, private val onFailed: (String) -
         synchronized(this) { if (failure != null) return; failure = reason }
         guard(false)
         val h = handler
-        val tell = { Handler(Looper.getMainLooper()).post { onFailed(reason) }; Unit }
+        val tell = { if (!released) Handler(Looper.getMainLooper()).post { onFailed(this, reason) }; Unit }
         if (h != null && Looper.myLooper() != h.looper) h.post { runCatching { dropWindow() }; tell() }
         else { runCatching { dropWindow() }; tell() }
     }

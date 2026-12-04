@@ -87,11 +87,11 @@ internal class GlStats {
         if (fps > 0f) sb.append(" against the video's ${fps.toInt()}")
         sb.append(")")
         if (stored > 0) {
-            sb.append("; each picture, median / 90 % under / worst, in ms: taking it from the decoder ${steps(update, stored)}, drawing it ${steps(draw, stored)}, handing it to the screen ${steps(swap, stored)}")
+            sb.append("; each picture").append(if (drawn > stored) " (the last $stored)" else "").append(", median / 90 % under / worst, in ms: taking it from the decoder ${steps(update, stored)}, drawing it ${steps(draw, stored)}, handing it to the screen ${steps(swap, stored)}")
             val timed = (0 until stored).filter { ahead[it] != Int.MIN_VALUE }
             if (timed.isNotEmpty()) {
                 val mean = timed.sumOf { ahead[it].toLong() }.toDouble() / timed.size / 1000.0
-                sb.append("; handed over ${String.format(Locale.US, "%.1f", mean)} ms before its time on average, $late of them after their time")
+                sb.append("; handed over ${String.format(Locale.US, "%.1f", mean)} ms before its time on average, ${timed.count { ahead[it] < 0 }} of them after their time")
             }
         }
         if (note.isNotEmpty()) sb.append("; ").append(note)

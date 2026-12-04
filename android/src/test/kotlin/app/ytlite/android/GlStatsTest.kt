@@ -28,7 +28,7 @@ class GlStatsTest {
         for (i in 0 until 600) g.picture(1_000, 2_000, if (i == 599) 30_000 else 3_000, if (i < 60) -5_000 else 20_000)
         val t = g.summary(10_000, 60f)
         assertTrue(t, t.startsWith("Own renderer: 600 pictures drawn in 10.0 s (60 a second against the video's 60)"))
-        assertTrue(t, t.contains("taking it from the decoder 1.0 / 1.0 / 1.0"))
+        assertTrue(t, t.contains("; each picture, median / 90 % under / worst, in ms: taking it from the decoder 1.0 / 1.0 / 1.0"))
         assertTrue(t, t.contains("drawing it 2.0 / 2.0 / 2.0"))
         // nine in ten took 3 ms, the worst one 30
         assertTrue(t, t.contains("handing it to the screen 3.0 / 3.0 / 30.0"))
@@ -82,6 +82,18 @@ class GlStatsTest {
         assertEquals((GlStats.RING + 100).toLong(), g.drawn)
         val t = g.summary(100_000, 60f)
         assertTrue(t, t.contains("handing it to the screen 2.0 / 2.0 / 2.0"))
+        assertTrue("the sentence says which pictures the steps are of", t.contains("each picture (the last ${GlStats.RING}), median"))
+    }
+
+    @Test fun the_late_count_is_read_from_the_same_pictures_as_the_early_figure() {
+        val g = GlStats()
+        g.reset(0)
+        // 100 pictures after their time, then a ring full of pictures 1 ms early: the early figure no longer holds the first ones, so the late count must not either
+        repeat(100) { g.picture(1_000, 1_000, 1_000, -5_000) }
+        repeat(GlStats.RING) { g.picture(1_000, 1_000, 1_000, 1_000) }
+        assertEquals("the counter itself keeps the whole run", 100L, g.late)
+        val t = g.summary(100_000, 60f)
+        assertTrue(t, t.contains("handed over 1.0 ms before its time on average, 0 of them after their time"))
     }
 
     @Test fun the_marker_of_a_crash_is_found_once_and_cleared() {
