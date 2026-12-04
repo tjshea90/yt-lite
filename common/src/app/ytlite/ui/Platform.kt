@@ -217,8 +217,9 @@ interface VideoPlayer {
     /** read up to 3 minutes ahead instead of 45 seconds (still in a small, fixed memory budget) */
     fun setReadAhead(long: Boolean) {}
     /**
-     * the video's surface: a SurfaceView by default (the screen's hardware composes it, the GPU copies nothing), or, with [setTextureSurface],
-     * a TextureView (the GPU draws it, so it fades with the page). [canPickSurface] says where there is a choice (Android 14+ has none)
+     * the video's surface: a TextureView by default since 1.8.0 (the GPU draws it: clearly sharper on the MT8168 tablet, and it fades with the page), or, with
+     * [setTextureSurface] off, a SurfaceView (the screen's hardware composes it, the GPU copies nothing: lighter, softer there). [canPickSurface] says where
+     * there is a choice (Android 14+ has none)
      */
     val canPickSurface: Boolean get() = false
     fun setTextureSurface(on: Boolean) {}

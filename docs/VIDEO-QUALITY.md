@@ -85,7 +85,29 @@ Things to look at in the tablet's own Settings (names vary by maker; none verifi
 | D | quality 1080p, codec H.264 | bits per screen pixel (resolution) |
 The Screenshot button copies the frame off the surface at the video's own size (PixelCopy / `getBitmap`, `AndroidPlayer.screenshot`, not verified to be the raw decoder output on this chip): if A's and C's screenshots look alike but the screen looks different, the difference is probably the display path (scaler / colour conversion), not the decode.
 
-## 6. Open (needs the user's go-ahead, nothing built)
+## 6. Open (needs the user's go-ahead, nothing built as of d010547)
 - Rank formats by `averageBitrate` and add "Prefer sharper (more data)" = H.264 at the highest size the hardware takes.
 - A GL sharpening pass through Media3 `setVideoEffects` (forces the GPU path; cost on Mali-G52 unmeasured).
 - Put codec + average kbit/s + bits per screen pixel + surface kind in the Performance test report.
+
+## 7. Result (the user's own A/B test on the tablet, 2026-12-04) and what 1.8.0 (M11) did with it
+The user switched **Compatible video picture** (TextureView) on and said it is **"significantly more crisp than SurfaceView, even on the same videos"**. So suspect 2 of section 4 is confirmed by eye
+(one person, one tablet, no pixel measurement). Codec, bitrate and resolution were the same in both runs, and a hardware and a software decoder give the same pixels (section 3 B2), so the difference is the path
+after the decoder: a SurfaceView's buffer is scaled by the display hardware (HWC overlay), a TextureView's is sampled and drawn by the GPU, which scales it with its own filter.
+(Not measured: which scaler setting makes the overlay path soft; the developer option "Disable HW overlays" would show it, system-wide and at a power cost.)
+
+Cost of the sharper path (from the 1.5.0 report, video page, not full screen): the window drew 1714 frames against about 110, 41 % of its frames took over 33 ms, the average clock was about 1526 MHz against about 1050,
+and video frames were still dropped 0.0 %. That is why 1.2.0 made the SurfaceView the default; the user prefers the picture.
+
+**1.8.0 changes:** `Settings.textureSurface` and `AndroidPlayer.textureSurface` default **true** (Settings label **Sharper video picture**; off = the old SurfaceView, "lighter"); an install whose file has no key gets it
+(the old default `false` was never written); `View()` re-runs `update` only when `playing` changes (it used to run twice a second); the Performance test measures the stored picture in its normal parts and the other one in one part.
+Android 14+ stays on a SurfaceView (no choice there, and not this tablet).
+
+## 8. Kestrel browser (tjshea90/Browser, read only, nothing changed there)
+- **Web pages (YouTube in GeckoView)**: Gecko draws each film frame as a SurfaceTexture image through its own compositor (`research/VIDEO_ACCELERATION.md`: "Gecko on Android draws each film frame as a SurfaceTexture image ...
+  no overlay path"). That is already the GPU-sampled kind of path, the one the user found sharper, so there is no SurfaceView to swap. GeckoView's own `BACKEND_TEXTURE_VIEW` switches the whole page surface and
+  Kestrel's research rejects it ("slower, still synchronous"); the finding here does not change that. Whether Gecko's film looks as crisp as YT Lite's TextureView is **not known**: judge it by eye on the same video.
+- **Kestrel's own player** (`NativePlayerActivity`, `InlinePlayer`, for films that have a plain address): both put Media3 on a **SurfaceView** (`setVideoSurfaceView(surface)`), the soft path on this tablet. This is where
+  the finding applies: an opt-in (then default-on if the user agrees by eye) "sharper picture" switch that uses a `TextureView` with `setVideoTextureView`. Care: `InlinePlayer` uses the media-overlay z-order above Gecko's surface,
+  which a TextureView does not need; the full-screen turn code (`FullscreenTurner`) resizes one surface and must be checked with a TextureView; the GPU cost shown in section 7 applies.
+- Also from section 2: if Kestrel ever picks the stream itself (its rendition cap is 720p by design), 720p H.264 usually carries more bits than 720p VP9.

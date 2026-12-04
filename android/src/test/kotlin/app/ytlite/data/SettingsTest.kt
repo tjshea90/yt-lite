@@ -11,14 +11,23 @@ class SettingsTest {
         // 1.1.x wrote "lightSurface" (true = a SurfaceView below Android 14); M5 made the SurfaceView the default and replaced the key
         val s = storeJson.decodeFromString(Settings.serializer(), """{"lightSurface":true,"longBuffer":true}""")
         assertTrue("other keys are kept", s.longBuffer)
-        assertFalse("the video is on the SurfaceView unless the new switch says otherwise", s.textureSurface)
+        assertTrue("since 1.8.0 the video is on the sharper TextureView unless the switch says otherwise", s.textureSurface)
     }
 
-    @Test fun the_compatible_picture_switch_round_trips() {
-        val on = Settings().copy(textureSurface = true)
-        val text = storeJson.encodeToString(Settings.serializer(), on)
-        assertTrue(text, text.contains("\"textureSurface\":true"))
-        assertTrue(storeJson.decodeFromString(Settings.serializer(), text).textureSurface)
+    @Test fun the_sharper_picture_is_on_by_default_also_for_a_file_that_never_stored_it() {
+        // 1.2.0 to 1.7.0 had the default off and (encodeDefaults = false) never wrote `false`, so an older file has no key: it gets the new default
+        assertTrue(Settings().textureSurface)
+        assertTrue(storeJson.decodeFromString(Settings.serializer(), """{"longBuffer":true}""").textureSurface)
+    }
+
+    @Test fun the_sharper_picture_switch_round_trips_and_an_explicit_off_is_kept() {
+        // off is not the default any more, so it is written (a later start must not turn it back on)
+        val off = Settings().copy(textureSurface = false)
+        val text = storeJson.encodeToString(Settings.serializer(), off)
+        assertTrue(text, text.contains("\"textureSurface\":false"))
+        assertFalse(storeJson.decodeFromString(Settings.serializer(), text).textureSurface)
+        // and on is the default: not written, still on
+        assertEquals("{}", storeJson.encodeToString(Settings.serializer(), Settings().copy(textureSurface = true)))
     }
 
     @Test fun the_smoother_decoding_switch_is_off_until_asked_for_and_round_trips() {

@@ -27,7 +27,8 @@ See [NOTICE.md](NOTICE.md) for what that means and [AUDIT.md](AUDIT.md) for what
   What each one is sent is listed under *Network* below.
 - **Tuned for the MT8168 tablet's hardware** (1.2.0): the video is drawn on its own hardware layer (a `SurfaceView`, so the screen's compositor does the work, not the GPU or the
   four small cores), "Best available" is 720p on the 600-pixel-wide screen, only the decoders the chip reports as hardware are used, and the app saves, parses and draws less while a
-  video plays. Two switches in Settings → Player: **Compatible video picture** (the older drawing method, if the picture ever misbehaves) and **Smoother video decoding**
+  video plays. (1.8.0 reversed the picture path after a side-by-side test on the tablet: the video is on a `TextureView` again by default because it looked clearly sharper there;
+  Settings → Player → **Sharper video picture** off gives the lighter `SurfaceView`.) Two switches in Settings → Player: **Sharper video picture** and **Smoother video decoding**
   (experimental, off by default: feeds the hardware decoder from its own thread, Android 6–11). The account page's report now includes frame timing and the decoders' limits.
 - **Measures itself** (1.3.0, sharper in 1.4.0 and 1.5.0): Settings → About → *Performance test* runs a ten-minute script by itself (scrolls the lists slowly and in fast flicks, plays two videos under four decoder settings, opens a video page) and ends with one
   report of frames that missed a screen refresh (over 33 ms), what they spent their time on, first-picture time, memory and heat, copied for you to send to whoever is tuning the app. Some parts watch the app's own UI thread from inside
