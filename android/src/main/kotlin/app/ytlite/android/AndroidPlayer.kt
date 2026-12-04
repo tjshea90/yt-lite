@@ -547,7 +547,11 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         st.value = PlayerState(videoId = s.id, buffering = true, speed = o.speed, captions = caption, captionsTranslated = translateTo)
         // Settings → Default video quality: the video starts at it, or at the next best one it has, pinned (no ramp-up from a low quality) with the
         // most bits at that size; "Auto" in the quality menu lets it adapt to the connection up to it again
-        plan = if (o.quality >= 0 && !s.live && s.video.isNotEmpty()) Quality.plan(s.video, familyOrder(o), o.quality, plays = ::decodes, fits = ::fitsScreen, preferPremium = o.codec.isEmpty()) else null
+        softwareOk = o.softwareDecode
+        plan = if (o.quality >= 0 && !s.live && s.video.isNotEmpty()) Quality.plan(
+            s.video, familyOrder(o), o.quality, plays = ::playsNow, fits = if (o.fitScreen) ::fitsScreen else { _ -> true },
+            preferPremium = o.codec.isEmpty() && o.preferPremium, maxFps = o.maxFps, byWorth = o.codec.isEmpty() && o.smartCodec,
+        ) else null
         val pin = plan?.format?.height ?: 0
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .setMinVideoSize(0, pin)
@@ -585,7 +589,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         } else {
             val s = s.copy(audio = Dash.audioFor(s.audio, opts.audioQuality).ifEmpty { s.audio })
             // the codec the plan chose (an unpinned load: the codec of Settings first, then the best this phone decodes)
-            val mpd = Dash.manifest(s, plan?.let { listOf(it.family) } ?: familyOrder(opts), plays = ::decodes)
+            val mpd = Dash.manifest(s, plan?.let { listOf(it.family) } ?: familyOrder(opts), plays = ::playsNow)
             b.setUri("data:application/dash+xml;base64," + Base64.encodeToString(mpd.toByteArray(), Base64.NO_WRAP))
                 .setMimeType(MimeTypes.APPLICATION_MPD)
         }
@@ -609,7 +613,21 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         exo.playbackParameters = PlaybackParameters(x); sync()
     }
 
-    override fun plays(f: Format): Boolean = decodes(f)
+    override fun plays(f: Format): Boolean = playsNow(f)
+
+    /** Settings → Advanced video → Software decoding: a picture no hardware decoder takes is let through (read by the player's thread and the main one) */
+    @Volatile private var softwareOk = false
+    private fun playsNow(f: Format): Boolean = softwareOk || decodes(f)
+
+    override fun hardwareSummary(): String = listOf("H.264" to "video/avc", "VP9" to "video/x-vnd.on2.vp9", "AV1" to "video/av01").joinToString("\n") { (name, type) ->
+        val caps = limits(type).filterNotNull()
+        if (limits(type).isEmpty()) "$name: software only"
+        else if (caps.isEmpty()) "$name: hardware, limits not reported"
+        else {
+            fun best(fps: Int) = listOf(2160, 1440, 1080, 720, 480).firstOrNull { h -> caps.any { v -> runCatching { v.areSizeAndRateSupported(h * 16 / 9, h, fps.toDouble()) }.getOrDefault(false) } }
+            "$name: hardware, up to " + (best(30)?.let { "${it}p30" } ?: "below 480p") + (best(60)?.takeIf { it > 0 }?.let { ", ${it}p60" } ?: "")
+        }
+    }
 
     /**
      * The codec families this video may use, the preferred first: the one picked in Settings, then what the device decodes best (a weak device:

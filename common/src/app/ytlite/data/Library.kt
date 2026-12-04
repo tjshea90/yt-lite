@@ -85,6 +85,16 @@ data class Settings(
     /** Settings → Default video quality: every video starts at this height (the next best one when it has none), on every network;
      *  0 = the best this device decodes and its screen shows (engine/Quality.kt) */
     val quality: Int = app.ytlite.engine.Quality.DEFAULT,
+    /** Settings → Quality → Advanced video (1.8.0). "Best" only: no picture bigger than the screen can show (off: the biggest the decoders take) */
+    val fitScreen: Boolean = false,
+    /** no stream above this frame rate while one at or below it exists: 0 = whatever the decoder takes, else 30 or 60 */
+    val maxFps: Int = 0,
+    /** with the codec on Automatic: judge the streams by what their bits are worth (VP9 over H.264), not H.264 first on a weak device */
+    val smartCodec: Boolean = true,
+    /** YouTube Premium's enhanced-bitrate stream leads at its size when the account is given it */
+    val preferPremium: Boolean = true,
+    /** let a picture the hardware decoders cannot take play in software (four small cores: it stutters; for a try only) */
+    val softwareDecode: Boolean = false,
     val autoplay: Boolean = true,
     val captions: Boolean = false,
     val captionLang: String = "",

@@ -142,11 +142,37 @@ class QualityTest {
         assertEquals(720, p!!.format.height)
     }
 
-    @Test fun choicesStartWithBestAndDefaultIs720() {
+    @Test fun choicesStartWithBestAndDefaultIsBest() {
         assertEquals(0, Quality.CHOICES.first())
-        assertEquals(720, Quality.DEFAULT)
+        assertEquals(0, Quality.DEFAULT)
         assertEquals(Quality.CHOICES.drop(1).sortedDescending(), Quality.CHOICES.drop(1))
-        assertEquals("Best available", Quality.label(0))
+        assertEquals("Best for this device", Quality.label(0))
         assertEquals("720p", Quality.label(720))
+    }
+
+    @Test fun bestForThisDeviceIsWhatTheDecodersTakeNotWhatTheScreenShows() {
+        // the tablet: hardware to 1080p30. With no screen limit "best" is 1080p, where it used to be 720p
+        val hw = { x: Format -> x.height <= 1080 }
+        val big = listOf(f(720, 2200), f(1080, 4500), f(1440, 9000, "vp09.00.40.08"))
+        assertEquals(1080, Quality.plan(big, listOf("h264", "vp9"), 0, plays = hw)!!.format.height)
+    }
+
+    @Test fun aFrameRateLimitHoldsOnlyWhileSomethingIsWithinIt() {
+        val sixty = listOf(f(720, 2200, fps = 30), f(1080, 6000, fps = 60), f(720, 3500, fps = 60))
+        assertEquals(720, Quality.plan(sixty, listOf("h264"), 0, maxFps = 30)!!.format.height)
+        assertEquals(1080, Quality.plan(sixty, listOf("h264"), 0, maxFps = 60)!!.format.height)
+        // nothing at 30: the limit is dropped rather than leave no picture
+        val only60 = listOf(f(720, 3500, fps = 60))
+        assertEquals(60, Quality.plan(only60, listOf("h264"), 0, maxFps = 30)!!.format.fps)
+    }
+
+    @Test fun theCodecByWorthPicksTheSharperPictureNotTheFirstFamily() {
+        // 1080p: H.264 4000, VP9 3500 (x1.3 = 4550): VP9 leads by worth; by the order alone H.264 would
+        val two = listOf(f(1080, 4000), f(1080, 3500, "vp09.00.40.08"))
+        assertEquals("vp9", Quality.plan(two, listOf("h264", "vp9"), 0, byWorth = true)!!.family)
+        assertEquals("h264", Quality.plan(two, listOf("h264", "vp9"), 0, byWorth = false)!!.family)
+        // VP9 with fewer bits than H.264 / 1.3 does not
+        val thin = listOf(f(1080, 4000), f(1080, 2500, "vp09.00.40.08"))
+        assertEquals("h264", Quality.plan(thin, listOf("vp9", "h264"), 0, byWorth = true)!!.family)
     }
 }

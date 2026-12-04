@@ -165,6 +165,12 @@ data class PlayOptions(
     /** the quality the video starts at (Settings → Default video quality, see engine/Quality.kt): the video is pinned to it, no ramp-up from a low
      *  one; 0 = the best the device shows, -1 = not pinned (adapts up to [maxHeight]) */
     val quality: Int = -1,
+    /** Settings → Advanced video, see [app.ytlite.data.Settings] */
+    val fitScreen: Boolean = false,
+    val maxFps: Int = 0,
+    val smartCodec: Boolean = true,
+    val preferPremium: Boolean = true,
+    val softwareDecode: Boolean = false,
     val autoplay: Boolean = true,
     val speed: Float = 1f,
     val captions: Caption? = null,
@@ -205,6 +211,8 @@ interface VideoPlayer {
     /** whether this player plays [f] here: a TV only takes what its hardware decodes (#167), so the codec and
      *  quality menus offer only those */
     fun plays(f: Format): Boolean = true
+    /** one line per codec: the biggest picture the hardware decoders take, for Settings → Advanced video; empty = not known */
+    fun hardwareSummary(): String = ""
     fun setCaptions(c: Caption?, translateTo: String?)
     /** one of [PlayerState.audioTracks] for this video; every video starts in its original language */
     fun setAudioTrack(lang: String) {}

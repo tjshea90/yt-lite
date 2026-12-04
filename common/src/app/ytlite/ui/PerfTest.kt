@@ -819,6 +819,8 @@ class PerfTest(private val app: AppState) {
             if (readers.isNotEmpty()) append(readers).append('\n')
             if (compiled.isNotEmpty()) append(compiled).append('\n')
             append("Settings in force: quality ").append(Quality.label(set.quality)).append(", codec ").append(set.codec.ifEmpty { "automatic" })
+                .append(" (by picture quality ").append(if (set.smartCodec) "on" else "off").append("), fps limit ").append(if (set.maxFps == 0) "none" else "${set.maxFps}")
+                .append(", limit to the screen ").append(if (set.fitScreen) "on" else "off").append(", software decoding ").append(if (set.softwareDecode) "on" else "off")
                 .append("; hide the tabs while scrolling ").append(if (set.autoHideNav) "on" else "off")
                 .append("; smoother video decoding ").append(if (set.asyncDecode) "on" else "off")
                 .append("; compatible video picture ").append(if (set.textureSurface) "on" else "off")

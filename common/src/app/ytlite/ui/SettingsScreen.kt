@@ -97,7 +97,7 @@ private fun cats(app: AppState) = listOfNotNull(
     Cat("account", Sym.Person, "YouTube account", "Sign in for age-restricted videos and your Premium or Premium Lite"),
     Cat("display", Sym.Palette, "Display & theme", "Theme, text size, tabs"),
     Cat("player", Sym.PlayCircle, "Player & playback", "Speed, autoplay, captions, background play"),
-    Cat("quality", Sym.HighQuality, "Quality", "Default video quality, video codec, sound quality"),
+    Cat("quality", Sym.HighQuality, "Quality", "Default video quality, video codec, sound quality, advanced video"),
     Cat("music", Sym.Music, "Music", "Sound only, lyrics"),
     Cat("focus", Sym.Feed, "Feeds & focus", "Home, Shorts, thumbnails, what's under the video"),
     Cat("home", Sym.Home, "Home page", "Continue watching, Shorts, your interests, its rows"),
@@ -542,7 +542,7 @@ private fun SettingsRows(
             }
         }
         r.row("quality", tr("Default video quality") + " note bitrate premium") {
-            Note(tr("Every video starts at this quality on any connection, or at the next best one when it has none. The stream with the most bits at that size is used, including YouTube Premium's enhanced 1080p when your account gets it. In a video's quality menu, Auto adapts to the connection instead."))
+            Note(tr("Every video starts at this quality on any connection, or at the next best one when it has none. \"Best for this device\" is the biggest picture this device's hardware decoders take, at the most bits there are, including YouTube Premium's enhanced 1080p when your account gets it. In a video's quality menu, Auto adapts to the connection instead."))
         }
         r.row("quality", tr("Video codec") + " codec h264 vp9 av1") {
             val opts = listOf("" to tr("Automatic"), "h264" to "H.264 (AVC)", "vp9" to "VP9", "av1" to "AV1")
@@ -554,6 +554,33 @@ private fun SettingsRows(
         }
         r.row("quality", tr("Video codec") + " codec") {
             Note(tr("Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another."))
+        }
+        // ---- advanced video: the knobs behind "Best for this device". The defaults are what the hardware allows; a change restarts the video that is playing, where it is.
+        r.group("quality", tr("Advanced video"))
+        if (app.player.hardwareSummary().isNotEmpty()) r.row("quality", tr("What this device decodes") + " hardware decoder h264 vp9 av1 hevc 1080p 60 fps") {
+            val summary = remember { app.player.hardwareSummary() }
+            Note(tr("What this device decodes") + ":\n" + summary + "\n" + tr("Only these hardware decoders are used by default: they play smoothly and use the least power."))
+        }
+        r.row("quality", tr("Choose the codec by picture quality") + " smart codec vp9 h264 automatic bits worth") {
+            Toggle(tr("Choose the codec by picture quality"), tr("With the codec on Automatic: of the streams at the chosen size, play the one whose bits draw the sharpest picture (VP9 counts a third more than H.264). Off: H.264 first on a low-RAM device. A codec picked above always wins."), s.smartCodec) { b -> set { it.copy(smartCodec = b) }; app.playback.settingsChanged(keepHeight = true) }
+        }
+        r.row("quality", tr("Frame rate limit") + " fps 60 30 frames smooth") {
+            val opts = Quality.FPS_CHOICES.map { "$it" to if (it == 0) tr("Whatever the decoder takes") else tr("Up to {n} fps").replace("{n}", "$it") }
+            Choice(tr("Frame rate limit"), opts.firstOrNull { it.first == "${s.maxFps}" }?.second ?: opts[0].second, opts) { c ->
+                val v = c.toInt(); if (v != s.maxFps) { set { it.copy(maxFps = v) }; app.playback.settingsChanged(keepHeight = true) }
+            }
+        }
+        r.row("quality", tr("Limit to the screen") + " fit panel screen resolution best") {
+            Toggle(tr("Limit to the screen"), tr("\"Best for this device\" stops at the size the screen can show (about 720p on a 600-pixel-high panel). Off: the biggest picture the decoders take, scaled down by the screen, which looks sharper and uses more data."), s.fitScreen) { b -> set { it.copy(fitScreen = b) }; app.playback.settingsChanged(keepHeight = false) }
+        }
+        r.row("quality", tr("Premium enhanced bitrate") + " premium 1080p enhanced stream") {
+            Toggle(tr("Premium enhanced bitrate"), tr("When your account gets YouTube Premium's enhanced 1080p, it is played first at that size."), s.preferPremium) { b -> set { it.copy(preferPremium = b) }; app.playback.settingsChanged(keepHeight = true) }
+        }
+        r.row("quality", tr("Allow software decoding") + " software decoder cpu stutter hardware") {
+            Toggle(tr("Allow software decoding"), tr("Lets a picture the hardware decoders cannot take (1080p at 60 frames, say) play on the processor. Four small cores stutter on it, so this is for trying only."), s.softwareDecode) { b -> set { it.copy(softwareDecode = b) }; app.playback.settingsChanged(keepHeight = false) }
+        }
+        r.row("quality", tr("Read further ahead") + " buffer cache memory smooth") {
+            Note(tr("Changes here apply to the video that is playing, which restarts where it is. \"Read further ahead\" (Player & playback) smooths a slow connection at 1080p."))
         }
         // ------------------------------------------------------------------ music
         if (app.platform.player.canSound) {

@@ -394,6 +394,8 @@ class Playback(private val app: AppState) {
                 startMs = (startSec ?: 0) * 1000,
                 maxHeight = heightCap(s, set.quality),
                 quality = set.quality,
+                fitScreen = set.fitScreen, maxFps = set.maxFps, smartCodec = set.smartCodec,
+                preferPremium = set.preferPremium, softwareDecode = set.softwareDecode,
                 autoplay = autoplay,
                 speed = if (music) 1f else speedFor(video?.channelId ?: s.channelId),
                 audioOnly = music && set.musicAudioOnly && !withVideo,
