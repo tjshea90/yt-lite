@@ -313,3 +313,26 @@ Reading `released` against `took`: the player counts a picture when it hands it 
 
 ### 10.7 NOT verified (nothing was run on the tablet, no emulator)
 That holding the release until 32 ms before the time reduces the replaced pictures; that the picture still shows at the right refresh with the stamp (the stamp logic is 1.11.0's); that the urgent priority is allowed and does anything; that the processor hold helps the renderer's thread; what the update is made of (the report says); that `renderedOutputBufferCount` counts pictures at the moment Media3 releases them (it does in 1.7.1's source, as far as `javap` of the jar showed in M14; a held picture is counted before it is sent); the ladder's thresholds, which are choices, not measurements.
+
+## 11. What the 1.12.0 report settled (the user's bare paste, 2026-12-04; digest in `docs/perf/1.12.0-report.txt`)
+
+### 11.1 The table of 10.6, answered
+| What the report shows | Answer in the 1.12.0 report |
+|---|---|
+| `released` against `took` over 97 % with the lead, about 59 pictures a second | YES: 99 % (2674 of 2690) and 100 % in the automatic part; 58 pictures a second; with pacing off (= 1.11.0) 90 % and 52 a second. Full screen: 98 % against 90 %. The lead was the fix. |
+| update processor time under 2 ms of the 8 | YES: 1.0 to 1.1 ms of 8.1 to 8.4 ms (0.8 with the clock held), the same at 25 fps. The update is a WAIT. |
+| "processor held" better than "release held" | NO: 58 a second both, replaced 29 against 16 (12 in the automatic part), clock 1975 MHz against 1212 to 1373. Rung 2 buys nothing and costs battery. |
+| handed over about 19 ms before its time with the lead, late count near 0 | YES: 18.3 to 18.8 ms; 7 to 12 of 2690 after their time (0.3 to 0.4 %). |
+| `already waiting` high (over 50 %) | not with the lead: 30 to 43 % (pacing off: 67 %). |
+| `How:` shows every second picture | no; the automatic part never left rung 1. |
+
+### 11.2 What it adds up to (INF)
+- The own renderer now draws every picture it is given (0.4 to 1.6 % are still replaced when its thread is busy with the tail of a step); the display, not the app, limits the rest: 65.32 Hz repeats a 60 fps picture about 5.3 times a second in any player. What the screen showed cannot be measured in Java (`eglGetFrameTimestampsANDROID` is not in `android.opengl.EGLExt`; it would need native code, and the project has none): the user's eyes decide.
+- The wait inside `updateTexImage` is about 7 ms whatever the picture rate, the load or the clock. The GPU probe says why it is plausible: one trivial 1024 x 600 job takes 4.7 to 6.6 ms back to back, every 16.7 ms and every 33 ms alike. So the chip does NOT clock down between jobs: the "clock lockstep" of section 7.1 is REJECTED, and a GPU job simply has about 5 ms of round trip on this tablet. What the 7 ms is made of (a conversion of the decoder's picture format, a driver lock, a fence) is UNKNOWN; it is not the decoder (pictures are ready 45 ms ahead).
+- A second GL thread (10.4) would overlap that wait with the draw and the swap and bring the 0.4 to 1.6 % replaced to about 0. It is still NOT built: nothing in the report asks for it, the copy of every picture is one more GPU job per picture (about 5 ms of round trip each), and a stale or torn picture is a worse failure than a lost one.
+- Both processor holds for video (rung 2 of `GlPace`, and rung 1 of the TextureView's `HalfRate`: the window still drew about 40 pictures a second with the clock at 1940 MHz) lift nothing. They stay in the code until the user's answer on the own renderer decides the cleanup (HANDOFF NEXT STEPS M16 item 7).
+
+### 11.3 Not the video: what else the report showed
+- The scroll boost works under a real finger (first time): 7.2 % of the frames over 33 ms without it, 2.3 % with it, 7.3 % without again; clock 1006 / 2001 / 886 MHz; 591 / 639 / 424 frames. (The report called the parts not comparable because 424 is 66 % of 639; 1.13.0 compares the boosted part with the plain parts of a similar frame count and says when the other plain part agrees.)
+- Opening a video hitches (first 4 s: 14 window frames at 64 ms, 9 over 33 ms; single frames of 193 to 276 ms when a video page or the mini player's page opens). The UI thread is busy in only 18 % of the looks, so the long frames are waits and binder calls, not frames of work. 1.13.0 times the suspects (the AndroidView factory, the renderer's readiness wait, the window hand-over, the foreground-service start) in the Slow log, now from 60 ms.
+- The tablet has not compiled the app (code 2, "enqueued"): every new version resets it and Android compiles only idle and charging. The first minutes after an install run on the JIT (the cold fast flicks: 12.9 % over 33 ms against 2.9 % minutes later).
