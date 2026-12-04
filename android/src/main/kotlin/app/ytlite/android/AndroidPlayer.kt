@@ -145,8 +145,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private val glIdle = Runnable { if (glViews.isEmpty()) clearGlOutput() }
 
     private fun ensureGl(): GlPicture? {
-        gl?.let { return it }
+        // asked first: a renderer that is still alive (a view went a moment ago, its idle timer has not run) must not make the next view an own-renderer one once the setting is off
         if (glBroken || !glPicture || !canGlPicture) return null
+        gl?.let { return it }
         return GlPicture(ctx.filesDir) { why -> glFailed(why) }.also { gl = it; it.start() }
     }
 
