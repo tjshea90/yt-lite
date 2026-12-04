@@ -67,7 +67,7 @@ Switch them all off and the app talks to YouTube, Google, your TV and your own d
 
 ## Install
 
-Download the APK from the [Releases](https://github.com/tjshea90/yt-lite/releases) page and open it on the tablet (allow installs from your browser or file manager).
+Download the APK of the newest entry on the [Releases](https://github.com/tjshea90/yt-lite/releases) page and open it on the tablet (allow installs from your browser or file manager); the entries `m1-slim`, `m2-signin` and `m2c-quickjs` are early builds from before the rename.
 The package is `io.github.tjshea90.ytlite`, so it installs **next to** the older "TubeHaus Go" build and does not share its data: sign in again.
 The version code is the time of the newest commit, so a newer build always has a higher one (also after a squash-merge), and every build is signed with the same key: a newer APK installs over an older one.
 
@@ -91,7 +91,8 @@ the repository (a CI secret) and note that switching keys means uninstalling the
 ## For contributors (and for Claude Code sessions)
 
 `CLAUDE.md` and `HANDOFF.md` are the working notes: what is done, what is next, and how to resume after an interruption (`bash tools/resume.sh`,
-`bash tools/checkpoint.sh "message"`).
+`bash tools/checkpoint.sh "message"`). The finished history of the early milestones (M1 to M7) is in [`docs/history/`](docs/history/HANDOFF-archive-M1-M7.md), the tablet's measuring reports are in `docs/perf/`,
+and what was audited, and why, is in `AUDIT.md`. CI publishes a Release only when a push to `main` ends with a `milestone(NAME): ...` commit (see "Branches and releases" in `CLAUDE.md`).
 
 ## License and attribution
 
