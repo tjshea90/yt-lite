@@ -137,6 +137,9 @@ data class PlayerState(
     /** how far ahead is already downloaded */
     val bufferedMs: Long = 0,
     val ended: Boolean = false,
+    /** the player holds a video it is not loading, playing or paused on: its service was stopped (swiping the app away) or it was never started;
+     *  the screen may still show the video, so [Playback.revive] loads it again */
+    val idle: Boolean = false,
     val error: String? = null,
     /** heights the current video offers */
     val heights: List<Int> = emptyList(),
