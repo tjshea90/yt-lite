@@ -32,7 +32,19 @@ import kotlinx.coroutines.launch
  * plays the next one (your queue, else the top related video).
  */
 class Playback(private val app: AppState) {
-    companion object { const val END = -1L; const val CHAPTER = -2L }
+    companion object {
+        const val END = -1L; const val CHAPTER = -2L
+
+        /**
+         * The pure part of [reviveAt]: [canLoad] (the screen has the video and its stream and nothing is loading, failed or live) and a player that is
+         * [PlayerState.idle] on video [id]. The player's own position wins when it moved, else the saved one ([savedSec], seconds; null: none), else the start.
+         */
+        fun reviveStart(id: String, canLoad: Boolean, st: PlayerState, savedSec: Long?, music: Boolean): Long? {
+            if (!canLoad || !st.idle || st.videoId != id) return null
+            if (st.positionMs > 0) return st.positionMs
+            return if (music) 0L else (savedSec ?: 0L) * 1000
+        }
+    }
 
     var video by mutableStateOf<Video?>(null)
         private set
@@ -389,16 +401,12 @@ class Playback(private val app: AppState) {
      * Where [revive] would start, in ms, or null when there is nothing to bring back: this screen still has a video and its stream, nothing is loading
      * or failed, it is no live stream, and the player is IDLE on this very video (the service stops it when the app is swiped away, but the process
      * and this state outlive that, so the page showed the video with a play button that did nothing: "it doesn't load").
-     * The player's own position wins when it moved, else the saved one.
      */
     fun reviveAt(): Long? {
         val v = video ?: return null
         val s = stream ?: return null
-        if (loading || error != null || s.live || s.video.isEmpty()) return null
-        val st = player.state.value
-        if (!st.idle || st.videoId != v.id) return null
-        if (st.positionMs > 0) return st.positionMs
-        return if (music) 0L else (store.position(v.id) ?: 0L) * 1000
+        val can = !loading && error == null && !s.live && s.video.isNotEmpty()
+        return reviveStart(v.id, can, player.state.value, if (music) null else store.position(v.id), music)
     }
 
     /** loads the video this screen shows again where it stood when the player was stopped under it; [autoplay] false: paused there (the app only came back on screen) */
