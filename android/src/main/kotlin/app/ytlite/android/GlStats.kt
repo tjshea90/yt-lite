@@ -98,7 +98,7 @@ internal class GlStats {
         if (unstamped > 0) sb.append("; $unstamped carried a time that cannot be right and were shown at once")
         if (redrawn > 0) sb.append("; $redrawn drawn again for a window that came back")
         if (noWindow > 0) sb.append("; $noWindow taken while no window was showing")
-        sb.append("; ").append(if (errors == 0L) "no errors" else "$errors errors").append('.')
+        sb.append("; ").append(when (errors) { 0L -> "no errors"; 1L -> "1 error"; else -> "$errors errors" }).append('.')
         sb.toString()
     }
 }
