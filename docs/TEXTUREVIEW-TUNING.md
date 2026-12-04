@@ -1,4 +1,4 @@
-# TextureView on the MT8168 tablet: what the sources say, what is measured, what 1.9.0 and 1.10.0 do
+# TextureView on the MT8168 tablet: what the sources say, what is measured, what 1.9.0 to 1.11.0 do
 
 Written 2026-12-04 (session branch `ccr-14b08e66-ebwl8k`, request M12). Method: two research agents read primary sources (AOSP `android10-release`
 frameworks/base and native, Media3 1.7.1 source on GitHub, developer.android.com, source.android.com, vendor and driver documents), I read our own reports
@@ -21,7 +21,7 @@ Every claim carries its basis: SOURCE (read in code or a document), OWN (from th
 - SOURCE (`DeferredLayerUpdater::apply`, `ImageConsumer::dequeueImage`): every window sync drains the SurfaceTexture queue and keeps only the newest picture; presentation
   timestamps are ignored on this path (SurfaceFlinger honours them only for a SurfaceView). That is exactly the throw-away-and-uneven behaviour measured.
 - SOURCE (`EglManager.cpp`, `CanvasContext::computeDirtyRect`): HWUI redraws only the damaged region when the EGL driver lists `EGL_EXT_buffer_age` or `EGL_KHR_partial_update`
-  (otherwise it keeps the buffer or discards it); a TextureView frame damages only the TextureView's bounds. UNKNOWN whether the MT8168 driver lists them: **1.9.0's report prints it**.
+  (otherwise it keeps the buffer or discards it); a TextureView frame damages only the TextureView's bounds. UNKNOWN whether the MT8168 driver lists them: **ANSWERED by the 1.9.0 report (section 8): KHR_partial_update and KHR_swap_buffers_with_damage are listed, EXT_buffer_age is not.**
 - OWN (probe, 2026-12-04, JCr6cJwDHFw and LXb3EKWsInQ): for a 60 fps source YouTube offers 30 fps only at **480p and below**; every tier from 720p up is 60 fps only.
 - 1.9.0 answer: `HalfRate` (Settings -> Player & playback -> "60 fps videos": Automatic / Every second picture / Every picture). The renderer leaves every second picture of a 60 fps video
   out (counted as *skipped*, not *dropped*), so the screen gets an even 30 a second at half the work. Automatic switches it on, for that video only, when the window is seen to
@@ -53,7 +53,7 @@ Tags: SPEC = a vendor/Arm document, SRC = vendor kernel source (Amazon's Fire HD
 
 | Item | Finding | Tag |
 |---|---|---|
-| GPU cores | **Mali-G52 MC1: one core.** Gemini's "single core" is right. 2 or 3 execution engines: not confirmed (a database says 3EE). | SPEC, SRC (`shader_present=0x1`), 3P |
+| GPU cores | **CORRECTED BY THE 1.9.0 REPORT (section 8): Mali-G52 MC2, two cores, GL ES 3.2 r20p0.** (Earlier text here said MC1 from the vendor kernel source; the driver on the tablet says MC2; Gemini's "single core" is wrong.) [old text: Mali-G52 MC1: one core. Gemini's "single core" is right.] 2 or 3 execution engines: not confirmed (a database says 3EE). | SPEC, SRC (`shader_present=0x1`), 3P |
 | GPU clocks | three steps **450 / 560 / 800 MHz** (650 / 700 / 800 mV) | SRC (`mt8168.dtsi`, `mtk_gpufreq_core.h`) |
 | GPU clock control | **MediaTek's GED**, not Linux devfreq: goes up at 70 % load (`gx_tb_dvfs_margin = 30`), steps no faster than every 50 ms, aims at 16.67 ms frames. An app cannot raise it. Idle clock not documented. | SRC (`ged_dvfs.c`) |
 | GPU peak | 2 pixels, 2 texels, 2 bilinear samples per clock per core: about **1.6 Gpixel/s at 800 MHz, 0.9 at 450 MHz** | SPEC (Arm per-core sheet) + INF arithmetic |
@@ -112,7 +112,7 @@ or can be switched off in Settings.
 ### 7.1 Re-reading the 1.5.0 numbers
 - OWN, part 23 (TextureView, 60 fps video on the video page): 1714 window frames in 47 s = 36 a second, 34 ms each, "GPU commands" the longest step in 1590 of 1673 late frames, decoder drops 0.0 %.
 - OWN, part 18 (full-screen SurfaceView: the window draws almost nothing, 10 sparse frames): each window frame still took **38 ms**. And the scroll part (part 19), which keeps the chip busy back to back, averaged **22 ms** a frame.
-  So a window frame costs 22-38 ms whatever is on it, and **the page's content is not what costs it**; frames are *cheaper* when they follow each other without a rest. That is the signature of a per-frame fixed cost
+  So a window frame costs 22-38 ms whatever is on it, and **the page's content is not what costs it** [CONTRADICTED by the 1.9.0 report, section 8: an almost empty full-screen window costs 17-21 ms, the video page 28-29 ms at the same picture rate, so both a fixed floor and a page part exist]; frames are *cheaper* when they follow each other without a rest. That is the signature of a per-frame fixed cost
   (wake-up, clock, driver) and not of too much to draw. (INF.)
 - SRC (section 4): MediaTek's GED raises the GPU clock only at 70 % load, no faster than every 50 ms. A window frame that takes 2 refreshes (33 ms) keeps the GPU about 60 % busy: **below the threshold, so the clock stays low, so the frame
   stays at 33 ms.** A lockstep at 30 window frames a second, which is what 36 (and 24 pictures a second thrown away) looks like. (INF, unproven: the probe in 7.5 is built to test exactly this.)
@@ -151,7 +151,7 @@ Audit of everything that draws or runs while a video plays (grep and reading, no
   do network and text work, not per-frame work; the scroll boost runs only while a list moves; Compose's screen-reader work has been skipped since 1.7.0 whenever no screen reader is on. Picture-in-picture is unavailable on Go and costs nothing unused. Full screen draws nothing under the video but black.
 - **Looked at and not done:** caching the page below the video in an offscreen layer (a guess; the evidence says content is not the cost); a window of its own for the video (too invasive to ship without being able to run it); removing the window background (its cost is negligible);
   a GPU "hold" thread that keeps the chip loaded (contention risk, no way to test; only the probe below was built); `setMaxVideoFrameRate(30)` (would pick 480p30).
-- Whether the window repaints fully at every video frame depends on the driver listing `EGL_EXT_buffer_age` / `EGL_KHR_partial_update` (section 2): still UNKNOWN until a 1.9.0/1.10.0 report prints "Graphics driver:".
+- Whether the window repaints fully at every video frame depends on the driver listing `EGL_EXT_buffer_age` / `EGL_KHR_partial_update` (section 2): ANSWERED in section 8 (partial_update is listed; HWUI then redraws in part, INF).
 
 ### 7.6 What the next report adds (Settings -> About -> Performance test, now about 13 minutes)
 - **The GPU probe** (a fixed shader job on a throwaway 1024 x 600 surface): the first job after 1.5 s idle, the next ones, back to back, one every 16.7 ms, one every 33 ms, back to back again. Reading: jobs that are **slower at the sparse cadences** than back to back mean the chip rests and clocks down between jobs
@@ -169,3 +169,39 @@ costs in battery; whether H.264 at the same size is sharper or softer than VP9 o
 The Settings rows "60 fps videos" (1.9.0) did not exist in the app: `app.player` is a `SwitchPlayer` (it picks the local player or the cast receiver) that did not forward `canHalfRate`, `setHalfRate` or `setEvenTiming`, so the rows' condition was always false
 (R8 removed them from the release build) and the Performance test's per-step `setHalfRate` calls reached nobody: **the 1.9.0 report's "every picture" and "every second picture" steps would have run with the same settings.** Fixed in 1.10.0 (the three members are forwarded;
 `SwitchPlayerTest` reads both sources and fails when any `VideoPlayer` member is not forwarded). The stored mode did reach the player at start-up and Automatic is the default, so 1.9.0 playback behaved as designed; only the switch and the A/B steps were missing.
+
+## 8. What the 1.9.0 report settled (the user's bare paste, 2026-12-04; `docs/perf/1.9.0-report.txt`)
+It is a 1.9.0 report (run before 1.10.0 existed), so nothing in it tests the M13 changes. Every number below is in that file.
+
+### 8.1 Facts that replace guesses
+- **Panel (OWN):** one mode, 600x1024 at **65.32 Hz**, so a refresh every 15.31 ms; not 60 Hz. A 60 fps video repeats one picture about 5.3 times a second (65.32 - 60) in any player, and 30 pictures a second repeat one 5.3 times a second as well
+  (2.18 refreshes per picture). That judder is the panel's, not the app's, and no player setting removes it (there is no other mode, and `Surface.setFrameRate` starts at Android 11).
+- **GPU (OWN):** Mali-G52 **MC2** (the section 4 table said MC1), GL ES 3.2 r20p0, 16 texture units, 8192 largest texture. EGL: KHR_partial_update, KHR_swap_buffers_with_damage, ANDROID_front_buffer_auto_refresh present; EXT_buffer_age, EXT_swap_buffers_with_damage,
+  ANDROID_native_fence_sync, EXT_protected_content missing. GL: OES_EGL_image_external (+ essl3), EXT_YUV_target, ARM_shader_framebuffer_fetch, EXT_multisampled_render_to_texture present.
+  INF (from memory of AOSP 10, not read here): HWUI counts KHR_partial_update as buffer age, so it redraws only the damaged part; without ANDROID_native_fence_sync the GL consumer waits for the decoder's fence on the CPU.
+- **Decoder (OWN):** codec Automatic played 720p60 as H.264 on the hardware decoder (rated 145 fps at 720p), 0.0 % dropped, pictures ready 44-45 ms early in every step. The decoder is not what limits the TextureView; the VP9-to-H.264 rule of 7.3 changes nothing while the codec is Automatic.
+
+### 8.2 The window path has a ceiling, and it is below 60
+| 720p60 test video (part) | pictures delivered | window frames | per window frame | over 33 ms |
+|---|---|---|---|---|
+| TextureView, video page, Automatic (22) | 1556 + 1162 left out on purpose, in 47 s | 30.6 a second | 28 ms | 14.9 % |
+| same settings (23) / (25) | 1554 / 1559 in 46 s | 31.2 / 31.4 a second | 27 / 28 ms | 11.9 / 11.6 % |
+| TextureView, full screen (26) | 1786 in 31 s (about 58 a second) | **45.8 a second** | 21 ms | 5.2 % |
+| SurfaceView, video page (24) | 2706 in 46 s (58.8 a second), 0 dropped | 109 in 46 s | n/a | n/a |
+Automatic left every second picture out from about 7-8 s on in parts 22, 23 and 25 (the three steps had the same settings, see 7.8); in part 26 it never switched on, and only 46 of the 58 pictures a second delivered got into a window frame.
+- **The window path tops out near 46 a second in full screen and 31-35 on the page.** The cost of a window frame is "GPU commands" (the CPU side of issuing the GL work) in about 95 % of the late frames. The SurfaceView path shows the same video at 58.8 a second with the window idle.
+- **A fixed floor and a page part (OWN, video A, 25 fps):** 17 ms a window frame full screen, 29 ms on the video page. Even a nearly empty window costs 17 ms or more per video picture; the page adds 7-12 ms. This contradicts 7.1 ("whatever is on it") and the earlier reading that the page's content is not the cost.
+  Ambient glow is OFF by default (`Settings.ambient = false`), so it is not the page part. With a video in the mini player the scroll frames cost 20 ms against 11-15 ms without one.
+- **What this means for M13:** even timing, the CPU hold, half rate and the decoder choice change cadence and load, not the 17-29 ms a window frame costs. They may make 30 or 46 pictures a second more even; none of them can make 60 pass through the window.
+
+### 8.3 Open until a report says
+Why a window frame costs 17 ms or more (the GPU clock lockstep of 7.1, the CPU-side driver work, a CPU wait for the decoder's fence, the colour conversion of the decoder's own format): the 1.10.0 probe separates the first from the rest, nothing here separates the others.
+Why the TextureView looks sharper (bilinear sampling by the GPU against the display hardware's scaler, or a colour-range difference): not known; see section 1.
+
+### 8.4 Defects found in the report itself
+`PerfReport.shownLine` compared the window's frames with the video's own rate even while every second picture was left out on purpose; the line then blamed "the graphics chip or the window". The "+45 ms ahead (near 0 or below: the decoder is struggling)" sentence read like a warning for a good number. Both are fixed in M14 (HANDOFF).
+
+### 8.5 The way out (M14, 1.11.0): stop using the window for the picture
+The only path that showed 60 pictures a second is the one where the window does not draw them. The sharp look is the GPU's own filtering of the decoder's picture, so M14 keeps that and moves it off the window: ExoPlayer decodes into a SurfaceTexture that the app owns on a thread of its own, the GPU draws each picture
+onto the Surface of an ordinary SurfaceView (bilinear, as the TextureView does), and the picture is stamped with the time Media3 chose (`eglPresentationTimeANDROID`), so the display hardware shows it at the right refresh. The window is then redrawn for a video no more than it is for a SurfaceView. Opt-in (Settings -> Player & playback -> "Own sharp picture (experimental)"), default off,
+with a fall back to the plain SurfaceView on any failure and a crash guard. NOT verified: that the Mali driver samples the decoder's pictures quickly on a thread of its own (an assumption; the 1.9.0 data does not test it), that it looks as sharp as the TextureView, its memory cost.
