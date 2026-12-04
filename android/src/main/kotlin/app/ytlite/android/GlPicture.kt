@@ -108,6 +108,7 @@ internal class GlPicture(private val dir: File, private val onFailed: (String) -
     private val texCoords: FloatBuffer = floats(floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f))
     private var haveFrame = false
     private var firstDone = false
+    private var guardOn = false
     private var fails = 0
 
     private fun floats(a: FloatArray): FloatBuffer = ByteBuffer.allocateDirect(a.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(a); position(0) }
@@ -228,7 +229,8 @@ internal class GlPicture(private val dir: File, private val onFailed: (String) -
         val s = st ?: return
         if (failure != null || released) return
         try {
-            if (!firstDone) guard(true)
+            // the marker (see the class comment) is written once, before the first picture is taken from the decoder, and cleared after the first one is on the screen
+            if (!firstDone && !guardOn) { guardOn = true; guard(true) }
             val t0 = System.nanoTime()
             s.updateTexImage()
             val t1 = System.nanoTime()
@@ -242,12 +244,12 @@ internal class GlPicture(private val dir: File, private val onFailed: (String) -
             // the time Media3 chose for this picture (System.nanoTime's clock): the display hardware holds it until that refresh. A time that cannot be right is not used
             val delta = ts - t2
             val stamped = ts > 0L && delta < AHEAD_NS && delta > -BEHIND_NS
-            if (stamped) EGLExt.eglPresentationTimeANDROID(dpy, w, ts) else if (ts > 0L) stats.unstamped()
+            if (stamped) EGLExt.eglPresentationTimeANDROID(dpy, w, ts) else if (ts > 0L) stats.unstampedPicture()
             val swapped = EGL14.eglSwapBuffers(dpy, w)
             val t3 = System.nanoTime()
             if (!swapped) { onSwapFailed(); return }
             stats.picture(((t1 - t0) / 1000L).toInt(), ((t2 - t1) / 1000L).toInt(), ((t3 - t2) / 1000L).toInt(), if (stamped) (delta / 1000L).coerceIn(-1_000_000L, 1_000_000L).toInt() else null)
-            if (!firstDone) { firstDone = true; checkGl("drawing the first picture"); guard(false) }
+            if (!firstDone) { firstDone = true; checkGl("drawing the first picture"); guardOn = false; guard(false) }
             fails = 0
         } catch (e: Throwable) {
             stats.error()

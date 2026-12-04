@@ -68,6 +68,7 @@ internal class GlStats {
     fun noWindowPicture() { noWindow++ }
     fun redraw() { redrawn++ }
     fun error() { errors++ }
+    fun unstampedPicture() { unstamped++ }
 
     private fun steps(a: IntArray, n: Int) = "${ms(percentile(a, n, 0.5))} / ${ms(percentile(a, n, 0.9))} / ${ms(percentile(a, n, 1.0))}"
 
@@ -90,6 +91,7 @@ internal class GlStats {
                 sb.append("; handed over ${String.format(Locale.US, "%.1f", mean)} ms before its time on average, $late of them after their time")
             }
         }
+        if (unstamped > 0) sb.append("; $unstamped carried a time that cannot be right and were shown at once")
         if (redrawn > 0) sb.append("; $redrawn drawn again for a window that came back")
         if (noWindow > 0) sb.append("; $noWindow taken while no window was showing")
         sb.append("; ").append(if (errors == 0L) "no errors" else "$errors errors").append('.')
