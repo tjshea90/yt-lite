@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -66,15 +67,21 @@ private fun PerfConfirm(app: AppState) {
         title = { Text(tr("Performance test")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(tr("The app tests itself for about 10 minutes and writes one report, which you send to Claude. It scrolls the lists and plays two videos several times (about 250 to 300 MB of data), and measures dropped frames, start-up of the picture, memory and heat."))
+                Text(tr("The app tests itself and writes one report, which you send to Claude. Choose what it tests:"))
+                PerfOption(t.doSpeed, { t.doSpeed = it }, tr("Speed (about 10 minutes)"),
+                    tr("Scrolls the lists and plays two videos several times (about 250 to 300 MB of data), and measures dropped frames, start-up of the picture, memory and heat."))
+                PerfOption(t.doPictures, { t.doPictures = it }, tr("Picture comparison (about 4 minutes)"),
+                    tr("Pauses one video on the same three frames, in the video page and in full screen, with different streams (480p, 720p, 1080p; H.264, VP9) and both sharp pictures (the sharper video picture and the own one), takes a still of each and measures how sharp it is and how near the best one. The plain SurfaceView cannot be measured this way. About 100 MB of data."))
+                if (t.doPictures) PerfOption(t.keepPictures, { t.keepPictures = it }, tr("Keep the pictures as files"),
+                    tr("Saves the first frame of each stream and picture as a PNG in Pictures/YT Lite/Picture test (about 20 files, 15 MB), to look at or to send."))
                 Text(tr("Leave the tablet on its charger and don't touch it until the bar at the top says it is your turn: a touch changes the numbers. The screen stays on, and the video may turn sideways for a moment. Nothing goes into your history or into what the app learned about you, and no setting is changed."))
-                Text(tr("The very last step, after about 9 minutes, asks you to flick the list with your finger for about 45 seconds. It waits 3 minutes for you; if nobody comes it is skipped and the report is complete without it."))
+                if (t.doSpeed) Text(tr("The very last step of the speed test, after about 9 minutes, asks you to flick the list with your finger for about 45 seconds. It waits 3 minutes for you; if nobody comes it is skipped and the report is complete without it."))
                 if (metered) Text(tr("This connection is metered (mobile data): the test uses a lot of it."), color = MaterialTheme.colorScheme.error)
                 if (lowBattery) Text(tr("The battery is low and not charging: plug the tablet in first."), color = MaterialTheme.colorScheme.error)
                 if (now.text.isNotEmpty()) Text(tr("Now:") + " " + now.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        confirmButton = { TextButton(onClick = { t.start(scope.coroutineContext) }) { Text(tr("Start")) } },
+        confirmButton = { TextButton(onClick = { t.start(scope.coroutineContext) }, enabled = t.doSpeed || t.doPictures) { Text(tr("Start")) } },
         dismissButton = {
             Row {
                 last?.let { text -> TextButton(onClick = { t.asking = false; t.result = text }) { Text(tr("Last report")) } }
@@ -82,6 +89,18 @@ private fun PerfConfirm(app: AppState) {
             }
         },
     )
+}
+
+/** a part of the test to choose in the start dialog: a box, its name and what it does */
+@Composable
+private fun PerfOption(on: Boolean, change: (Boolean) -> Unit, title: String, text: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        Checkbox(on, change)
+        Column(Modifier.padding(top = 12.dp)) {
+            Text(title, fontWeight = FontWeight.Bold)
+            Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 /**

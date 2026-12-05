@@ -425,12 +425,17 @@ object PerfReport {
      * The whole text: [head] (version, time, how it ended, the conditions), what stood out, every part, what did not complete, the memory, and
      * [tail] (the account page's usual report: device, decoders, memory, the app's own smoothness counters)
      */
-    fun build(head: String, phases: List<PerfPhase>, failures: List<String>, peakMb: Int, tail: String): String = buildString {
+    fun build(head: String, phases: List<PerfPhase>, failures: List<String>, peakMb: Int, tail: String, pictures: PictureText? = null): String = buildString {
         append(head.trimEnd()).append("\n\n")
         append("What stood out:\n")
         verdict(phases).forEach { append("- ").append(it).append('\n') }
+        pictures?.summary?.forEach { append("- ").append(it).append('\n') }
         append('\n')
         phases.forEachIndexed { i, p -> append(phase(i + 1, p)).append('\n') }
+        if (pictures != null) {
+            pictures.section.forEach { append(it).append('\n') }
+            append('\n')
+        }
         if (failures.isNotEmpty()) {
             append("Steps that did not complete:\n")
             failures.forEach { append("- ").append(it).append('\n') }

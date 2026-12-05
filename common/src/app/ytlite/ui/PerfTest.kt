@@ -100,15 +100,25 @@ class PerfTest(private val app: AppState) {
 
     private class Picks(val a: String? = null, val b: String? = null)
 
+    /** what the picture comparison learned, and the runner that drives it (made by its first pass; its cache folder goes in [restore]) */
+    private var pictureLog = PictureLog()
+    private var pictureRun: PictureRun? = null
+    /** the parts that were chosen when the test started (the dialog's boxes cannot change while it runs, but the report should not depend on that) */
+    private var ranSpeed = true
+    private var ranPictures = true
+
     /** Start is pressed: [ctx] is the one of the page's own scope, which carries the frame clock the scrolling waits on */
     fun start(ctx: CoroutineContext) {
         if (running) return
         val clock = ctx[MonotonicFrameClock]
         if (clock == null) { app.toast(tr("The test can't start from here")); return }
         if (app.casting.link != null) { app.toast(tr("Stop casting first")); return }
+        if (!doSpeed && !doPictures) return
         asking = false
         result = null
         phases.clear(); failures.clear()
+        runCatching { pictureRun?.clean() }
+        pictureRun = null; pictureLog = PictureLog(); ranSpeed = doSpeed; ranPictures = doPictures
         peakMb = 0; tempStart = null; tempMax = null; readyAfterMs = -1L; pageNote = ""; picks = Picks(); stopWhy = null
         synchronized(clockLog) { clockLog.clear() }
         clockFacts = ""; scrollSteps = null; readers = ""; partNote = ""; compiled = ""; gpu = ""
@@ -152,8 +162,26 @@ class PerfTest(private val app: AppState) {
 
     // ------------------------------------------------------------------------------------------------ the steps
 
-    private fun steps(): List<PerfStep> = listOf(
-        PerfStep("Getting ready", 30_000) { prepare() },
+    /** the parts the person chose in the start dialog (Settings -> About -> Performance test): the speed measurements, the picture comparison, and whether its pictures are kept */
+    var doSpeed by mutableStateOf(true)
+    var doPictures by mutableStateOf(true)
+    var keepPictures by mutableStateOf(true)
+
+    private fun steps(): List<PerfStep> {
+        val speed = doSpeed
+        val pictures = doPictures
+        val out = ArrayList<PerfStep>()
+        out += PerfStep("Getting ready", 30_000) { prepare() }
+        if (speed) out += listSteps()
+        // video A is needed by both; video B (60 fps) only by the speed measurements
+        out += PerfStep("Finding the test videos", 240_000) { pickVideos(needB = speed) }
+        if (speed) out += videoSteps()
+        if (pictures) out += pictureSteps()
+        if (speed) out += lastSteps()
+        return out
+    }
+
+    private fun listSteps(): List<PerfStep> = listOf(
         PerfStep("Waiting for the list on Home", 90_000) { findList() },
         PerfStep("Sitting still on the list page (10 s)", 30_000) { idle() },
         PerfStep("Scrolling slowly, first pass (15 s)", 45_000) { scrollPass("Scrolling slowly, first pass (pictures still arriving)", tabsMove = false) },
@@ -166,7 +194,9 @@ class PerfTest(private val app: AppState) {
         PerfStep("Scrolling slowly, tabs stay, a second time (15 s)", 60_000) { stayAgain() },
         PerfStep("Scrolling slowly, tabs hidden all the time (15 s)", 60_000) { hiddenAllTheTime() },
         PerfStep("Fast flicks again, then with the scroll boost, then with the CPU held busy (about 45 s)", 150_000) { flicksHeld() },
-        PerfStep("Finding two test videos", 240_000) { pickVideos() },
+    )
+
+    private fun videoSteps(): List<PerfStep> = listOf(
         PerfStep("Video A in the video page (60 s)", 150_000) { videoA1() },
         PerfStep("Video A full screen (30 s)", 70_000) { videoA2() },
         PerfStep("Video A in the mini player, list scrolling (about 30 s)", 100_000) { videoA3() },
@@ -179,6 +209,32 @@ class PerfTest(private val app: AppState) {
         PerfStep("Video B, H.264, the other video picture (45 s)", 130_000) { videoB("", async = false, other = true, half = HalfRate.OFF, codec = "h264", even = true) },
         // the way a video is mostly watched: full screen
         PerfStep("Video B (60 fps) full screen, own sharp picture, automatic (30 s)", 110_000) { videoB("own sharp picture, H.264, automatic", async = false, other = false, full = true, half = HalfRate.OFF, codec = "h264", even = true, gl = true, pace = GlPace.AUTO) },
+    )
+
+    /**
+     * The picture comparison (1.14.0): video A paused on the same frames under different settings, stills read back and measured ([PictureRun]). Two passes, one for each way
+     * the picture can reach the screen that a still can be read from; the first also reads the reference's decoded frames, the second is set against the first's stills.
+     */
+    private fun pictureSteps(): List<PerfStep> = listOf(
+        PerfStep("Pictures: the sharper video picture (TextureView), video page and full screen (about 2 minutes)", 480_000) { picturePass(PicturePath.TEXTURE) },
+        PerfStep("Pictures: the own sharp picture, video page and full screen (about 2 minutes)", 480_000) { picturePass(PicturePath.OWN) },
+    )
+
+    private suspend fun picturePass(path: String) {
+        val a = picks.a ?: throw PerfSkip("no 30 fps test video was found")
+        val run = pictureRun ?: PictureRun(app, { id -> openAndWait(id) }, { closeVideo() }, { app.stack.clear(); app.stack.add(page) }, pictureLog).also { pictureRun = it }
+        run.keep = keepPictures
+        try {
+            run.pass(path, a)
+        } finally {
+            // the player's own switches go back at the end of the test (restore), or are set again by the next pass
+            runCatching { if (app.fullscreen) app.setFull(false) }
+            closeVideo()
+            app.playback.codecFor = null
+        }
+    }
+
+    private fun lastSteps(): List<PerfStep> = listOf(
         // last, so that no video part before it has seen video B opened once already (its streams, its connection): they stay as they were in the report before
         PerfStep("Opening video B, watched from inside (about 10 s)", 60_000) { openBWatched() },
         // the only step that needs the person, so it is the last: nothing before it waits for anyone, and when nobody comes it is skipped and the report is whole
@@ -374,21 +430,22 @@ class PerfTest(private val app: AppState) {
 
     // ------------------------------------------------------------------------------------------------ the videos
 
-    private suspend fun pickVideos() {
+    private suspend fun pickVideos(needB: Boolean = true) {
         val saved = readPicks()
         var a = saved.a?.takeIf { fits(it, thirty = true) }
-        var b = saved.b?.takeIf { fits(it, thirty = false) }
+        // a test of the pictures alone has no use for the 60 fps video: the one kept is looked at only when it is needed
+        var b = saved.b?.takeIf { needB && fits(it, thirty = false) }
         // each video is kept the moment it is found: a search for the other that runs out of time must not lose it (the later steps use `picks`)
         picks = Picks(a, b)
-        if (a == null) { a = find(A_QUERIES, thirty = true, not = b); picks = Picks(a, b); if (a != null) writePicks(picks) }
-        if (b == null) { b = find(B_QUERIES, thirty = false, not = a); picks = Picks(a, b); if (b != null) writePicks(picks) }
+        if (a == null) { a = find(A_QUERIES, thirty = true, not = b); picks = Picks(a, b); if (a != null) writePicks(Picks(a, saved.b)) }
+        if (b == null && needB) { b = find(B_QUERIES, thirty = false, not = a); picks = Picks(a, b); if (b != null) writePicks(picks) }
         phases += PerfPhase(
-            "The two test videos", seconds = 0,
-            note = "A (has a 720p H.264 picture at 30 fps or less): ${a ?: "none found"}. B (has a 720p H.264 picture at 50 fps or more): ${b ?: "none found"}. " +
+            if (needB) "The two test videos" else "The test video", seconds = 0,
+            note = "A (has a 720p H.264 picture at 30 fps or less): ${a ?: "none found"}. " + (if (needB) "B (has a 720p H.264 picture at 50 fps or more): ${b ?: "none found"}. " else "B (60 fps) was not needed for this test. ") +
                 "The two are picked by those H.264 pictures; the codec that is played is the one Settings asks for (${store.settings.value.codec.ifEmpty { "automatic" }})." +
-                (if (a == saved.a && b == saved.b) " Both were kept from an earlier test." else ""),
+                (if (a == saved.a && (!needB || b == saved.b)) (if (needB) " Both were kept from an earlier test." else " It was kept from an earlier test.") else ""),
         )
-        if (a == null || b == null) throw PerfSkip("found: A ${a ?: "none"}, B ${b ?: "none"} (the steps of a missing one are skipped)")
+        if (a == null || (needB && b == null)) throw PerfSkip("found: A ${a ?: "none"}" + (if (needB) ", B ${b ?: "none"}" else "") + " (the steps of a missing one are skipped)")
     }
 
     private suspend fun fits(id: String, thirty: Boolean): Boolean {
@@ -795,6 +852,7 @@ class PerfTest(private val app: AppState) {
         runCatching { platform.profileEnd() }
         runCatching { closeVideo() }
         runCatching { if (app.fullscreen) app.setFull(false) }
+        runCatching { pictureRun?.clean() }
         runCatching {
             val s = store.settings.value
             app.player.setAsyncDecode(s.asyncDecode)
@@ -867,11 +925,13 @@ class PerfTest(private val app: AppState) {
                 .append("; smart downloads ").append(if (set.smartDownloads) "on" else "off")
                 .append("; auto-save channels ").append(set.autoSave.size)
                 .append("; signed in to YouTube ").append(if (Account.signedIn.value) "yes" else "no").append(".\n")
-            append("The test scrolled the lists itself (the app moved them, not a finger) and played video A (720p, 30 fps) and video B (720p, 60 fps), with the scroll boost forced off ")
+            if (ranSpeed) append("The test scrolled the lists itself (the app moved them, not a finger) and played video A (720p, 30 fps) and video B (720p, 60 fps), with the scroll boost forced off ")
                 .append("except in the parts that say it was on, and remembered nothing; its last step asked for a finger on the list.\n")
+            else append("Only the picture comparison was run (no scrolling, no 60 fps video, no finger step).\n")
+            if (!ranPictures) append("The picture comparison was left out.\n")
             if (readyAfterMs >= 0) append("The list was ready ").append(seconds(readyAfterMs)).append(" after the test began.\n")
         }
-        return PerfReport.build(head, phases.toList(), failures.toList(), peakMb, tail)
+        return PerfReport.build(head, phases.toList(), failures.toList(), peakMb, tail, PerfPictures.text(pictureLog))
     }
 
     /** written after every step; one write at a time, in order, off the main thread */
