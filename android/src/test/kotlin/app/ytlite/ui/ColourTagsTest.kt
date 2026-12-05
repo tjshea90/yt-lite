@@ -1,0 +1,42 @@
+package app.ytlite.ui
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** The words the picture test's report uses for what a stream and its decoder say about colour (ColourTags.kt). */
+class ColourTagsTest {
+    @Test fun a_file_without_tags_says_so() {
+        assertEquals("no colour tags", ColourTags.file(null, null, null))
+        // Media3 uses -1 (Format.NO_VALUE) for "the file did not say"
+        assertEquals("no colour tags", ColourTags.file(-1, -1, -1))
+    }
+
+    @Test fun a_file_tagged_bt709_limited_sdr() {
+        // C.COLOR_SPACE_BT709 = 1, C.COLOR_RANGE_LIMITED = 2, C.COLOR_TRANSFER_SDR = 3
+        assertEquals("BT.709, limited range, SDR", ColourTags.file(1, 2, 3))
+        assertEquals("BT.601, full range, sRGB curve", ColourTags.file(2, 1, 2))
+        assertEquals("BT.2020, limited range, PQ (HDR)", ColourTags.file(6, 2, 6))
+    }
+
+    @Test fun a_file_that_says_only_part_of_it_names_the_missing_part() {
+        assertEquals("BT.709, no range, no transfer", ColourTags.file(1, null, null))
+        assertEquals("no matrix, limited range, SDR", ColourTags.file(null, 2, 3))
+        assertEquals("matrix 9, range 7, transfer 42", ColourTags.file(9, 7, 42))
+    }
+
+    @Test fun the_decoder_has_two_bt601_standards() {
+        // MediaFormat.COLOR_STANDARD_BT709 = 1, _BT601_PAL = 2, _BT601_NTSC = 4, _BT2020 = 6; COLOR_RANGE_FULL = 1, _LIMITED = 2; COLOR_TRANSFER_SDR_VIDEO = 3
+        assertEquals("BT.709, limited range, SDR", ColourTags.decoder(1, 2, 3))
+        assertEquals("BT.601 (625 lines), limited range, SDR", ColourTags.decoder(2, 2, 3))
+        assertEquals("BT.601 (525 lines), full range, SDR", ColourTags.decoder(4, 1, 3))
+        assertEquals("none reported", ColourTags.decoder(null, null, null))
+        assertEquals("BT.709, no range, no transfer", ColourTags.decoder(1, null, null))
+    }
+
+    @Test fun both_sides_go_on_one_line_and_a_side_not_heard_from_is_a_question_mark() {
+        assertEquals("", ColourTags.both("", ""))
+        assertEquals("file: BT.709, limited range, SDR; decoder: none reported", ColourTags.both("BT.709, limited range, SDR", "none reported"))
+        assertEquals("file: no colour tags; decoder: ?", ColourTags.both("no colour tags", ""))
+        assertEquals("file: ?; decoder: BT.601 (625 lines), limited range, SDR", ColourTags.both("", "BT.601 (625 lines), limited range, SDR"))
+    }
+}

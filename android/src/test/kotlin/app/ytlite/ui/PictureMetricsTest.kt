@@ -113,6 +113,46 @@ class PictureMetricsTest {
         assertEquals(32.407664030528856, PictureMetrics.psnr(big, other), 1e-3)
     }
 
+    @Test fun fine_texture_matches_numpy_and_a_blur_loses_most_of_it() {
+        val big = synth(400, 300, 1)
+        val soft = box3(big)
+        assertEquals(18.250033725675358, PictureMetrics.fine(big), 1e-3)
+        assertEquals(3.3260851236046003, PictureMetrics.fine(soft), 1e-3)
+        assertEquals(0.18225090285314066, PictureMetrics.fineness(soft, big), 1e-4)
+        // a plain picture and one too small for a neighbourhood have none, and the share of nothing is not a number
+        assertEquals(0.0, PictureMetrics.fine(flat(20, 20, 90)), 0.0)
+        assertEquals(0.0, PictureMetrics.fine(flat(2, 9, 90)), 0.0)
+        assertTrue(PictureMetrics.fineness(big, flat(20, 20, 90)).isNaN())
+        assertEquals(1.0, PictureMetrics.fineness(big, big), 1e-12)
+        // measure() carries it
+        assertEquals(PictureMetrics.fineness(soft, big), PictureMetrics.measure(soft, big).fineness, 1e-12)
+    }
+
+    @Test fun mean_colour_is_the_mean_of_each_channel_over_all_strips() {
+        fun px(r: Int, g: Int, b: Int, a: Int = 255) = (a shl 24) or (r shl 16) or (g shl 8) or b
+        val sums = LongArray(3)
+        // two strips; only the first n pixels of each count, and the alpha byte is ignored
+        PictureMetrics.addColour(intArrayOf(px(10, 20, 30), px(20, 40, 60), px(0, 0, 0)), 2, sums)
+        PictureMetrics.addColour(intArrayOf(px(255, 0, 100, a = 128), px(1, 2, 3), px(9, 9, 9)), 2, sums)
+        assertEquals(listOf(286L, 62L, 193L), sums.toList())
+        val m = PictureMetrics.rgbOf(sums, 4)
+        assertEquals(71.5, m.r, 1e-12)
+        assertEquals(15.5, m.g, 1e-12)
+        assertEquals(48.25, m.b, 1e-12)
+        assertTrue(PictureMetrics.rgbOf(sums, 0).isNaN)
+        // a difference of two of them, whatever its sign
+        val d = Rgb(3.8, -4.7, 0.4) - Rgb(0.0, 0.0, 0.0)
+        assertEquals(4.7, d.biggest, 1e-12)
+        assertEquals(3.8, (Rgb(10.0, 20.0, 30.0) - Rgb(6.2, 20.0, 31.0)).r, 1e-12)
+        assertFalse(d.isNaN)
+        assertTrue(Rgb(1.0, Double.NaN, 1.0).isNaN)
+    }
+
+    @Test fun sums_that_do_not_fit_are_refused() {
+        try { PictureMetrics.addColour(IntArray(2), 3, LongArray(3)); fail("expected an error") } catch (e: IllegalArgumentException) { assertTrue(e.message!!, e.message!!.contains("2 pixels for 3")) }
+        try { PictureMetrics.addColour(IntArray(3), 3, LongArray(2)); fail("expected an error") } catch (e: IllegalArgumentException) { assertTrue(e.message!!, e.message!!.contains("2 sums")) }
+    }
+
     @Test fun equal_pictures_are_as_sharp_and_as_near_as_can_be() {
         val p = synth(200, 120, 5)
         val m = PictureMetrics.measure(p, p)

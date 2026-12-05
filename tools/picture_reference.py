@@ -39,6 +39,13 @@ def detail(a):
     return float(np.sqrt(gx * gx + gy * gy).mean() / 8.0)
 
 
+def fine(a):
+    """mean |4-neighbour Laplacian| over the inside of the picture (PictureMetrics.fine)"""
+    a = a.astype(np.int64)
+    lap = a[:-2, 1:-1] + a[2:, 1:-1] + a[1:-1, :-2] + a[1:-1, 2:] - 4 * a[1:-1, 1:-1]
+    return float(np.abs(lap).mean())
+
+
 def ssim(a, b, win=8, step=4):
     a = a.astype(np.float64); b = b.astype(np.float64)
     c1 = (0.01 * 255) ** 2; c2 = (0.03 * 255) ** 2
@@ -71,6 +78,9 @@ if __name__ == '__main__':
     print("// synth(400,300,1) detail          =", repr(detail(big)))
     print("// box3(synth(400,300,1)) detail    =", repr(detail(soft)))
     print("// sharpness soft/big               =", repr(detail(soft) / detail(big)))
+    print("// fine(synth(400,300,1))            =", repr(fine(big)))
+    print("// fine(box3(synth(400,300,1)))      =", repr(fine(soft)))
+    print("// fineness soft/big                  =", repr(fine(soft) / fine(big)))
     print("// ssim(big, soft)                  =", repr(ssim(big, soft)))
     print("// psnr(big, soft)                  =", repr(psnr(big, soft)))
     print("// ssim(big, big)                   =", repr(ssim(big, big)))
