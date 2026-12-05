@@ -587,7 +587,7 @@ class PerfPicturesTest {
         assertTrue(nearest, nearest.contains("rated lower in likeness for that reason alone"))
         val stood = t.summary.first { it.startsWith("Pictures at the full screen against the 1080p H.264 reference") }
         assertTrue(stood, stood.contains("720p VP9 101 % / 108 % / 0.986 (colour differs: its likeness is lowered by that)"))
-        assertTrue(stood, stood.contains("720p H.264 97 % / 93 % / 0.990."))
+        assertTrue(stood, stood.contains("720p H.264 97 % / 93 % / 0.990, 720p VP9 101 % / 108 % / 0.986"))
         // streams that agree in colour are not marked
         l.shots.removeAll { it.stream == "720p VP9" }
         l.shots += PictureShot(PicturePath.TEXTURE, PicturePlace.FULL, "720p VP9", 0, "1024x576", 9.0, 1.01, 0.986, 41.0, true, 0.99, false, 1.08, Rgb(0.2, 0.1, 0.0))
