@@ -59,10 +59,28 @@ object ColourTags {
             4 -> "BT.601 (525 lines)"
             6 -> "BT.2020"
             null -> "no standard"
-            else -> "standard $st"
+            // the MediaTek VP9 decoder of the 1.14.1 report said 0x1FFFF: MediaFormat's COLOR_STANDARD_* are 1 to 6, and a vendor may put its own codes above 0xFFFF (the
+            // Android header says so: a value of 0x10000 or more is a vendor extension). 0x1FFFF is what the platform's own "other" primaries and "other" matrix make
+            // (0x10000 | other primaries 0xFF << 8 | other matrix 0xFF): the decoder says "not one of the listed standards" for both, and the picture is then converted by
+            // whatever the graphics path assumes for it
+            OTHER_STANDARD -> "other (primaries and matrix both reported as 'other', 0x1FFFF)"
+            else -> if (st >= VENDOR) "vendor standard 0x${Integer.toHexString(st).uppercase()}" else "standard $st"
         }
-        return "$m, ${range(ra)}, ${transfer(tr)}"
+        return "$m, ${range(ra)}, ${transferDecoder(tr)}"
     }
+
+    /** the decoder's transfer: the platform's own numbers, and a vendor "other" (0x100FF) written out; the file's [transfer] has the same words for the shared ones */
+    private fun transferDecoder(t: Int?): String = when {
+        t == null -> "no transfer"
+        t == OTHER_TRANSFER -> "other transfer (0x100FF)"
+        t >= VENDOR -> "vendor transfer 0x${Integer.toHexString(t).uppercase()}"
+        else -> transfer(t)
+    }
+
+    /** MediaFormat's vendor extension space (a standard or transfer of 0x10000 or more), and the two "other" codes the VP9 decoder of the 1.14.1 report used */
+    private const val VENDOR = 0x10000
+    private const val OTHER_STANDARD = 0x1FFFF
+    private const val OTHER_TRANSFER = 0x100FF
 
     /** the line the picture test prints per stream; empty when neither side said anything yet */
     fun both(file: String, decoder: String): String =

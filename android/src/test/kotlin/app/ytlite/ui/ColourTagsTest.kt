@@ -37,6 +37,17 @@ class ColourTagsTest {
         assertEquals("standard 9, no range, no transfer", ColourTags.decoder(9, null, null))
     }
 
+    @Test fun a_decoder_that_says_other_is_not_printed_as_a_bare_number() {
+        // the MediaTek VP9 decoder of the 1.14.1 report: standard 131071 (0x1FFFF), range limited, transfer 65791 (0x100FF); the H.264 decoder said BT.709 / limited / SDR
+        assertEquals("other (primaries and matrix both reported as 'other', 0x1FFFF), limited range, other transfer (0x100FF)", ColourTags.decoder(131071, 2, 65791))
+        // any other vendor code keeps its number, in hex, with the word vendor
+        assertEquals("vendor standard 0x10002, limited range, vendor transfer 0x10001", ColourTags.decoder(0x10002, 2, 0x10001))
+        // the platform's own codes are as before
+        assertEquals("BT.709, limited range, SDR", ColourTags.decoder(1, 2, 3))
+        assertEquals("standard 9, no range, no transfer", ColourTags.decoder(9, null, null))
+        assertEquals("BT.709, no range, transfer 42", ColourTags.decoder(1, null, 42))
+    }
+
     @Test fun both_sides_go_on_one_line_and_a_side_not_heard_from_is_a_question_mark() {
         assertEquals("", ColourTags.both("", ""))
         assertEquals("file: primaries BT.709, limited range, SDR; decoder: none reported", ColourTags.both("primaries BT.709, limited range, SDR", "none reported"))
