@@ -269,9 +269,9 @@ private fun PlayerBox(
     val touch = TOUCH
     // Ambient mode: in the dark theme the video's colours glow around it, a fresh frame each second
     val showing = pb.error == null && !pb.loading && st.videoId == pb.video?.id
-    // not on the sharper picture: the window is drawn again for every video frame there, and the glow (a frame grabbed from the TextureView each second, then
+    // not on the sharp picture: the glow redraws the window for every video frame, and the glow (a frame grabbed from the video each second, then
     // two big pictures and two gradients through an offscreen layer) would be drawn 60 times a second, on the chip that cannot keep up as it is
-    val ambient = app.store.settings.state.collectAsState().value.let { it.ambient && !(it.textureSurface && app.player.canPickSurface) } && MaterialTheme.colorScheme.background.luminance() < 0.3f
+    val ambient = app.store.settings.state.collectAsState().value.let { it.ambient && !(it.glPicture && app.player.canGlPicture) } && MaterialTheme.colorScheme.background.luminance() < 0.3f
     var glow by remember { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(ambient && showing, st.videoId) {
         glow = null

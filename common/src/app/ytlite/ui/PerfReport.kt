@@ -53,9 +53,7 @@ data class PlaybackStats(
     val earlyCount: Int = 0,
     /** what the picture is drawn on ("TextureView ..." / "SurfaceView ..."): only a TextureView makes the window redraw once per shown video frame */
     val surface: String = "",
-    /** every second picture was being left out on purpose at the end (HalfRate): the "skipped" count includes them */
-    val leftOut: Boolean = false,
-    /** how the video was played, in words: the codec rule, the picture timing, the steps of the 60 fps ladder; empty when plain (the report prints it after "Played:") */
+    /** how the video was played, in words: the codec rule, the own renderer's paced release; empty when plain (the report prints it after "Played:") */
     val how: String = "",
     /** what the own renderer counted for this video (GlPicture / GlStats: pictures drawn, how long each step took, how early they went to the screen); empty when the video did not use it */
     val gl: String = "",
@@ -161,8 +159,7 @@ object PerfReport {
         p.firstPictureMs?.let { out += if (it >= 0) "First picture ${seconds(it)} after opening the video." else "No picture came." }
         out += "Stalls to buffer: ${v.stalls}" + if (v.stalls > 0) " (${v.stallMs} ms in all)." else "."
         val shown = (v.rendered + v.dropped).toLong()
-        out += "Dropped frames: ${v.dropped} of $shown = ${percent(v.dropped.toLong(), shown)} %, at most ${v.maxDroppedInARow} in a row; ${v.skipped} skipped" +
-            (if (v.leftOut) " (every second picture is left out on purpose here, the 60 fps video is shown at 30)." else " by the decoder.")
+        out += "Dropped frames: ${v.dropped} of $shown = ${percent(v.dropped.toLong(), shown)} %, at most ${v.maxDroppedInARow} in a row; ${v.skipped} skipped by the decoder."
         v.meanEarlyMs?.let {
             val m = it.roundToInt()
             out += "Frames were ready ${if (m > 0) "+$m" else "$m"} ms ahead of their time on average" + when {
@@ -185,7 +182,7 @@ object PerfReport {
         if (!v.surface.startsWith("TextureView") || p.seconds <= 0 || f.frames <= 0) return null
         val fps = Regex("""(\d+(?:\.\d+)?) fps""").find(v.format)?.groupValues?.get(1)?.toDoubleOrNull()?.takeIf { it > 0 } ?: return null
         val shown = f.frames.toDouble() / p.seconds
-        // what the player handed to the surface: every picture of the video, or half of them while every second one is left out (HalfRate), minus the dropped ones
+        // what the player handed to the surface: every picture of the video, minus the dropped ones
         val delivered = if (v.rendered > 0) minOf(fps, v.rendered.toDouble() / p.seconds) else fps
         val text = "Pictures shown: at most about ${shown.roundToInt()} a second against the video's ${fps.roundToInt()}" +
             if (delivered < fps * 0.9) " (the player handed ${delivered.roundToInt()} a second to the screen: the others were left out on purpose or dropped)" else ""

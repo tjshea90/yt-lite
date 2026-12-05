@@ -237,19 +237,16 @@ interface VideoPlayer {
     /** read up to 3 minutes ahead instead of 45 seconds (still in a small, fixed memory budget) */
     fun setReadAhead(long: Boolean) {}
     /**
-     * the video's surface: a TextureView by default since 1.8.0 (the GPU draws it: clearly sharper on the MT8168 tablet, and it fades with the page), or, with
-     * [setTextureSurface] off, a SurfaceView (the screen's hardware composes it, the GPU copies nothing: lighter, softer there). [canPickSurface] says where
-     * there is a choice (Android 14+ has none)
+     * where the video's surface can be chosen at all (Android 14+ has no choice: a SurfaceView). [setTextureSurface] is for the picture test only: a TextureView is the one
+     * view whose decoded frame can be read back at its own size, so the test's reference pass asks for it and puts it back
      */
     val canPickSurface: Boolean get() = false
     fun setTextureSurface(on: Boolean) {}
-    /** the video decoder fed from a thread of its own (Android 6-11, where the player library leaves it off): [canAsyncDecode] says where it can be asked for; from the next video */
-    val canAsyncDecode: Boolean get() = false
-    fun setAsyncDecode(on: Boolean) {}
     /**
-     * Settings → Own sharp picture (experimental, off by default): the video is drawn by the app's own renderer, with the graphics chip sampling each picture as the
-     * TextureView does, but onto a SurfaceView of its own, so the window is not redrawn for every picture (a 60 fps video then reaches the screen the way a SurfaceView's does).
-     * [canGlPicture] says where there is a choice (the same places as [canPickSurface]); from the next video page
+     * Settings → Sharp video picture (on by default since 1.15.0): the video is drawn by the app's own renderer, with the graphics chip sampling each picture bilinearly as a
+     * TextureView does (the same picture, measured: likeness 0.9997), but onto a SurfaceView of its own, so the window is not redrawn for every picture (a 60 fps video then
+     * reaches the screen the way a SurfaceView's does). Off: the plain SurfaceView, the lightest and softest. [canGlPicture] says where there is a choice (the same places as
+     * [canPickSurface]); from the next video page
      */
     val canGlPicture: Boolean get() = false
     fun setGlPicture(on: Boolean) {}

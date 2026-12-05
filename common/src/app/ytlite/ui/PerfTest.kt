@@ -91,8 +91,6 @@ class PerfTest(private val app: AppState) {
     private var partNote = ""
     /** the head line about the compilation of the app's code (is the baseline profile in effect), read at the start */
     private var compiled = ""
-    /** the graphics chip's timings, read at the start (Platform.gpuProbe) */
-    private var gpu = ""
     /** the last step wants the person's finger on the list: the banner then takes no touch and says what to do (PerfTestUi.kt) */
     var handsOn by mutableStateOf(false); private set
     /** what the banner says during that step; "" the rest of the time (it shows [status]) */
@@ -121,7 +119,7 @@ class PerfTest(private val app: AppState) {
         pictureRun = null; pictureLog = PictureLog(); ranSpeed = doSpeed; ranPictures = doPictures
         peakMb = 0; tempStart = null; tempMax = null; readyAfterMs = -1L; pageNote = ""; picks = Picks(); stopWhy = null
         synchronized(clockLog) { clockLog.clear() }
-        clockFacts = ""; scrollSteps = null; readers = ""; partNote = ""; compiled = ""; gpu = ""
+        clockFacts = ""; scrollSteps = null; readers = ""; partNote = ""; compiled = ""
         handsOn = false; ask = ""
         startedAt = Sys.monoMs()
         running = true
@@ -201,14 +199,13 @@ class PerfTest(private val app: AppState) {
         PerfStep("Video A full screen (30 s)", 70_000) { videoA2() },
         PerfStep("Video A in the mini player, list scrolling (about 30 s)", 100_000) { videoA3() },
         PerfStep("Video A opened again from the mini player (10 s)", 45_000) { videoA4() },
-        // 60 fps video B (1.13.0): the 1.12.0 report settled the rest (the paced release lifted the own renderer from 90 % to 99-100 % of the released pictures, the
-        // processor hold gave nothing, the TextureView shows at most about 40 a second), so only the parts that guard it stay: the own renderer as a person gets it (the
-        // ladder at work) in the video page and full screen, and the SurfaceView, which shows every picture, as the reference. The other pacing rungs and the TextureView
-        // can be forced again with videoB(..., pace = GlPace.OFF / LEAD / HOLD) and videoB("...", gl = false) when a build changes them.
-        PerfStep("Video B (60 fps), own sharp picture, automatic (the ladder at work, 45 s)", 130_000) { videoB("own sharp picture, H.264, automatic", async = false, other = false, half = HalfRate.OFF, codec = "h264", even = true, gl = true, pace = GlPace.AUTO) },
-        PerfStep("Video B, H.264, the other video picture (45 s)", 130_000) { videoB("", async = false, other = true, half = HalfRate.OFF, codec = "h264", even = true) },
+        // 60 fps video B (1.15.0): the reports settled the rest (the paced release lifts the own renderer to 99-100 % of the released pictures, the TextureView shows
+        // at most about 40 a second, the processor hold and the half-rate rung bought nothing and are gone), so only the parts that guard it stay: the own renderer as a
+        // person gets it in the video page and full screen, and the plain SurfaceView, which shows every picture, as the reference
+        PerfStep("Video B (60 fps), sharp video picture (own renderer, 45 s)", 130_000) { videoB(own = true) },
+        PerfStep("Video B, H.264, the plain SurfaceView (45 s)", 130_000) { videoB(own = false) },
         // the way a video is mostly watched: full screen
-        PerfStep("Video B (60 fps) full screen, own sharp picture, automatic (30 s)", 110_000) { videoB("own sharp picture, H.264, automatic", async = false, other = false, full = true, half = HalfRate.OFF, codec = "h264", even = true, gl = true, pace = GlPace.AUTO) },
+        PerfStep("Video B (60 fps) full screen, sharp video picture (30 s)", 110_000) { videoB(own = true, full = true) },
     )
 
     /**
@@ -263,7 +260,6 @@ class PerfTest(private val app: AppState) {
         clockFacts = withContext(Sys.IO) { runCatching { platform.clockFacts() }.getOrDefault("") }
         readers = withContext(Sys.IO) { runCatching { platform.screenReaders() }.getOrDefault("") }
         compiled = withContext(Sys.IO) { runCatching { platform.compilation() }.getOrDefault("") }
-        gpu = withContext(Sys.IO) { runCatching { platform.gpuProbe() }.getOrDefault("") }
         // the clocks, once a second, on a thread of their own: reading two small files costs no frame anything
         clocker?.cancel()
         clocker = app.scope.launch(Sys.IO) {
@@ -571,7 +567,6 @@ class PerfTest(private val app: AppState) {
         closeVideo()
         // the parts before this one forced their own settings (the last of them left the own renderer on or off as its own settings said): opening a video here is what the person gets
         app.player.setGlPicture(store.settings.value.glPicture)
-        app.player.setGlPace(GlPace.AUTO)
         app.stack.clear(); app.stack.add(page)
         delay(1500)
         phase("Opening video B, watched from inside (the first 4 s after the press)", profiled = true) {
@@ -665,28 +660,18 @@ class PerfTest(private val app: AppState) {
         }
     }
 
-    /**
-     * [gl]: the own renderer for this part (true), never (false: the part is the same whatever Settings says), or as Settings says (null);
-     * [pace]: how its pictures are paced ([GlPace.AUTO], [GlPace.OFF], [GlPace.LEAD] or [GlPace.HOLD]), only for the own renderer
-     */
-    private suspend fun videoB(config: String, async: Boolean, other: Boolean, full: Boolean = false, half: String? = null, codec: String? = null, even: Boolean? = null, gl: Boolean? = false, pace: String = GlPace.AUTO) {
+    /** video B (60 fps) in H.264: with the own renderer ([own]) or on the plain SurfaceView (the reference that shows every picture), in the video page or [full] screen */
+    private suspend fun videoB(own: Boolean, full: Boolean = false) {
         val b = picks.b ?: throw PerfSkip("no 60 fps test video was found")
-        if (async && !app.player.canAsyncDecode) throw PerfSkip("Smoother video decoding does not exist on this Android version")
-        if (gl == true && !app.player.canGlPicture) throw PerfSkip("the own sharp picture does not exist on this Android version")
-        if (other && !app.player.canPickSurface) throw PerfSkip("the choice of video picture does not exist on this Android version")
-        val (texture, named) = pictureFor(store.settings.value.textureSurface, other)
-        val config = if (named != null && codec != null) "$named, ${codec.uppercase()}" else named ?: config
+        if (own && !app.player.canGlPicture) throw PerfSkip("the sharp video picture (own renderer) does not exist on this Android version")
+        if (!own && !app.player.canPickSurface) throw PerfSkip("the choice of video picture does not exist on this Android version")
+        val config = if (own) "sharp video picture (own renderer), H.264" else "plain SurfaceView, H.264"
         closeVideo()
-        // the two settings are set for this run only (the player's own switches; the stored settings are never written) and put back at the end
-        app.player.setAsyncDecode(async)
-        app.player.setTextureSurface(texture)
-        // 60 fps on the sharper picture: every picture, every second one, or what Settings says (automatic: it may switch on after a few seconds)
-        app.player.setHalfRate(half ?: store.settings.value.halfRate)
-        // the codec this part plays (as a codec picked in the video's own menu: the faster-decoder rule leaves it alone) and the picture timing
-        app.playback.codecFor = codec?.let { b to it }
-        app.player.setEvenTiming(even ?: store.settings.value.evenTiming)
-        app.player.setGlPicture(gl ?: store.settings.value.glPicture)
-        app.player.setGlPace(pace)
+        // the switches are set for this run only (the player's own; the stored settings are never written) and put back at the end
+        app.player.setTextureSurface(false)
+        // the codec this part plays (as a codec picked in the video's own menu: the faster-decoder rule leaves it alone)
+        app.playback.codecFor = b to "h264"
+        app.player.setGlPicture(own)
         app.stack.clear(); app.stack.add(page)
         delay(1000)
         val t0 = Sys.monoMs()
@@ -850,12 +835,8 @@ class PerfTest(private val app: AppState) {
     /** the player's own switches as Settings say: the video parts and the picture comparison force others while they run */
     private fun playerSwitchesBack() {
         val s = store.settings.value
-        app.player.setAsyncDecode(s.asyncDecode)
-        app.player.setTextureSurface(s.textureSurface)
-        app.player.setHalfRate(s.halfRate)
-        app.player.setEvenTiming(s.evenTiming)
+        app.player.setTextureSurface(false)
         app.player.setGlPicture(s.glPicture)
-        app.player.setGlPace(GlPace.AUTO)
         app.playback.codecFor = null
     }
 
@@ -916,15 +897,9 @@ class PerfTest(private val app: AppState) {
             if (clockFacts.isNotEmpty()) append(clockFacts).append('\n')
             if (readers.isNotEmpty()) append(readers).append('\n')
             if (compiled.isNotEmpty()) append(compiled).append('\n')
-            if (gpu.isNotEmpty()) append(gpu)
             append("Settings in force: quality ").append(Quality.label(set.quality)).append(", codec ").append(set.codec.ifEmpty { "automatic" })
                 .append("; hide the tabs while scrolling ").append(if (set.autoHideNav) "on" else "off")
-                .append("; smoother video decoding ").append(if (set.asyncDecode) "on" else "off")
-                .append("; sharper video picture ").append(if (set.textureSurface) "on (TextureView)" else "off (SurfaceView)")
-                .append("; 60 fps videos ").append(when (set.halfRate) { HalfRate.ON -> "every second picture"; HalfRate.OFF -> "every picture"; else -> "automatic" })
-                .append("; even picture timing ").append(if (set.evenTiming) "on" else "off")
-                .append("; own sharp picture ").append(if (set.glPicture) "on" else "off")
-                .append("; faster decoder for 60 fps ").append(if (set.fastDecoder60) "on" else "off")
+                .append("; sharp video picture (own renderer) ").append(if (set.glPicture) "on" else "off")
                 .append("; ambient mode ").append(if (set.ambient) "on" else "off")
                 .append("; captions ").append(if (set.captions) "on" else "off")
                 .append("; hide the bars ").append(if (set.hideBars) "on" else "off")
@@ -970,11 +945,6 @@ class PerfTest(private val app: AppState) {
 
     companion object {
         const val REPORT_FILE = "perftest-last.txt"
-        /** the picture a run of video B uses, and its name in the report: the stored one, or with [other] the opposite (the sharper TextureView vs the lighter SurfaceView) */
-        fun pictureFor(stored: Boolean, other: Boolean): Pair<Boolean, String?> {
-            val texture = stored != other
-            return texture to if (other) (if (texture) "Sharper video picture (TextureView)" else "Lighter video picture (SurfaceView)") else null
-        }
         const val VIDEOS_FILE = "perftest-videos.txt"
         /** most readings of the clocks kept (one a second: 25 minutes) and most scroll steps timed in one part (5 minutes at 60 a second) */
         private const val CLOCK_LOG_MAX = 1500

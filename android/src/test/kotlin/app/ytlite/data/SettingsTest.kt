@@ -7,36 +7,11 @@ import org.junit.Test
 
 /** The settings file outlives the app version that wrote it: renamed keys must not break it, and a changed default must reach every install. */
 class SettingsTest {
-    @Test fun an_old_file_with_the_retired_lightSurface_key_still_loads_and_gets_the_new_default() {
-        // 1.1.x wrote "lightSurface" (true = a SurfaceView below Android 14); M5 made the SurfaceView the default and replaced the key
-        val s = storeJson.decodeFromString(Settings.serializer(), """{"lightSurface":true,"longBuffer":true}""")
+    @Test fun an_old_file_with_retired_keys_still_loads_and_other_keys_are_kept() {
+        // 1.1.x wrote "lightSurface"; 1.8.0 to 1.14.2 wrote "textureSurface", "halfRate", "evenTiming", "fastDecoder60" and "asyncDecode": all gone since 1.15.0, ignored when read
+        val s = storeJson.decodeFromString(Settings.serializer(), """{"lightSurface":true,"textureSurface":false,"halfRate":"on","evenTiming":false,"fastDecoder60":false,"asyncDecode":true,"longBuffer":true}""")
         assertTrue("other keys are kept", s.longBuffer)
-        assertTrue("since 1.8.0 the video is on the sharper TextureView unless the switch says otherwise", s.textureSurface)
-    }
-
-    @Test fun the_sharper_picture_is_on_by_default_also_for_a_file_that_never_stored_it() {
-        // 1.2.0 to 1.7.0 had the default off and (encodeDefaults = false) never wrote `false`, so an older file has no key: it gets the new default
-        assertTrue(Settings().textureSurface)
-        assertTrue(storeJson.decodeFromString(Settings.serializer(), """{"longBuffer":true}""").textureSurface)
-    }
-
-    @Test fun the_sharper_picture_switch_round_trips_and_an_explicit_off_is_kept() {
-        // off is not the default any more, so it is written (a later start must not turn it back on)
-        val off = Settings().copy(textureSurface = false)
-        val text = storeJson.encodeToString(Settings.serializer(), off)
-        assertTrue(text, text.contains("\"textureSurface\":false"))
-        assertFalse(storeJson.decodeFromString(Settings.serializer(), text).textureSurface)
-        // and on is the default: not written, still on
-        assertEquals("{}", storeJson.encodeToString(Settings.serializer(), Settings().copy(textureSurface = true)))
-    }
-
-    @Test fun the_smoother_decoding_switch_is_off_until_asked_for_and_round_trips() {
-        // experimental on a decoder path nobody has run on the tablet yet: never on by itself, also not for a file written before the key existed
-        assertFalse(Settings().asyncDecode)
-        assertFalse(storeJson.decodeFromString(Settings.serializer(), """{"textureSurface":true}""").asyncDecode)
-        val text = storeJson.encodeToString(Settings.serializer(), Settings().copy(asyncDecode = true))
-        assertTrue(text, text.contains("\"asyncDecode\":true"))
-        assertTrue(storeJson.decodeFromString(Settings.serializer(), text).asyncDecode)
+        assertTrue("the sharp picture is on whatever the retired keys said", s.glPicture)
     }
 
     @Test fun the_scroll_boost_is_automatic_until_the_person_chooses_and_the_choice_round_trips() {
@@ -55,20 +30,20 @@ class SettingsTest {
         assertEquals("{}", storeJson.encodeToString(Settings.serializer(), Settings()))
     }
 
-    @Test fun theFasterDecoderFor60FpsIsOnUnlessTheFileSaysOtherwise() {
-        assertTrue(Settings().fastDecoder60)
-        // a file from before 1.10.0 has no key: it gets the default
-        assertTrue(storeJson.decodeFromString(Settings.serializer(), """{"codec":"vp9"}""").fastDecoder60)
-        assertEquals(false, storeJson.decodeFromString(Settings.serializer(), """{"fastDecoder60":false}""").fastDecoder60)
+    @Test fun theSharpVideoPictureIsOnUnlessTheFileSaysOffAndTheChoiceRoundTrips() {
+        // on by default since 1.15.0 (1.11.0 to 1.14.2: off, "experimental"): a file that never stored it gets it on; an explicit off (also the one the app writes after a crash) is kept
+        assertEquals(true, Settings().glPicture)
+        assertEquals(true, storeJson.decodeFromString(Settings.serializer(), """{"codec":"vp9"}""").glPicture)
+        val off = storeJson.encodeToString(Settings.serializer(), Settings().copy(glPicture = false))
+        assertTrue(off, off.contains("\"glPicture\":false"))
+        assertEquals(false, storeJson.decodeFromString(Settings.serializer(), off).glPicture)
+        // on is the default: not written, still on
+        assertEquals("{}", storeJson.encodeToString(Settings.serializer(), Settings().copy(glPicture = true)))
     }
 
-    @Test fun theOwnSharpPictureIsOffUntilTheFileSaysOnAndTheChoiceRoundTrips() {
-        // experimental (1.11.0): a file from before has no key and must not turn it on; the app switches it off itself after a crash by writing false, which is the default and so leaves the file
-        assertEquals(false, Settings().glPicture)
-        assertEquals(false, storeJson.decodeFromString(Settings.serializer(), """{"codec":"vp9"}""").glPicture)
-        val on = storeJson.encodeToString(Settings.serializer(), Settings().copy(glPicture = true))
-        assertTrue(on, on.contains("\"glPicture\":true"))
-        assertEquals(true, storeJson.decodeFromString(Settings.serializer(), on).glPicture)
-        assertEquals(false, storeJson.decodeFromString(Settings.serializer(), storeJson.encodeToString(Settings.serializer(), Settings().copy(glPicture = true).copy(glPicture = false))).glPicture)
+    @Test fun theDefaultQualityIs720pAndTheCodecIsAutomatic() {
+        // the picture reports' balance on the 1024x600 tablet: 720p keeps 97 % of the 1080p frame's edge at half the data, H.264 first on a low-RAM device (automatic)
+        assertEquals(720, Settings().quality)
+        assertEquals("", Settings().codec)
     }
 }

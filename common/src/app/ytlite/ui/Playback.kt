@@ -428,7 +428,7 @@ class Playback(private val app: AppState) {
                 speed = if (music) 1f else speedFor(video?.channelId ?: s.channelId),
                 audioOnly = music && set.musicAudioOnly && !withVideo,
                 codec = codecFor?.takeIf { it.first == s.id }?.second ?: set.codec,
-                fastDecoder = set.fastDecoder60 && codecFor?.takeIf { it.first == s.id } == null,
+                fastDecoder = codecFor?.takeIf { it.first == s.id } == null,
                 audioQuality = set.audioQuality,
                 captions = choice?.first?.takeIf { set.captions || s.client == "offline" },
                 captionLang = set.captionLang.ifEmpty { lang() },

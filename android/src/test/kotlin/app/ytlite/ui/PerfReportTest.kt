@@ -450,10 +450,6 @@ class PerfReportTest {
         // a screen that keeps up says no more than the numbers
         val fine = slow.copy(frames = FrameTimes(frames = 2800, avgMs = 14))
         assertEquals("Pictures shown: at most about 60 a second against the video's 60.", PerfReport.shownLine(fine))
-        // every second picture left out on purpose (HalfRate): the player hands 30 a second over, the window draws 33, which is not "fewer than the video has"
-        val half = slow.copy(video = tex.copy(rendered = 1410, skipped = 1330, leftOut = true), frames = FrameTimes(frames = 1560, avgMs = 18))
-        val halfLine = PerfReport.shownLine(half)!!
-        assertEquals("Pictures shown: at most about 33 a second against the video's 60 (the player handed 30 a second to the screen: the others were left out on purpose or dropped).", halfLine)
         // on a SurfaceView the window does not redraw per video frame: its frame count says nothing about the pictures
         assertNull(PerfReport.shownLine(slow.copy(video = tex.copy(surface = "SurfaceView (the screen's hardware composes it)"))))
         assertNull(PerfReport.shownLine(slow.copy(video = tex.copy(surface = ""))))

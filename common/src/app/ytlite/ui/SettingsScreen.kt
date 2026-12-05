@@ -495,7 +495,7 @@ private fun SettingsRows(
         r.row("player", tr("Most replayed") + " heatmap") { Toggle(tr("Most replayed"), tr("A wave over the seek bar shows the parts people watch again"), s.heatmap) { b -> set { it.copy(heatmap = b) } } }
         if (android && !TV) r.row("player", tr("Ambient mode")) {
             Toggle(tr("Ambient mode"), tr("In the dark theme, the video's colours glow softly around it") +
-                if (s.textureSurface && app.player.canPickSurface) " " + tr("(not shown while the sharper video picture is on: the window is drawn again for every video frame, and the glow would cost the video its smoothness)") else "", s.ambient) { b -> set { it.copy(ambient = b) } }
+                if (s.glPicture && app.player.canGlPicture) " " + tr("(not shown while the sharp video picture is on: the glow redraws the whole window for every video frame and would cost the video its smoothness)") else "", s.ambient) { b -> set { it.copy(ambient = b) } }
             if (!TOUCH && !TV)
                 Toggle(tr("Theater mode"), tr("The video across the window, everything else under it (T)"), s.theater) { b -> set { it.copy(theater = b) } }
         }
@@ -509,34 +509,11 @@ private fun SettingsRows(
             Toggle(tr("Read further ahead"), tr("Up to 3 minutes of the video instead of 45 seconds, for fewer stops on a patchy connection. Uses more memory") +
                 if (android) " " + tr("(from the next start)") else "", s.longBuffer) { b -> set { it.copy(longBuffer = b) } }
         }
-        if (app.player.canPickSurface) r.row("player", tr("Sharper video picture") + " surface texture gpu dropped frames stutter lighter compatible") {
-            Toggle(tr("Sharper video picture"), tr("On: the graphics chip draws every frame, which looked clearly sharper on the Go tablet this app is tuned for, and the video fades with the page; it costs more battery and processor. Off: the video goes straight to the screen's own hardware, the lightest way, but softer") +
-                (if (app.player.canGlPicture) " " + tr("While \"Own sharp picture (experimental)\" below is on, that one is shown instead of this.") else "") +
-                " " + tr("(from the next video page)"), s.textureSurface) { b -> set { it.copy(textureSurface = b) } }
-        }
-        if (app.player.canHalfRate && app.player.canPickSurface) r.row("player", tr("60 fps videos") + " frame rate half 30 smooth stutter uneven texture sharper gpu battery") {
-            val opts = listOf(HalfRate.AUTO to tr("Automatic"), HalfRate.ON to tr("Every second picture"), HalfRate.OFF to tr("Every picture"))
-            Choice(tr("60 fps videos"), opts.firstOrNull { it.first == s.halfRate }?.second ?: tr("Automatic"), opts) { c ->
-                val was = s.halfRate; set { it.copy(halfRate = c) }; if (c != was) app.player.setHalfRate(c)
-            }
-        }
-        if (app.player.canHalfRate && app.player.canPickSurface) r.row("player", tr("Even picture timing") + " 60 fps frame rate smooth uneven judder vsync refresh") {
-            Toggle(tr("Even picture timing"), tr("For 60 fps videos on the sharper picture: each picture is handed to the screen at the same moment of every refresh, instead of at wandering moments up to 50 ms early, so the motion is even. Costs one small thread that wakes 60 times a second while such a video plays."), s.evenTiming) { b ->
-                set { it.copy(evenTiming = b) }; app.player.setEvenTiming(b)
-            }
-        }
-        if (app.player.canGlPicture) r.row("player", tr("Own sharp picture") + " experimental gpu texture surface 60 fps smooth stutter uneven dropped frames window sharper opengl renderer") {
-            Toggle(tr("Own sharp picture (experimental)"), tr("The app draws each video picture itself with the graphics chip, the same way the sharper picture does, but onto the video's own layer, so the whole window is not redrawn for every picture. Made for 60 fps videos on a small tablet, where the window cannot keep up. Not measured on a tablet yet: compare it by eye with the sharper picture and run the Performance test. If a video stays black or the app misbehaves, turn it off (the app also turns it off by itself if it stopped while this was starting). While it is on it is shown instead of \"Sharper video picture\", whatever that is set to") +
+        if (app.player.canGlPicture) r.row("player", tr("Sharp video picture") + " own renderer gpu texture surface 60 fps smooth stutter uneven dropped frames window sharper opengl lighter softer") {
+            Toggle(tr("Sharp video picture"), tr("On: the app draws each video picture itself with the graphics chip, sampled smoothly the way a TextureView does (the same sharp picture), but onto the video's own layer, so the whole window is not redrawn for every picture: a 60 fps video keeps nearly all its pictures on a small tablet. Off: the video goes straight to the screen's own hardware, the lightest way, but softer. If the app ever stops while this starts, it switches itself off") +
                 " " + tr("(from the next video page)"), s.glPicture) { b ->
                 set { it.copy(glPicture = b) }; app.player.setGlPicture(b)
             }
-        }
-        if (app.player.canHalfRate && app.player.canPickSurface) r.row("player", tr("60 fps videos") + " note") {
-            Note(tr("With the sharper video picture, a small tablet's graphics chip cannot draw 60 pictures a second: some are thrown away and the rest come unevenly. Automatic watches this and, if the screen falls behind, first keeps the processor at a high speed, and if that is not enough shows every second picture (an even 30 a second, half the work) for the rest of that video. A video that is not 60 fps, and the lighter picture, are never touched."))
-        }
-        if (app.player.canAsyncDecode) r.row("player", tr("Smoother video decoding") + " async asynchronous decoder codec thread queueing dropped frames stutter experimental") {
-            Toggle(tr("Smoother video decoding"), tr("Experimental. The video decoder is fed from a thread of its own, which can help a slow tablet drop fewer frames. If a video shows black, freezes or stops, turn it off") +
-                " " + tr("(from the next video)"), s.asyncDecode) { b -> set { it.copy(asyncDecode = b) } }
         }
         // the computer: more buttons on the video's bar, left of Cast, each one switched on here
         val pl = app.platform.player
@@ -569,11 +546,6 @@ private fun SettingsRows(
         r.row("quality", tr("Video codec") + " codec h264 vp9 av1") {
             val opts = listOf("" to tr("Automatic"), "h264" to "H.264 (AVC)", "vp9" to "VP9", "av1" to "AV1")
             Choice(tr("Video codec"), opts.firstOrNull { it.first == s.codec }?.second ?: tr("Automatic"), opts) { c -> val was = s.codec; set { it.copy(codec = c) }; if (c != was) app.playback.settingsChanged(keepHeight = true) }
-        }
-        r.row("quality", tr("Faster decoder for 60 fps videos") + " 60 fps 720p60 h264 vp9 decoder codec smooth") {
-            Toggle(tr("Faster decoder for 60 fps videos"), tr("A 60 frames-a-second video uses the codec whose decoder has room to spare. On this kind of tablet that is H.264: its decoder has more than twice the room of the VP9 one at 720p60, and YouTube usually gives H.264 more data per second, so the picture should be as sharp. Compare by eye on the same video. Off: the codec above is used for every video. A codec picked in a video's own menu is never changed."), s.fastDecoder60) { b ->
-                set { it.copy(fastDecoder60 = b) }; app.playback.settingsChanged(keepHeight = true)
-            }
         }
         r.row("quality", tr("Sound quality") + " audio opus m4a aac bitrate") {
             val opts = listOf("" to tr("Best"), "opus" to "Opus", "m4a" to "M4A (AAC)", "low" to tr("Data saver"))

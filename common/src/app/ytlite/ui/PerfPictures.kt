@@ -640,9 +640,6 @@ class PictureRun(
         close()
         app.player.setTextureSurface(true)
         app.player.setGlPicture(path == PicturePath.OWN)
-        app.player.setHalfRate(HalfRate.OFF)
-        app.player.setEvenTiming(false)
-        app.player.setGlPace(GlPace.AUTO)
         app.playback.codecFor = null
         toPage()
         delay(800)

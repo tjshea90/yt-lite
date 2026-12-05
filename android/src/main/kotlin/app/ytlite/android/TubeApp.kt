@@ -116,7 +116,7 @@ class AndroidPlatform(private val app: Application) : Platform {
                 (app as TubeApp).state.store.settings.update { it.copy(glPicture = false) }
             }
         }
-        runCatching { (app as TubeApp).state.store.settings.value.let { AndroidPlayer.longBuffer = it.longBuffer; AndroidPlayer.textureSurface = it.textureSurface; AndroidPlayer.halfRateMode = it.halfRate; AndroidPlayer.evenTimingOn = it.evenTiming; AndroidPlayer.glPicture = it.glPicture } }
+        runCatching { (app as TubeApp).state.store.settings.value.let { AndroidPlayer.longBuffer = it.longBuffer; AndroidPlayer.glPicture = it.glPicture } }
         AndroidPlayer(app).also { it.onScreen(appOnScreen) }
     }
     val androidPlayer by playerLazy
@@ -264,7 +264,6 @@ class AndroidPlatform(private val app: Application) : Platform {
     override fun perfEnd() = FrameStats.partEnd()
     override fun clocks() = Clocks.read()
     override fun clockFacts() = Clocks.facts()
-    override fun gpuProbe() = DisplayGpu.probe()
     override fun profileBegin() = UiSampler.begin()
     override fun profileEnd() = UiSampler.end()
     override fun screenReaders() = ScreenReaders.line(activity ?: app)

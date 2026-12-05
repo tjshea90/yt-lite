@@ -96,16 +96,10 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     override fun setReadAhead(long: Boolean) = local.setReadAhead(long)
     override val canPickSurface: Boolean get() = local.canPickSurface
     override fun setTextureSurface(on: Boolean) = local.setTextureSurface(on)
-    override val canAsyncDecode: Boolean get() = local.canAsyncDecode
-    override fun setAsyncDecode(on: Boolean) = local.setAsyncDecode(on)
-    // the 60 fps settings (Settings -> Player & playback) and the performance test reach the player through here: left out, the rows never showed
-    // (R8 folded `canHalfRate` to the interface's `false`) and `setHalfRate` / `setEvenTiming` did nothing. `SwitchPlayerTest` fails when a member is missed again.
-    override val canHalfRate: Boolean get() = local.canHalfRate
-    override fun setHalfRate(mode: String) = local.setHalfRate(mode)
-    override fun setEvenTiming(on: Boolean) = local.setEvenTiming(on)
+    // the picture settings (Settings -> Player & playback) and the performance test reach the player through here: left out, a row never showed (R8 folded
+    // `canHalfRate` to the interface's `false` in 1.9.0) and a call did nothing. `SwitchPlayerTest` fails when a member is missed again.
     override val canGlPicture: Boolean get() = local.canGlPicture
     override fun setGlPicture(on: Boolean) = local.setGlPicture(on)
-    override fun setGlPace(mode: String) = local.setGlPace(mode)
     override fun setCaptionStyle(size: Int, bg: Int, pos: Int) = local.setCaptionStyle(size, bg, pos)
     override fun setCaptionLift(up: Boolean) = local.setCaptionLift(up)
     override suspend fun frame() = p.frame()

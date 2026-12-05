@@ -8,8 +8,7 @@ import org.junit.Test
 /**
  * `app.player` is a [SwitchPlayer] (the local player, or the cast receiver), and every [VideoPlayer] member it does not override falls back to the interface's
  * default: `canX` = false, `setX` = nothing. That is how the "60 fps videos" and "Even picture timing" rows of 1.9.0 / 1.10.0 never showed (R8 folded
- * `canHalfRate` to false and removed them) and how the performance test's half-rate and timing steps all ran with the same settings. Found by disassembling the release dex
- * and looking for the rows' strings. This reads the two sources and fails when a member of the interface is not forwarded, so the next one cannot be missed quietly.
+ * `canHalfRate` to false and removed them; both rows are gone since 1.15.0, the lesson stays). Found by disassembling the release dex and looking for the rows' strings. This reads the two sources and fails when a member of the interface is not forwarded, so the next one cannot be missed quietly.
  */
 class SwitchPlayerTest {
     private fun source(name: String): String =
@@ -44,11 +43,10 @@ class SwitchPlayerTest {
         assertTrue("notForwarded lists a member that is forwarded now: remove it from the list", notForwarded.none { it in overridden })
     }
 
-    @Test fun theSixtyFpsMembersAreForwardedToTheLocalPlayer() {
+    @Test fun thePictureMembersAreForwardedToTheLocalPlayer() {
         val sw = block(source("Cast.kt"), "class SwitchPlayer")
-        for (m in listOf("override val canHalfRate: Boolean get() = local.canHalfRate", "override fun setHalfRate(mode: String) = local.setHalfRate(mode)", "override fun setEvenTiming(on: Boolean) = local.setEvenTiming(on)",
-            "override val canGlPicture: Boolean get() = local.canGlPicture", "override fun setGlPicture(on: Boolean) = local.setGlPicture(on)",
-            "override fun setGlPace(mode: String) = local.setGlPace(mode)"))
+        for (m in listOf("override val canGlPicture: Boolean get() = local.canGlPicture", "override fun setGlPicture(on: Boolean) = local.setGlPicture(on)",
+            "override val canPickSurface: Boolean get() = local.canPickSurface", "override fun setTextureSurface(on: Boolean) = local.setTextureSurface(on)"))
             assertTrue("missing in SwitchPlayer: $m", m in sw)
     }
 }

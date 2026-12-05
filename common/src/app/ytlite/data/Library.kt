@@ -199,30 +199,13 @@ data class Settings(
     /** read about 20 minutes ahead instead of 5 (more memory) */
     val longBuffer: Boolean = false,
     /**
-     * the video on a TextureView (the graphics chip draws every frame: it fades and moves exactly with the page, and on the MT8168 Go tablet it was
-     * clearly sharper than the SurfaceView, same video, same codec: the user's own A/B test of 2026-12-04) instead of a SurfaceView (the screen's
-     * own hardware composes the picture: nothing for the small GPU to copy, lighter but softer there). On by default since 1.8.0 (M11; 1.2.0 to 1.7.0
-     * had it off). Android 14+ always uses a SurfaceView. Before M5 this was `lightSurface` (the other way round, default off); old settings files carry
-     * that key and it is ignored. A file written before 1.8.0 never stored `false` (it was the default then), so every install gets the new default.
+     * Android 13 and older: the video drawn by the app's own renderer (AndroidPlayer, GlPicture.kt) onto a SurfaceView of its own: the sampled, sharp look of a
+     * TextureView (the picture test measured the two pixel for pixel alike, likeness 0.9997, three times) without redrawing the window for every picture, so a 60 fps video
+     * reaches the screen at 58 of 59 pictures a second where a TextureView manages about 40. On by default since 1.15.0 (1.11.0 to 1.14.2 had it off, "experimental");
+     * switched off by itself if the app stopped while it started, and the video then goes on a plain SurfaceView (the lightest, softer) if the renderer fails. Before 1.15.0
+     * a TextureView was the default ("textureSurface", with the 60 fps helpers "halfRate", "evenTiming", "fastDecoder60" and "asyncDecode"): those keys of an old file are ignored.
      */
-    val textureSurface: Boolean = true,
-    /**
-     * Android 6-11: the video decoder is fed from a thread of its own ("asynchronous buffer queueing", which the player library turns on by itself only
-     * from Android 12). It is meant to cut dropped frames on slow chips, and it is off here until it has been tried on the tablet: the report says
-     * what it did (dropped frames before and after).
-     */
-    /**
-     * 60 fps videos on the sharper picture (a TextureView): "" = automatic (every second picture only when the screen is seen not to draw them all), "on" = always,
-     * "off" = never. See `HalfRate`. Only the TextureView needs it; a SurfaceView never does.
-     */
-    val halfRate: String = "",
-    /** 60 fps videos: when the chosen codec's hardware decoder is busy more than two thirds of the time at that size and rate (the tablet's VP9 decoder: 68 frames a second at 720p), the codec whose decoder has room (H.264: 145) plays it. On by default; a codec picked for one video in its own menu is never overruled. */
-    val fastDecoder60: Boolean = true,
-    /** 60 fps videos on the sharper picture: each picture is handed to the window one screen refresh before its time, at the same moment of every refresh, instead of up to 50 ms early at wandering moments (EvenRelease.kt). On by default. */
-    val evenTiming: Boolean = true,
-    /** the video drawn by the app's own renderer onto a SurfaceView (AndroidPlayer, GlPicture.kt) instead of a TextureView: the same sampled look without a window redraw for every picture. Experimental, off by default; switched off by itself if the app stopped while it started */
-    val glPicture: Boolean = false,
-    val asyncDecode: Boolean = false,
+    val glPicture: Boolean = true,
     /** what the panel beside the video shows first on wide screens: "next" or "comments" */
     val sideTab: String = "next",
     /** phones: the search box at the bottom, within reach of a thumb */

@@ -44,9 +44,9 @@ class JsonFileTest {
 
         // a new change is written again
         // (a value that is not the default: a default is not written)
-        f.update { it.copy(longBuffer = false, textureSurface = false) }
+        f.update { it.copy(longBuffer = false, glPicture = false) }
         f.flushNow()
-        assertTrue(fs.read(dir / "settings.json") { readUtf8() }.contains("\"textureSurface\":false"))
+        assertTrue(fs.read(dir / "settings.json") { readUtf8() }.contains("\"glPicture\":false"))
     }
 
     @Test fun a_file_that_was_read_is_not_rewritten_by_the_first_flush() {
@@ -69,10 +69,10 @@ class JsonFileTest {
         val f = file()
         f.update { it.copy(longBuffer = true) }
         f.flushNow()
-        fs.write(dir / "other.json") { writeUtf8("""{"textureSurface":false}""") }
+        fs.write(dir / "other.json") { writeUtf8("""{"glPicture":false}""") }
         f.takeFrom(dir / "other.json")
-        assertFalse(f.value.textureSurface)
-        assertTrue(fs.read(dir / "settings.json") { readUtf8() }.contains("\"textureSurface\":false"))
+        assertFalse(f.value.glPicture)
+        assertTrue(fs.read(dir / "settings.json") { readUtf8() }.contains("\"glPicture\":false"))
         fs.delete(dir / "settings.json")
         f.flushNow()
         assertFalse(fs.exists(dir / "settings.json"))
