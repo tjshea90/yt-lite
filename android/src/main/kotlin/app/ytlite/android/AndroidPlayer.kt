@@ -892,6 +892,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             .setMinVideoSize(0, pin)
             .setMaxVideoSize(Int.MAX_VALUE, if (pin > 0) pin else o.maxHeight)
             .setForceHighestSupportedBitrate(pin > 0)
+            .viewportFor(pin > 0)
             .setPreferredAudioLanguage(audioLang)      // null: the original track (the manifest's "main" one)
             .setPreferredTextLanguage(caption?.lang)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, caption == null)
@@ -966,10 +967,21 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         return (listOfNotNull(o.codec.takeIf { it.isNotEmpty() }) + device).distinct()
     }
 
+    /**
+     * ExoPlayer's track selector keeps video down to the screen on its own: its "viewport" is the physical display, a track bigger than the
+     * smallest one that covers the display is "not suitable for the viewport", and then NEITHER its max NOR its min constraint holds
+     * (Media3 1.7.1, DefaultTrackSelector.VideoTrackInfo), so a 720p track beat a pinned 1080p one on the 1024x600 tablet and a size picked in
+     * Settings, in the quality menu or by "Best available" (a Premium 1080p stream) silently played smaller (1.14.0's picture test: all eight
+     * "1080p did not start" notes). A pinned size is what the user asked for, so it wins; unpinned (Auto) the screen limit stays as it was.
+     */
+    private fun TrackSelectionParameters.Builder.viewportFor(pinned: Boolean): TrackSelectionParameters.Builder =
+        if (pinned) clearViewportSizeConstraints() else setViewportSizeToPhysicalDisplaySize(true)
+
     override fun setHeight(h: Int) {
         val p: TrackSelectionParameters.Builder = exo.trackSelectionParameters.buildUpon()
         if (h <= 0) p.setMinVideoSize(0, 0).setMaxVideoSize(Int.MAX_VALUE, opts.maxHeight).setForceHighestSupportedBitrate(false)
         else p.setMinVideoSize(0, h).setMaxVideoSize(Int.MAX_VALUE, h).setForceHighestSupportedBitrate(true)
+        p.viewportFor(h > 0)
         exo.trackSelectionParameters = p.build()
         sync()
     }
