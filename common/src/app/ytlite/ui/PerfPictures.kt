@@ -554,8 +554,10 @@ class PictureRun(
     private val sourceTint = arrayOfNulls<Rgb>(PerfPictures.SPOTS.size)
     /** the mean colours of the TextureView stills (keys of [key]), for the own picture's pairs */
     private val texTints = HashMap<String, Rgb>()
-    /** the streams that did not start, with the reason: not waited for again in this test (a wait costs 20 s) */
-    private val failedWants = HashMap<String, String>()
+    /** the (place, stream) pairs that did not start: not waited for again at that place in this test (a wait costs up to 20 s); a stream that failed at one place is still tried at the other */
+    private val failedWants = HashSet<String>()
+    /** the stream this pass showed before the one it is on ("" at the start), so a colour that follows the stream before it can be seen in the report */
+    private var lastLabel = 
     private var plan: List<PictureWant> = emptyList()
     private var ascending = true
     private var fails = 0
@@ -574,6 +576,7 @@ class PictureRun(
         if (!app.player.canGrabPicture) throw PerfSkip("this player cannot read a still")
         if (path == PicturePath.OWN && !app.player.canGlPicture) throw PerfSkip("the own sharp picture does not exist on this Android version")
         if (path == PicturePath.TEXTURE) clean()
+        lastLabel = ""
         close()
         app.player.setTextureSurface(true)
         app.player.setGlPicture(path == PicturePath.OWN)
@@ -609,20 +612,22 @@ class PictureRun(
                 if (place == PicturePlace.FULL) { app.setFull(true); delay(1_500) }
                 for (want in plan) {
                     if (Sys.monoMs() > deadline) { stopped = "ran out of time ($place, ${want.label} and the streams after it were not read)"; break@places }
-                    if (want.label in failedWants) continue
+                    val wantKey = "$place|${want.label}"
+                    if (wantKey in failedWants) continue
                     val sel = select(want)
                     val fmt = sel.format
                     if (fmt == null) {
-                        failedWants[want.label] = sel.why
-                        log.notes += "${PicturePath.short(path)}, $place: ${want.label} did not start within 20 s (${sel.why}); it is not tried again in this test"
+                        failedWants += wantKey
+                        log.notes += "${PicturePath.short(path)}, $place: ${want.label} did not start (${sel.why}); it is not tried again at the $place in this test"
                         continue
                     }
                     val label = "${fmt.height}p ${codecLabel(fmt.codecFamily)}"
                     log.streams.getOrPut(label) { PerfPictures.facts(fmt) }
                     val order = if (ascending) log.positionsMs.indices.toList() else log.positionsMs.indices.reversed()
                     ascending = !ascending
+                    val after = lastLabel.takeIf { it != label } ?: ""
                     for (k in order) {
-                        capture(path, place, label, k, log.positionsMs[k])
+                        capture(path, place, label, k, log.positionsMs[k], after)
                         if (fails >= 3) {
                             // one flaky stream does not end the pass: it is left, the next one is tried; three left streams end it
                             log.notes += "${PicturePath.short(path)}, $place, $label: three stills in a row could not be read, the stream was left"
@@ -631,8 +636,10 @@ class PictureRun(
                             break
                         }
                     }
-                    // what the file and the decoder said about colour, once the first pictures are out (the decoder reports its output format with the first one)
-                    if (label !in log.colours) app.player.playbackStats()?.colour?.takeIf { it.isNotEmpty() }?.let { log.colours[label] = it }
+                    // what the file and the decoder said about colour, once the first pictures are out (the decoder reports its output format with the first one): one reading per
+                    // picture path, place and stream, because the own renderer and the TextureView need not be told the same
+                    app.player.playbackStats()?.colour?.takeIf { it.isNotEmpty() }?.let { log.colours += StreamColour(path, place, label, it) }
+                    lastLabel = label
                     if (leftStreams >= 3) { stopped = "three streams could not be read, so the pass was left ($place)"; break@places }
                 }
             }
@@ -654,7 +661,6 @@ class PictureRun(
         val t0 = Sys.monoMs()
         var playing = ""
         var buffering = false
-        var drawn = true
         while (Sys.monoMs() - t0 < 20_000) {
             delay(200)
             val st = app.player.state.value
@@ -664,15 +670,17 @@ class PictureRun(
             buffering = st.buffering
             if (f.codecFamily == want.codec && f.height == want.height && !st.buffering) {
                 val rendered = app.player.playbackStats()?.rendered ?: 1
-                drawn = rendered > 0
-                if (drawn) return Selected(f)
+                if (rendered > 0) return Selected(f)
             }
         }
         val offered = app.playback.stream?.video?.filter { it.codecFamily == want.codec && it.indexRange != null }?.map { it.height }?.distinct()?.sorted()
         return Selected(null, buildString {
-            append(if (playing.isEmpty()) "no video track was chosen" else "$playing played instead")
-            if (buffering) append(", still buffering")
-            if (!drawn) append(", no picture drawn yet")
+            append("no picture within 20 s: ")
+            append(when {
+                playing.isEmpty() -> "no video track was chosen"
+                playing == want.label -> if (buffering) "the stream was chosen but was still buffering" else "the stream was chosen but no picture was drawn"
+                else -> "$playing was chosen instead" + (if (buffering) " and was still buffering" else "")
+            })
             append("; the video offers ${codecLabel(want.codec)} at " + (if (offered.isNullOrEmpty()) "no height" else offered.joinToString(", ") { "${it}p" }))
         })
     }
@@ -727,7 +735,7 @@ class PictureRun(
 
     private fun key(place: String, stream: String, k: Int) = "T-" + (place + "-" + stream + "-" + k).replace(Regex("[^A-Za-z0-9]+"), "_")
 
-    private suspend fun capture(path: String, place: String, label: String, k: Int, pos: Long) {
+    private suspend fun capture(path: String, place: String, label: String, k: Int, pos: Long, after: String) {
         val who = "${PicturePath.short(path)}, $place, $label, frame ${k + 1}"
         if (!showFrame(pos)) { log.notes += "$who: no picture after the seek"; fails++; return }
         val tmp = (app.platform.cacheDir / "picture-test.png").toString()
@@ -754,7 +762,7 @@ class PictureRun(
         fails = 0
         log.views.getOrPut("${PicturePath.short(path)} $place") { "${p.w}x${p.h}, ${g.view}" }
         if (keep && k == 0) save(tmp, "${PicturePath.short(path)}, $place, $label")
-        val shot = measure(path, place, label, k, p, steady, g.tint)
+        val shot = measure(path, place, label, k, p, steady, g.tint, after)
         log.shots += shot
         // a still is set against the other path's only when both are steady and, where there is a reference, its moment
         val ok = !shot.unsteady && shot.sameMoment != false
@@ -763,25 +771,25 @@ class PictureRun(
             withContext(Sys.IO) { runCatching { put(kk, p) } }
             g.tint?.let { texTints[kk] = it }
             if (ok) pairable += kk
-        } else pair(place, label, k, p, g.tint, ok)
+        } else pair(place, label, k, p, g.tint, ok, after)
     }
 
-    private suspend fun measure(path: String, place: String, label: String, k: Int, p: Plane, steady: Boolean, tint: Rgb?): PictureShot = withContext(kotlinx.coroutines.Dispatchers.Default) {
+    private suspend fun measure(path: String, place: String, label: String, k: Int, p: Plane, steady: Boolean, tint: Rgb?, after: String): PictureShot = withContext(kotlinx.coroutines.Dispatchers.Default) {
         val shown = "${p.w}x${p.h}"
         val ref = ideal(place, k, p.w, p.h)
         val d = PictureMetrics.detail(p)
-        if (ref == null) return@withContext PictureShot(path, place, label, k, shown, d, unsteady = !steady)
+        if (ref == null) return@withContext PictureShot(path, place, label, k, shown, d, unsteady = !steady, after = after)
         val moment = PictureMetrics.coarseSsim(p, ref)
-        if (moment < PictureMetrics.SAME_MOMENT) return@withContext PictureShot(path, place, label, k, shown, d, sameMoment = false, moment = moment, unsteady = !steady)
+        if (moment < PictureMetrics.SAME_MOMENT) return@withContext PictureShot(path, place, label, k, shown, d, sameMoment = false, moment = moment, unsteady = !steady, after = after)
         val m = PictureMetrics.measure(p, ref)
         // the reference frame's own mean colour (read with its decoded frame): a still of the same moment has the same colours unless another matrix was used
         val src = sourceTint[k]
         val colour = if (tint != null && src != null && !tint.isNaN && !src.isNaN) tint - src else null
-        PictureShot(path, place, label, k, shown, d, m.sharpness, m.ssim, m.psnr, true, moment, !steady, m.fineness, colour)
+        PictureShot(path, place, label, k, shown, d, m.sharpness, m.ssim, m.psnr, true, moment, !steady, m.fineness, colour, after)
     }
 
     /** the own picture's still against the TextureView's of the same stream, place and frame, when the first pass left one of the same size */
-    private suspend fun pair(place: String, label: String, k: Int, own: Plane, ownTint: Rgb?, ownOk: Boolean) {
+    private suspend fun pair(place: String, label: String, k: Int, own: Plane, ownTint: Rgb?, ownOk: Boolean, after: String) {
         val kk = key(place, label, k)
         val tex = withContext(Sys.IO) { get(kk) } ?: return
         if (!ownOk || kk !in pairable) { log.pairsLeftOut++; return }
@@ -795,7 +803,7 @@ class PictureRun(
             val edge = PictureMetrics.sharpness(own, tex)
             val texTint = texTints[kk]
             val colour = if (ownTint != null && texTint != null && !ownTint.isNaN && !texTint.isNaN) ownTint - texTint else null
-            PicturePair(place, label, k, PictureMetrics.ssim(own, tex), PictureMetrics.psnr(own, tex), edge, PictureMetrics.meanAbsDiff(own, tex), worst, PictureMetrics.fineness(own, tex), colour)
+            PicturePair(place, label, k, PictureMetrics.ssim(own, tex), PictureMetrics.psnr(own, tex), edge, PictureMetrics.meanAbsDiff(own, tex), worst, PictureMetrics.fineness(own, tex), colour, after)
         }
         log.pairs += pr
     }

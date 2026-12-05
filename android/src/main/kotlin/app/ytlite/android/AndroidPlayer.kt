@@ -381,8 +381,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private class Grabbed(val bitmap: Bitmap? = null, val from: String = "", val view: String = "", val error: String? = null)
 
     /**
-     * The picture test's still ([VideoPlayer.grabPicture]), read back from the piece of the screen that shows the video; the colours are dropped to brightness (and, when
-     * [png] is given, also written there) off the main thread. What each path gives, from the Android 10 source (`Readback.cpp`, `LayerDrawable.cpp`):
+     * The picture test's still ([VideoPlayer.grabPicture]), read back from the piece of the screen that shows the video; the plane is the picture's brightness and the tint is its mean red, green and blue
+     * (both made off the main thread; when [png] is given the picture is also written there). What each path gives, from the Android 10 source (`Readback.cpp`, `LayerDrawable.cpp`):
      * - a TextureView: `getBitmap(bitmap)` copies the layer into a bitmap of ANY size with the GPU, the whole picture scaled to the bitmap (bilinear unless 1:1), the way the
      *   window draws it: a bitmap of the video's size is the decoded frame, one of the view's size is what the screen shows;
      * - the own renderer's SurfaceView: `PixelCopy` of its surface is the last picture the renderer drew, at the surface's size (no scaling);

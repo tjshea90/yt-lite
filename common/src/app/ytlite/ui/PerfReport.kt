@@ -59,7 +59,7 @@ data class PlaybackStats(
     val how: String = "",
     /** what the own renderer counted for this video (GlPicture / GlStats: pictures drawn, how long each step took, how early they went to the screen); empty when the video did not use it */
     val gl: String = "",
-    /** what the stream and the decoder say about the colours (matrix, range, transfer), in words: "file BT.709 limited SDR, decoder BT.709 limited SDR"; empty when nothing was reported (the picture test prints it per stream) */
+    /** what the file and the decoder say about the colours ([ColourTags.both]): "file: primaries BT.709, limited range, SDR; decoder: BT.709, limited range, SDR"; empty when nothing was reported yet (the picture test prints it per stream) */
     val colour: String = "",
 ) {
     /** how long before its time a frame was ready, on average, in ms (the player holds a picture back until about 50 ms before its time, so a decoder that keeps ahead reads 40 to 50; near 0 or below: it was late); null: not measured */
