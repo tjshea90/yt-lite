@@ -99,7 +99,7 @@ class PerfPicturesTest {
         val t = PerfPictures.text(log())!!
         val all = t.section.joinToString("\n")
         assertTrue(all, all.contains("are the same picture in brightness"))
-        assertTrue(all.contains("colour is not compared"))
+        assertTrue(all.contains("it is colour (see below) or something a still does not hold"))
         assertTrue(all.contains("something a still does not hold"))
         assertTrue(all.contains("Reference: the 1080p H.264 frame"))
         assertTrue(all.contains("itag 136"))
@@ -207,7 +207,7 @@ class PerfPicturesTest {
     @Test fun the_report_carries_the_section_and_the_summary_line() {
         val t = PerfPictures.text(log())!!
         val report = PerfReport.build("head", emptyList(), emptyList(), 0, "", t)
-        assertTrue(report, report.contains("Picture comparison (1.14.0)"))
+        assertTrue(report, report.contains("Picture comparison (1.14.1)"))
         val stood = report.substringAfter("What stood out:\n").substringBefore("\n\n")
         assertTrue(stood, stood.contains("Pictures:"))
         // a run of the picture comparison alone measured no scrolling and no video: it must not say that nothing stood out there
@@ -216,5 +216,147 @@ class PerfPicturesTest {
         assertFalse(PerfReport.build("head", emptyList(), emptyList(), 0, "").contains("Picture comparison"))
         assertTrue(PerfReport.build("head", emptyList(), emptyList(), 0, "").contains("No scrolling or video part ran"))
         assertNotNull(t)
+    }
+
+    // ------------------------------------------------------------------------------------------------ colour, fine texture, the legend (1.14.1)
+
+    /** pairs for two streams at two places; the own picture's colour is the TextureView's except where [offPlace] and [offStream] say (the 1.14.0 tablet: full screen, 720p H.264) */
+    private fun coloured(offPlace: String?, offStream: String?, diff: Rgb = Rgb(3.9, 4.6, -0.5)): PictureLog {
+        val l = log()
+        l.pairs.clear()
+        for (place in listOf(PicturePlace.PAGE, PicturePlace.FULL)) for (s in listOf("1080p H.264", "720p H.264")) for (f in 0..2) {
+            val off = place == offPlace && s == offStream
+            l.pairs += PicturePair(place, s, f, if (off) 0.97 else 0.9999, 55.0, 1.0, 0.1, 3, 1.0, if (off) diff else Rgb(0.1, -0.1, 0.0))
+        }
+        return l
+    }
+
+    private fun row(ssim: Double = 0.9999, edge: Double = 1.0, fine: Double = 1.0, colour: Rgb? = Rgb(0.0, 0.0, 0.0)) =
+        PerfPictures.PairRow(PicturePlace.PAGE, "720p H.264", 3, ssim, ssim, 55.0, edge, edge, edge, fine, 0.1, 3, colour)
+
+    @Test fun a_colour_that_differs_is_named_in_its_row_and_in_the_lines_that_stood_out() {
+        val t = PerfPictures.text(coloured(PicturePlace.FULL, "720p H.264"))!!
+        val all = t.section.joinToString("\n")
+        assertTrue(all, all.contains("colours differ from the TextureView's by more than 1.0 level of 255 in 1 of 4 rows"))
+        assertTrue(all, all.contains("full screen, 720p H.264: +3.9 +4.6 -0.5"))
+        assertTrue(all.contains("BT.601 against BT.709"))
+        assertTrue(all.contains("cannot be told from a still"))
+        // the table has one line a stream and place, so the median over all of them cannot hide the one that differs
+        val line = all.lines().first { it.contains("+3.9 +4.6 -0.5") && it.contains("colour differs") }
+        assertTrue(line, line.trimStart().startsWith("full screen") && line.contains("720p H.264") && line.trimEnd().endsWith("colour differs"))
+        assertEquals(3, all.lines().count { it.contains(" dB") && it.trimEnd().endsWith(" same") })
+        assertTrue(t.summary.toString(), t.summary.any { it.startsWith("Pictures: colour of the own picture against the TextureView's: The own picture's colours differ") })
+    }
+
+    @Test fun colours_that_agree_say_so() {
+        val t = PerfPictures.text(coloured(null, null))!!
+        val all = t.section.joinToString("\n")
+        assertTrue(all, all.contains("the colours agree"))
+        assertTrue(all, all.contains("to within 0.1 levels of 255 (the limit is 1.0)"))
+        assertFalse(all.contains("colours differ from the TextureView's"))
+        assertTrue(t.summary.toString(), t.summary.any { it.contains("the colours agree") })
+        // pairs whose colour was not read say nothing about it
+        val none = log()
+        assertFalse(PerfPictures.text(none)!!.section.joinToString("\n").contains("Colour:"))
+    }
+
+    @Test fun a_stream_row_carries_its_edge_range_fine_texture_and_colour_against_the_reference() {
+        val l = PictureLog()
+        l.videoId = "abcdefghijk"; l.lengthSec = 300; l.fps = 30; l.positionsMs = listOf(60_016, 150_016, 240_016)
+        l.reference = "1080p H.264"
+        l.streams["1080p H.264"] = "itag 137"; l.streams["720p VP9"] = "itag 247"
+        val sharps = listOf(0.97, 0.99, 1.01)
+        for (f in 0..2) {
+            l.shots += PictureShot(PicturePath.TEXTURE, PicturePlace.PAGE, "1080p H.264", f, "600x338", 9.0, 1.0, 0.99, 40.0, true, 0.99, false, 1.0, Rgb(0.0, 0.1, 0.0))
+            l.shots += PictureShot(PicturePath.TEXTURE, PicturePlace.PAGE, "720p VP9", f, "600x338", 9.0, sharps[f], 0.97, 38.0, true, 0.99, false, 0.80 + f * 0.1, Rgb(3.9, 4.6, -0.5))
+        }
+        l.colours["720p VP9"] = "file: no colour tags; decoder: BT.601 (625 lines), limited range, SDR"
+        val t = PerfPictures.text(l)!!
+        val all = t.section.joinToString("\n")
+        val row = all.lines().first { it.trimStart().startsWith("720p VP9") && it.contains("TextureView") }
+        assertTrue(row, row.contains("99 % (97-101)"))
+        assertTrue(row, row.contains("90 %"))
+        assertTrue(row, row.contains("+3.9 +4.6 -0.5"))
+        assertTrue(all, all.contains("720p VP9: itag 247; colour tags, file: no colour tags; decoder: BT.601 (625 lines)"))
+        // the lines that stood out answer "which quality is nearer the best"; the reference is not listed against itself
+        assertTrue(t.summary.toString(), t.summary.any { it.startsWith("Pictures at the video page against the 1080p H.264 reference (TextureView; edge / fine texture / likeness): 720p VP9 99 % / 90 % / 0.970.") })
+        assertTrue(t.summary.toString(), t.summary.any { it.startsWith("Pictures: colour differs from the 1080p H.264 frame") && it.contains("TextureView, video page, 720p VP9 +3.9 +4.6 -0.5") })
+        assertFalse(t.summary.toString(), t.summary.any { it.contains("1080p H.264 100 %") })
+    }
+
+    @Test fun the_reference_is_not_called_nearest_to_itself() {
+        val l = PictureLog()
+        l.positionsMs = listOf(1000); l.reference = "1080p H.264"
+        l.streams["1080p H.264"] = "a"; l.streams["720p H.264"] = "b"; l.streams["480p H.264"] = "c"
+        for ((s, ssim) in listOf("1080p H.264" to 0.995, "720p H.264" to 0.97, "480p H.264" to 0.94))
+            l.shots += PictureShot(PicturePath.TEXTURE, PicturePlace.FULL, s, 0, "1024x576", 9.0, 0.9, ssim, 35.0, true, 0.99)
+        val line = PerfPictures.text(l)!!.section.first { it.startsWith("Nearest the 1080p H.264 reference at the full screen") }
+        assertTrue(line, line.contains("720p H.264 (likeness 0.970") && line.contains("480p H.264 (likeness 0.940"))
+        assertFalse(line, line.contains("1080p H.264 (likeness"))
+        // one stream besides the reference: nothing to put in order
+        l.shots.removeAll { it.stream == "480p H.264" }
+        assertTrue(PerfPictures.text(l)!!.section.none { it.startsWith("Nearest the") })
+    }
+
+    @Test fun stills_of_one_place_that_differ_in_size_are_listed() {
+        val l = PictureLog()
+        l.positionsMs = listOf(1000); l.reference = "720p H.264"
+        l.shots += PictureShot(PicturePath.TEXTURE, PicturePlace.FULL, "720p H.264", 0, "1024x576", 9.0)
+        l.shots += PictureShot(PicturePath.TEXTURE, PicturePlace.FULL, "480p H.264", 0, "1024x575", 9.0)
+        val all = PerfPictures.text(l)!!.section.joinToString("\n")
+        assertTrue(all, all.contains("The stills of one place were not all of one size"))
+        assertTrue(all, all.contains("TextureView full screen: 720p H.264 1024x576; 480p H.264 1024x575"))
+        l.shots.clear()
+        l.shots += PictureShot(PicturePath.TEXTURE, PicturePlace.FULL, "720p H.264", 0, "1024x576", 9.0)
+        l.shots += PictureShot(PicturePath.TEXTURE, PicturePlace.FULL, "480p H.264", 0, "1024x576", 9.0)
+        assertFalse(PerfPictures.text(l)!!.section.joinToString("\n").contains("not all of one size"))
+    }
+
+    @Test fun a_row_is_judged_on_colour_edge_fine_texture_and_likeness() {
+        assertEquals("same", PerfPictures.rowVerdict(row()))
+        assertEquals("colour differs", PerfPictures.rowVerdict(row(colour = Rgb(3.9, 4.6, -0.5))))
+        assertEquals("colour differs, softer edge", PerfPictures.rowVerdict(row(edge = 0.9, colour = Rgb(1.5, 0.0, 0.0))))
+        assertEquals("softer edge, less fine texture", PerfPictures.rowVerdict(row(edge = 0.95, fine = 0.9)))
+        assertEquals("more edge, more fine texture", PerfPictures.rowVerdict(row(edge = 1.05, fine = 1.1)))
+        assertEquals("not the same picture", PerfPictures.rowVerdict(row(ssim = 0.97)))
+        assertEquals("same (flat frames: no edge to compare)", PerfPictures.rowVerdict(row(edge = Double.NaN, fine = Double.NaN)))
+        // colour that was not read is not a difference; the limit is where the text says
+        assertEquals("same", PerfPictures.rowVerdict(row(colour = null)))
+        assertEquals("same", PerfPictures.rowVerdict(row(colour = Rgb(PerfPictures.SAME_COLOUR, 0.0, 0.0))))
+        assertEquals("colour differs", PerfPictures.rowVerdict(row(colour = Rgb(PerfPictures.SAME_COLOUR + 0.01, 0.0, 0.0))))
+    }
+
+    @Test fun the_same_edge_with_less_fine_texture_is_not_called_the_same() {
+        val v = PerfPictures.pairVerdict(PerfPictures.pairSummary(listOf(PicturePair("p", "s", 0, 0.999, 50.0, 1.0, 0.1, 2, 0.90)))!!)
+        assertTrue(v, v.contains("as much edge as the TextureView's (100.0 %) but less fine texture (90.0 % of the TextureView's)"))
+        assertFalse(v.contains("are the same picture"))
+        val same = PerfPictures.pairVerdict(PerfPictures.pairSummary(listOf(PicturePair("p", "s", 0, 0.999, 50.0, 1.0, 0.1, 2, 1.0 + PerfPictures.SAME_FINE - 0.001)))!!)
+        assertTrue(same, same.contains("are the same picture in brightness") && same.contains("of its fine texture"))
+    }
+
+    @Test fun pairs_make_one_row_a_stream_and_place_in_the_order_they_came() {
+        val rows = PerfPictures.pairRows(coloured(PicturePlace.FULL, "720p H.264").pairs)
+        assertEquals(listOf("video page|1080p H.264", "video page|720p H.264", "full screen|1080p H.264", "full screen|720p H.264"), rows.map { "${it.place}|${it.stream}" })
+        assertTrue(rows.all { it.n == 3 })
+        assertEquals(listOf(false, false, false, true), rows.map { it.colourDiffers })
+        assertEquals(3.9, rows[3].colour!!.r, 1e-9)
+        assertEquals(0.97, rows[3].ssimMedian, 1e-9)
+        assertTrue(PerfPictures.pairRows(emptyList()).isEmpty())
+    }
+
+    @Test fun colour_is_written_in_levels_with_a_sign_and_no_negative_zero() {
+        assertEquals("+3.9 +4.6 -0.5", PerfPictures.colourText(Rgb(3.9, 4.6, -0.5)))
+        assertEquals("0.0 0.0 0.0", PerfPictures.colourText(Rgb(0.04, -0.04, 0.0)))
+        assertEquals("-", PerfPictures.colourText(null))
+        assertEquals("-", PerfPictures.colourText(Rgb(Double.NaN, 0.0, 0.0)))
+        // each channel has its own middle; a colour with a missing channel is left out whole
+        val m = PerfPictures.medianRgb(listOf(Rgb(1.0, 10.0, 5.0), Rgb(3.0, 20.0, 5.0), Rgb(2.0, 30.0, Double.NaN), Rgb(Double.NaN, 1.0, 1.0)))!!
+        assertEquals(2.0, m.r, 1e-12)
+        assertEquals(15.0, m.g, 1e-12)
+        assertEquals(5.0, m.b, 1e-12)
+        assertNull(PerfPictures.medianRgb(emptyList()))
+        assertNull(PerfPictures.medianRgb(listOf(Rgb(Double.NaN, 0.0, 0.0))))
+        assertNull(PerfPictures.colourVerdict(emptyList()))
+        assertNull(PerfPictures.colourVerdict(listOf(row(colour = null))))
     }
 }
