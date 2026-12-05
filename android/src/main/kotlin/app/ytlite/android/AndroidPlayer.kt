@@ -63,7 +63,11 @@ import app.ytlite.engine.Stream
 import app.ytlite.engine.YouTube
 import app.ytlite.ui.PlayOptions
 import app.ytlite.ui.GlPace
+import app.ytlite.ui.GrabSize
 import app.ytlite.ui.HalfRate
+import app.ytlite.ui.PictureGrab
+import app.ytlite.ui.PictureMetrics
+import app.ytlite.ui.Plane
 import app.ytlite.ui.PlayerState
 import app.ytlite.ui.VideoPlayer
 import java.io.IOException
@@ -356,6 +360,99 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { java.io.File(path).apply { parentFile?.mkdirs() }.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } }.getOrDefault(false)
         }
+    }
+
+    override val canGrabPicture get() = true
+
+    /** what [grabBitmap] found: a bitmap read, or the reason there is none; [from] and [view] say what was read, for the report */
+    private class Grabbed(val bitmap: Bitmap? = null, val from: String = "", val view: String = "", val error: String? = null)
+
+    /**
+     * The picture test's still ([VideoPlayer.grabPicture]), read back from the piece of the screen that shows the video; the colours are dropped to brightness (and, when
+     * [png] is given, also written there) off the main thread. What each path gives, from the Android 10 source (`Readback.cpp`, `LayerDrawable.cpp`):
+     * - a TextureView: `getBitmap(bitmap)` copies the layer into a bitmap of ANY size with the GPU, the whole picture scaled to the bitmap (bilinear unless 1:1), the way the
+     *   window draws it: a bitmap of the video's size is the decoded frame, one of the view's size is what the screen shows;
+     * - the own renderer's SurfaceView: `PixelCopy` of its surface is the last picture the renderer drew, at the surface's size (no scaling);
+     * - a plain SurfaceView: only the decoded frame; the display hardware scales that one after the app can read it, so what the screen shows cannot be read at all.
+     */
+    override suspend fun grabPicture(size: GrabSize, png: String?): PictureGrab {
+        val got = kotlinx.coroutines.withContext(Dispatchers.Main.immediate) { runCatching { grabBitmap(size) }.getOrElse { Grabbed(error = "the read failed: " + (it::class.simpleName ?: "error") + (it.message?.let { m -> ": " + m.take(100) } ?: "")) } }
+        val bmp = got.bitmap ?: return PictureGrab(from = got.from, view = got.view, error = got.error ?: "no picture was read")
+        try {
+            val plane = kotlinx.coroutines.withContext(Dispatchers.Default) { lumaOf(bmp) }
+            val kept = png == null || kotlinx.coroutines.withContext(Dispatchers.IO) {
+                runCatching { java.io.File(png).apply { parentFile?.mkdirs() }.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } }.getOrDefault(false)
+            }
+            return PictureGrab(plane, got.from, got.view + if (kept) "" else "; the PNG could not be written")
+        } finally {
+            bmp.recycle()
+        }
+    }
+
+    /** the bitmap's brightness, a strip of rows at a time (a 1080p bitmap as ints would be 8 MB more on a 2 GB tablet's heap) */
+    private fun lumaOf(bmp: Bitmap): Plane {
+        val w = bmp.width
+        val h = bmp.height
+        val out = ByteArray(w * h)
+        val strip = (65_536 / w).coerceIn(1, h)
+        val px = IntArray(w * strip)
+        var y = 0
+        while (y < h) {
+            val rows = minOf(strip, h - y)
+            bmp.getPixels(px, 0, w, 0, y, w, rows)
+            System.arraycopy(PictureMetrics.lumaOf(px, w, rows).v, 0, out, y * w, w * rows)
+            y += rows
+        }
+        return Plane(w, h, out)
+    }
+
+    /** true when the bitmap is still the empty one a failed copy leaves: 25 pixels spread over it are all 0 (a black picture is 0xFF000000, an alpha of 255) */
+    private fun untouched(bmp: Bitmap): Boolean {
+        for (i in 0 until 5) for (j in 0 until 5) if (bmp.getPixel((bmp.width - 1) * (2 * i + 1) / 10, (bmp.height - 1) * (2 * j + 1) / 10) != 0) return false
+        return true
+    }
+
+    private fun copyError(code: Int): String? = when (code) {
+        PixelCopy.SUCCESS -> null
+        PixelCopy.ERROR_SOURCE_NO_DATA -> "the surface had no picture to copy"
+        PixelCopy.ERROR_SOURCE_INVALID -> "the surface is not valid"
+        PixelCopy.ERROR_DESTINATION_INVALID -> "the bitmap could not be written"
+        PixelCopy.ERROR_TIMEOUT -> "the copy timed out"
+        else -> "the copy failed (code $code)"
+    }
+
+    /** on the main thread: the still as a bitmap of the size asked for, from the path the video view uses */
+    private suspend fun grabBitmap(size: GrabSize): Grabbed {
+        val pv = view ?: return Grabbed(error = "no video view is on the screen")
+        if (!pv.isShown) return Grabbed(error = "the video view is not on the screen")
+        val vs = exo.videoSize
+        val tv = pv.videoSurfaceView as? TextureView
+        if (tv != null) {
+            val where = "view ${tv.width}x${tv.height}"
+            if (!tv.isAvailable) return Grabbed(from = "TextureView", view = where, error = "the TextureView has no surface yet")
+            val w = if (size == GrabSize.SOURCE) vs.width else tv.width
+            val h = if (size == GrabSize.SOURCE) vs.height else tv.height
+            if (w <= 0 || h <= 0) return Grabbed(from = "TextureView", view = where, error = "no picture size yet (${w}x$h)")
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            if (tv.getBitmap(bmp) == null || untouched(bmp)) { bmp.recycle(); return Grabbed(from = "TextureView", view = where, error = "TextureView.getBitmap left the bitmap empty") }
+            return Grabbed(bmp, "TextureView", "$where, read at ${w}x$h")
+        }
+        val own = glViews.firstOrNull { it.player === pv }
+        val sv = own?.sv ?: (pv.videoSurfaceView as? SurfaceView) ?: return Grabbed(error = "the video view has no surface to read")
+        val from = if (own != null) "own renderer" else "SurfaceView"
+        val frame = sv.holder.surfaceFrame
+        val where = "view ${sv.width}x${sv.height}, surface ${frame.width()}x${frame.height()}"
+        if (!sv.holder.surface.isValid) return Grabbed(from = from, view = where, error = "the SurfaceView's surface is not valid")
+        if (own == null && size == GrabSize.SHOWN) return Grabbed(from = from, view = where, error = "a plain SurfaceView is scaled by the display hardware after the app can read it, so the picture the screen shows cannot be read (only the decoded frame)")
+        if (own != null && size == GrabSize.SOURCE) return Grabbed(from = from, view = where, error = "the own renderer's decoded frame cannot be read (only a TextureView gives it)")
+        val w = if (size == GrabSize.SOURCE) vs.width else frame.width()
+        val h = if (size == GrabSize.SOURCE) vs.height else frame.height()
+        if (w <= 0 || h <= 0) return Grabbed(from = from, view = where, error = "no picture size yet (${w}x$h)")
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val code = suspendCancellableCoroutine<Int> { c -> PixelCopy.request(sv, bmp, { r -> c.resume(r) }, Handler(Looper.getMainLooper())) }
+        val why = copyError(code) ?: if (untouched(bmp)) "the copy left the bitmap empty" else null
+        if (why != null) { bmp.recycle(); return Grabbed(from = from, view = where, error = why) }
+        return Grabbed(bmp, from, "$where, read at ${w}x$h")
     }
 
     /** kept by name: [setAsyncDecode] changes how the decoders it makes next are fed */

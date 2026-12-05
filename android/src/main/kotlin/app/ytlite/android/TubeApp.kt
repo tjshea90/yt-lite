@@ -172,18 +172,18 @@ class AndroidPlatform(private val app: Application) : Platform {
     override fun startPip() { activity?.startPip() }
 
     /** the Screenshot button: into Pictures/YT Lite with MediaStore (no permission needed on Android 10+), and the clipboard */
-    override fun saveScreenshot(png: String, name: String): String? = runCatching {
+    override fun saveScreenshot(png: String, name: String, clip: Boolean, sub: String): String? = runCatching {
         if (Build.VERSION.SDK_INT < 29) return null
         val values = android.content.ContentValues().apply {
             put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "$name.png")
             put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
-            put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/YT Lite")
+            put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/YT Lite" + if (sub.isNotEmpty()) "/$sub" else "")
         }
         val r = app.contentResolver
         val uri = r.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
         r.openOutputStream(uri)?.use { out -> java.io.File(png).inputStream().use { it.copyTo(out) } } ?: return null
         java.io.File(png).delete()
-        runCatching {
+        if (clip) runCatching {
             val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
             cm.setPrimaryClip(android.content.ClipData.newUri(r, name, uri))
         }

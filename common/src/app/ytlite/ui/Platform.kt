@@ -40,8 +40,9 @@ interface Platform {
     /** the player's button that moves the video into a small window over other apps (Android phones, iPhone and iPad) */
     val canPip: Boolean get() = false
     /** the Screenshot button: keeps the PNG the player made at [png] where this device keeps pictures, as [name],
-     *  and copies it; returns where it went, for [openScreenshot], or null when it couldn't */
-    fun saveScreenshot(png: String, name: String): String? = null
+     *  and copies it ([clip]: not for the picture test's many files); [sub]: in that folder of the app's own; returns where it went,
+     *  for [openScreenshot], or null when it couldn't */
+    fun saveScreenshot(png: String, name: String, clip: Boolean = true, sub: String = ""): String? = null
     fun openScreenshot(at: String) {}
     /** the screenshot message's button: the folder on the computer, the picture itself on a phone */
     val screenshotOpen: String get() = "Open folder"
@@ -200,6 +201,19 @@ data class PlayOptions(
     val sessionArtwork: String = "",
 )
 
+/** which still [VideoPlayer.grabPicture] reads: the decoded frame at its own size, or the picture at the size of the view that shows it */
+enum class GrabSize { SOURCE, SHOWN }
+
+/** a still for the picture test: its brightness ([plane]) and what it was read from, or why there is none ([error]) */
+class PictureGrab(
+    val plane: Plane? = null,
+    /** the part of the player that was read ("TextureView", "own renderer", ...) */
+    val from: String = "",
+    /** the size of the view or surface it came from, as the screen has it, and what else the reader knows about it ("view 600x338, buffer 600x338") */
+    val view: String = "",
+    val error: String? = null,
+)
+
 interface VideoPlayer {
     val state: StateFlow<PlayerState>
     fun load(s: Stream, o: PlayOptions)
@@ -271,6 +285,15 @@ interface VideoPlayer {
     fun setPicture(fx: app.ytlite.data.PictureFx) {}
     /** the frame showing now, at the video's own size, as a PNG in [path]; false when there is none */
     suspend fun screenshot(path: String): Boolean = false
+    /** the picture test can read a still of the video here ([grabPicture]) */
+    val canGrabPicture: Boolean get() = false
+    /**
+     * The picture test (PerfPictures.kt): a still of the video's brightness, read back from the piece of the screen that shows it. [GrabSize.SHOWN] is the picture at the
+     * size of the view that shows it, as drawn by the path in use (a TextureView's layer, the own renderer's surface); [GrabSize.SOURCE] is the decoded frame at its own size
+     * (the TextureView only). [png]: the same still, in colour, is also written to that file. A path that cannot be read gives a [PictureGrab] with an [PictureGrab.error]
+     * and no plane, with the reason in words (a plain SurfaceView is scaled by the display hardware after the app can read it).
+     */
+    suspend fun grabPicture(size: GrabSize, png: String? = null): PictureGrab = PictureGrab(error = "this player cannot give a still")
     /** what the video loaded last cost the player and its decoder, counted since it was loaded (the performance test reads it); null where nothing is counted */
     fun playbackStats(): PlaybackStats? = null
     fun setVolume(v: Float) {}

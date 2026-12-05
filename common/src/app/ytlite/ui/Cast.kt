@@ -120,6 +120,9 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     override fun setBoost(x: Float) = local.setBoost(x)
     override fun setPicture(fx: app.ytlite.data.PictureFx) = local.setPicture(fx)
     override suspend fun screenshot(path: String) = local.screenshot(path)
+    // the picture test reads this device's own screen (a cast receiver has none)
+    override val canGrabPicture: Boolean get() = local.canGrabPicture
+    override suspend fun grabPicture(size: GrabSize, png: String?) = local.grabPicture(size, png)
     override fun playbackStats() = local.playbackStats()
 
     @Composable
