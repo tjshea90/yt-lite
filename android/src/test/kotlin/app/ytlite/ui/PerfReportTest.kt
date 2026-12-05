@@ -472,4 +472,23 @@ class PerfReportTest {
         // directly after "Played:"
         assertEquals(true, lines[1].startsWith("How:"))
     }
+
+    @Test fun a_part_that_measured_nothing_does_not_make_the_run_a_quiet_one() {
+        // the picture comparison alone still has the step that picks the test video (0 s, nothing measured): the real report of 1.14.1 said "Nothing stood out: no scrolling part
+        // missed a refresh ..." for it
+        val picked = PerfReport.verdict(listOf(PerfPhase("The test video", 0, videoId = "abcdefghijk")))
+        assertTrue(picked.toString(), picked.none { it.startsWith("Nothing stood out") })
+        // only what ran is said to have been fine
+        val scrollOnly = PerfReport.verdict(listOf(PerfPhase("Scrolling", 15, frames = FrameTimes(frames = 900, avgMs = 9, late = 20))))
+        assertEquals("Nothing stood out: no scrolling part missed a refresh on 5 % of its frames.", scrollOnly.single())
+        val videoOnly = PerfReport.verdict(listOf(PerfPhase("Video", 45, video = video(2700, 5), videoId = "abcdefghijk", firstPictureMs = 1200)))
+        assertEquals("Nothing stood out: no video dropped 2 % of its frames, nothing stopped to buffer.", videoOnly.single())
+        // a part with fewer than 30 frames is no basis (as it is for a finding)
+        val few = PerfReport.verdict(listOf(PerfPhase("Few frames", 10, frames = FrameTimes(frames = 5, avgMs = 30, late = 5))))
+        assertTrue(few.toString(), few.none { it.startsWith("Nothing stood out") })
+        // the whole report of such a run has no contradiction in its list
+        val report = PerfReport.build("head", listOf(PerfPhase("The test video", 0, videoId = "abcdefghijk")), emptyList(), 0, "", PictureText(listOf("Pictures: x"), listOf("section")))
+        assertFalse(report, report.contains("Nothing stood out"))
+        assertTrue(report, report.contains("- Pictures: x"))
+    }
 }

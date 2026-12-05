@@ -249,8 +249,14 @@ object PerfReport {
             if (v.stalls > 0) out += "$label: stopped to buffer ${v.stalls} time(s), ${v.stallMs} ms in all (the network, unless dropped frames are high too)."
         }
         comparison(phases)?.let { out += it }
-        // a run of the picture comparison alone has no scrolling and no video part: nothing was looked at, so nothing is said to have been fine
-        if (out.isEmpty() && phases.isNotEmpty()) out += "Nothing stood out: no scrolling part missed a refresh on 5 % of its frames, no video dropped 2 % of its frames, nothing stopped to buffer."
+        // a run of the picture comparison alone has no scrolling and no video part (the step that picks the test video is a part too, with nothing measured in it): nothing was
+        // looked at, so nothing is said to have been fine; what is said to have been fine is only what ran
+        val scrolled = phases.any { (it.video == null || it.scrolling) && (it.frames?.frames ?: 0) >= 30 }
+        val played = phases.any { it.video != null }
+        if (out.isEmpty() && (scrolled || played)) out += "Nothing stood out: " + listOfNotNull(
+            if (scrolled) "no scrolling part missed a refresh on 5 % of its frames" else null,
+            if (played) "no video dropped 2 % of its frames, nothing stopped to buffer" else null,
+        ).joinToString(", ") + "."
         out += scrollComparisons(phases)
         return out
     }
