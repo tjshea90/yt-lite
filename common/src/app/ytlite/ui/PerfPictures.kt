@@ -62,6 +62,8 @@ class PictureShot(
     val psnr: Double = Double.NaN,
     /** whether the still showed the reference's moment at 160 pixels wide ([PictureMetrics.sameMoment]); null: there was no reference to ask */
     val sameMoment: Boolean? = null,
+    /** the likeness at 160 pixels wide that [sameMoment] was decided by ([PictureMetrics.coarseSsim]); NaN: there was no reference */
+    val moment: Double = Double.NaN,
     /** two stills one after the other never became equal: the picture was still changing */
     val unsteady: Boolean = false,
 )
@@ -205,7 +207,8 @@ object PerfPictures {
         if (log.reference.isNotEmpty()) {
             out += "Reference: the ${log.reference} frame as the decoder made it, cut down to the size shown by Lanczos-3 (the ideal scaler; the screen's own scaler is bilinear). " +
                 "Edge = how much edge the still has as a share of the reference's (100 % = the same; below: softer; above: more, which aliasing, ringing and noise also add). " +
-                "Likeness = SSIM on 8x8 windows (1.000 = the same picture), PSNR in dB (higher = nearer). A frame counts only when it is the reference's moment (the two agree at 160 pixels wide); middles of the frames that did."
+                "Likeness = SSIM on 8x8 windows (1.000 = the same picture), PSNR in dB (higher = nearer). A frame counts only when it is the reference's moment (the two agree at 160 pixels wide); middles of the frames that did. " +
+                "The reference stream's own rows are what the screen's scaling costs (bilinear against the ideal), so no row is expected to reach 100 % and 1.000."
         } else {
             out += "There was no reference (the decoded frame of the best stream could not be read), so only the own picture against the TextureView can be compared."
         }
@@ -230,6 +233,14 @@ object PerfPictures {
                     (if (g.used.isEmpty()) "-" else f(g.ssim, 3)).padEnd(10) + (if (g.used.isEmpty()) "-" else f(g.psnr, 1) + " dB").padEnd(10) + of.padEnd(8) +
                     f(g.detail, 1) + (if (flat) " (flat: little to tell sharp from soft)" else "") + (if (g.shots.any { it.unsteady }) " (picture still changing)" else "")
             }
+        }
+        val judged = log.shots.filter { it.sameMoment != null }
+        if (judged.isNotEmpty()) {
+            val off = judged.count { it.sameMoment == false }
+            val lowest = judged.filter { it.sameMoment == true }.minOfOrNull { it.moment } ?: Double.NaN
+            out += ""
+            out += "Frames: $off of ${judged.size} stills were not the reference's moment and are left out of the numbers (the likeness at 160 pixels wide must be at least ${f(PictureMetrics.SAME_MOMENT, 2)}; " +
+                "the lowest that counted: ${f(lowest, 3)}). A high number of them means the streams did not stop on the same frame, and the rows say little."
         }
         // own against TextureView
         val ps = pairSummary(log.pairs)
@@ -452,10 +463,10 @@ class PictureRun(
         val ref = ideal(place, k, p.w, p.h)
         val d = PictureMetrics.detail(p)
         if (ref == null) return@withContext PictureShot(path, place, label, k, shown, d, unsteady = !steady)
-        val same = PictureMetrics.sameMoment(p, ref)
-        if (!same) return@withContext PictureShot(path, place, label, k, shown, d, sameMoment = false, unsteady = !steady)
+        val moment = PictureMetrics.coarseSsim(p, ref)
+        if (moment < PictureMetrics.SAME_MOMENT) return@withContext PictureShot(path, place, label, k, shown, d, sameMoment = false, moment = moment, unsteady = !steady)
         val m = PictureMetrics.measure(p, ref)
-        PictureShot(path, place, label, k, shown, d, m.sharpness, m.ssim, m.psnr, true, !steady)
+        PictureShot(path, place, label, k, shown, d, m.sharpness, m.ssim, m.psnr, true, moment, !steady)
     }
 
     /** the own picture's still against the TextureView's of the same stream, place and frame, when the first pass left one of the same size */

@@ -132,6 +132,8 @@ class PerfPicturesTest {
         assertTrue(row, row.contains("2/3"))
         // the middle of the two that counted, not of the three
         assertTrue(row, row.contains("91 %"))
+        // and the report says how many frames were left out
+        assertTrue(all, all.contains("Frames: 1 of 3 stills were not the reference's moment"))
     }
 
     @Test fun a_flat_frame_is_flagged_and_no_reference_leaves_dashes() {

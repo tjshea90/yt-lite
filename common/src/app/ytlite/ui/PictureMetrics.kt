@@ -250,8 +250,8 @@ object PictureMetrics {
      */
     fun sameMoment(a: Plane, b: Plane): Boolean = coarseSsim(a, b) >= SAME_MOMENT
 
-    /** a first guess, to be set by the first report: the coarse likeness from which two pictures count as one moment */
-    const val SAME_MOMENT = 0.97
+    /** a first guess, to be set by the first report (which prints the lowest likeness that counted): the coarse likeness from which two pictures count as one moment */
+    const val SAME_MOMENT = 0.96
 
     /** the middle of [xs] (the mean of the two middle ones for an even count); NaN for none, ignoring NaN entries */
     fun median(xs: List<Double>): Double {
