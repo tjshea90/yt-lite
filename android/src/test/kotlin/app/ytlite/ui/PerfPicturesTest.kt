@@ -284,7 +284,7 @@ class PerfPicturesTest {
         assertTrue(row, row.contains("+3.9 +4.6 -0.5"))
         assertTrue(all, all.contains("  720p VP9: file: no colour tags; decoder: BT.601 (625 lines), limited range, SDR (1 reading)"))
         // the lines that stood out answer "which quality is nearer the best"; the reference is not listed against itself
-        assertTrue(t.summary.toString(), t.summary.any { it.startsWith("Pictures at the video page against the 1080p H.264 reference (TextureView; edge / fine texture / likeness): 720p VP9 99 % / 90 % / 0.970.") })
+        assertTrue(t.summary.toString(), t.summary.any { it.startsWith("Pictures at the video page against the 1080p H.264 reference (TextureView; edge / fine texture / likeness): 720p VP9 99 % / 90 % / 0.970 (colour differs: its likeness is lowered by that).") })
         assertTrue(t.summary.toString(), t.summary.any { it.startsWith("Pictures: colour differs from the 1080p H.264 frame") && it.contains("TextureView, video page, 720p VP9 +3.9 +4.6 -0.5") })
         assertFalse(t.summary.toString(), t.summary.any { it.contains("1080p H.264 100 %") })
     }
@@ -478,5 +478,121 @@ class PerfPicturesTest {
         val both = PerfPictures.text(l)!!.summary.first()
         assertTrue(both, both.startsWith("Pictures: In 1 of 4 rows (stream and place) the own picture is NOT the TextureView's in brightness or sharpness, although the middle of all 12 pairs says it is: full screen, 720p H.264: softer edge. "))
         assertFalse(both, both.contains("the colours differ (see Colour)"))
+    }
+
+    // ------------------------------------------------------------------------------------------------ M19: what the 1.14.1 report showed
+
+    private fun plan5() = PerfPictures.plan(all) { true }
+
+    @Test fun at_the_page_the_reference_stays_first_then_the_other_codec_then_the_rest_of_the_reference_codec() {
+        val plan = plan5()
+        assertEquals(listOf("1080p H.264", "720p VP9", "1080p VP9", "720p H.264", "480p H.264"), PerfPictures.order(PicturePlace.PAGE, plan, null).map { it.label })
+        // the page has a change from VP9 back to H.264 inside it
+        val page = PerfPictures.order(PicturePlace.PAGE, plan, null).map { it.codec }
+        assertEquals(listOf("h264", "vp9", "vp9", "h264", "h264"), page)
+        // every stream is shown once, whatever the order
+        assertEquals(plan.map { it.label }.sorted(), PerfPictures.order(PicturePlace.PAGE, plan, null).map { it.label }.sorted())
+    }
+
+    @Test fun at_full_screen_the_stream_the_page_ended_on_goes_first_then_its_codec_then_the_other() {
+        val plan = plan5()
+        val page = PerfPictures.order(PicturePlace.PAGE, plan, null)
+        val full = PerfPictures.order(PicturePlace.FULL, plan, page.last())
+        assertEquals(listOf("480p H.264", "1080p H.264", "720p H.264", "720p VP9", "1080p VP9"), full.map { it.label })
+        // the same stream goes across the change of place (the change of place without a change of codec), and full screen has no change from VP9 to H.264 in it
+        assertEquals(page.last().label, full.first().label)
+        assertEquals(listOf("h264", "h264", "h264", "vp9", "vp9"), full.map { it.codec })
+        // a page that ended on VP9 (the streams after it did not start) starts full screen on VP9, and then the other codec
+        val vp9Ended = PerfPictures.order(PicturePlace.FULL, plan, plan.first { it.label == "1080p VP9" })
+        assertEquals(listOf("1080p VP9", "720p VP9", "1080p H.264", "720p H.264", "480p H.264"), vp9Ended.map { it.label })
+        // nothing known of the page: the page's order
+        assertEquals(PerfPictures.order(PicturePlace.PAGE, plan, null).map { it.label }, PerfPictures.order(PicturePlace.FULL, plan, null).map { it.label })
+        // the stream the page ended on is not in this plan (another pass): the page's order too
+        assertEquals(PerfPictures.order(PicturePlace.PAGE, plan, null).map { it.label }, PerfPictures.order(PicturePlace.FULL, plan, PictureWant("h264", 360)).map { it.label })
+    }
+
+    @Test fun a_plan_of_one_or_of_one_codec_keeps_its_streams() {
+        val one = PerfPictures.plan(listOf(fmt(136, "avc1.4d401f", 720))) { true }
+        assertEquals(listOf("720p H.264"), PerfPictures.order(PicturePlace.PAGE, one, null).map { it.label })
+        assertEquals(listOf("720p H.264"), PerfPictures.order(PicturePlace.FULL, one, one.first()).map { it.label })
+        val h264 = PerfPictures.plan(all) { it.codecFamily == "h264" }
+        assertEquals(listOf("1080p H.264", "720p H.264", "480p H.264"), PerfPictures.order(PicturePlace.PAGE, h264, null).map { it.label })
+        assertEquals(listOf("480p H.264", "1080p H.264", "720p H.264"), PerfPictures.order(PicturePlace.FULL, h264, h264.last()).map { it.label })
+    }
+
+    @Test fun the_tables_follow_the_plan_and_the_report_says_in_what_order_the_streams_were_shown() {
+        val l = log()
+        // the streams played in the order of PerfPictures.order, which is not the order of the tables
+        l.streams.clear()
+        for (s in listOf("1080p H.264", "720p VP9", "720p H.264")) l.streams[s] = "facts of $s"
+        l.order += listOf("1080p H.264", "720p H.264", "720p VP9")
+        l.shots.clear()
+        for (s in listOf("1080p H.264", "720p VP9", "720p H.264")) for (f in 0..2) l.shots += shot(PicturePath.TEXTURE, PicturePlace.PAGE, s, f, 0.98, 0.97)
+        l.visits += "TextureView, video page: 1080p H.264 > 720p VP9 > 720p H.264"
+        l.visits += "TextureView, full screen: 720p H.264 > 1080p H.264 > 720p VP9"
+        l.colours += StreamColour(PicturePath.TEXTURE, PicturePlace.PAGE, "720p VP9", "tags of the VP9")
+        l.colours += StreamColour(PicturePath.TEXTURE, PicturePlace.PAGE, "720p H.264", "tags of the H.264")
+        val lines = PerfPictures.text(l)!!.section
+        val at = { s: String -> lines.indexOfFirst { it.startsWith(s) } }
+        // the legend, the colour tags and the table list the streams in the plan's order
+        assertTrue(lines.toString(), at("  1080p H.264: facts of") < at("  720p H.264: facts of") && at("  720p H.264: facts of") < at("  720p VP9: facts of"))
+        assertTrue(lines.toString(), at("  720p H.264: tags of the H.264") in 0 until at("  720p VP9: tags of the VP9"))
+        val table = lines.filter { it.contains("TextureView") && it.contains(" dB") && it.startsWith("  ") }.map { it.substring(2, 15).trim() }
+        assertEquals(listOf("1080p H.264", "720p H.264", "720p VP9"), table)
+        // the order they were shown in is printed, so a slip of colour can be read against what came before it
+        assertTrue(lines.toString(), lines.contains("  TextureView, video page: 1080p H.264 > 720p VP9 > 720p H.264"))
+        assertTrue(lines.toString(), lines.contains("  TextureView, full screen: 720p H.264 > 1080p H.264 > 720p VP9"))
+        assertTrue(lines.toString(), lines.any { it.startsWith("Order the streams were shown in") })
+        // none shown, none printed
+        assertTrue(PerfPictures.text(log())!!.section.none { it.startsWith("Order the streams were shown in") })
+    }
+
+    @Test fun a_still_measured_against_another_streams_frame_is_left_out_and_counted() {
+        val l = log()
+        l.shots.clear(); l.pairs.clear()
+        // frame 1 of the page: the reference stream could not be read there, the 720p stood in; the 1080p's own frame 1 was not read at all
+        l.standIns[0] = "720p H.264"
+        for (f in 0..2) {
+            val other = f == 0
+            if (f != 0) l.shots += PictureShot(PicturePath.TEXTURE, PicturePlace.PAGE, "1080p H.264", f, "600x338", 9.0, 1.0, 0.998, 48.0, true, 0.99)
+            l.shots += PictureShot(PicturePath.TEXTURE, PicturePlace.PAGE, "720p H.264", f, "600x338", 9.0, if (other) 0.6 else 0.98, if (other) 0.9 else 0.992, 43.0, true, 0.99, otherRef = other)
+        }
+        val t = PerfPictures.text(l)!!
+        val all = t.section.joinToString("\n")
+        // the frames column counts what was used
+        val row = all.lines().first { it.trimStart().startsWith("720p H.264") && it.contains("TextureView") }
+        assertTrue(row, row.contains("2/3"))
+        // the frame measured against another stream's frame does not move the middle: 98 %, not the 60 % of frame 1
+        assertTrue(row, row.contains("98 % (98-98)"))
+        // the Frames line says how many, and whose frame stood in
+        val frames = all.lines().first { it.startsWith("Frames:") }
+        assertTrue(frames, frames.contains("1 more were measured against the decoded frame of another stream than the reference's (frame 1: the 720p H.264's, because the 1080p H.264's of that moment could not be read)"))
+        assertTrue(frames, frames.contains("the frames column shows how many stills of each row count"))
+        // nothing stood in: nothing said
+        val clean = PerfPictures.text(log())!!.section.joinToString("\n")
+        assertFalse(clean, clean.lines().first { it.startsWith("Frames:") }.contains("another stream"))
+    }
+
+    @Test fun a_stream_whose_colour_differs_is_marked_where_streams_are_ranked_by_likeness() {
+        val l = PictureLog()
+        l.positionsMs = listOf(1000); l.reference = "1080p H.264"
+        l.streams["1080p H.264"] = "a"; l.streams["720p H.264"] = "b"; l.streams["720p VP9"] = "c"
+        l.shots += PictureShot(PicturePath.TEXTURE, PicturePlace.FULL, "1080p H.264", 0, "1024x576", 9.0, 1.0, 0.998, 50.0, true, 0.99, false, 1.0, Rgb(0.0, 0.0, 0.0))
+        l.shots += PictureShot(PicturePath.TEXTURE, PicturePlace.FULL, "720p H.264", 0, "1024x576", 9.0, 0.97, 0.99, 45.0, true, 0.99, false, 0.93, Rgb(0.1, -0.1, 0.1))
+        l.shots += PictureShot(PicturePath.TEXTURE, PicturePlace.FULL, "720p VP9", 0, "1024x576", 9.0, 1.01, 0.986, 41.0, true, 0.99, false, 1.08, Rgb(4.5, 4.2, -0.2))
+        val t = PerfPictures.text(l)!!
+        val nearest = t.section.first { it.startsWith("Nearest the 1080p H.264 reference at the full screen") }
+        assertTrue(nearest, nearest.contains("720p VP9 (likeness 0.986, edge 101 %, fine 108 %, colour differs)"))
+        assertTrue(nearest, nearest.contains("720p H.264 (likeness 0.990, edge 97 %, fine 93 %)"))
+        assertTrue(nearest, nearest.contains("rated lower in likeness for that reason alone"))
+        val stood = t.summary.first { it.startsWith("Pictures at the full screen against the 1080p H.264 reference") }
+        assertTrue(stood, stood.contains("720p VP9 101 % / 108 % / 0.986 (colour differs: its likeness is lowered by that)"))
+        assertTrue(stood, stood.contains("720p H.264 97 % / 93 % / 0.990."))
+        // streams that agree in colour are not marked
+        l.shots.removeAll { it.stream == "720p VP9" }
+        l.shots += PictureShot(PicturePath.TEXTURE, PicturePlace.FULL, "720p VP9", 0, "1024x576", 9.0, 1.01, 0.986, 41.0, true, 0.99, false, 1.08, Rgb(0.2, 0.1, 0.0))
+        val calm = PerfPictures.text(l)!!
+        assertTrue(calm.section.none { it.contains("colour differs") && it.startsWith("Nearest") })
+        assertTrue(calm.summary.none { it.contains("lowered by that") })
     }
 }

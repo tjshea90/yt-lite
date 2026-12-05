@@ -154,6 +154,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private val glViews = mutableListOf<GlView>()
     /** the renderer's decoder surface is ExoPlayer's video output now (read by the video renderer on the player's own thread) */
     @Volatile private var glOutput = false
+    /** how many renderers were made since the app started (one is let go 1.5 s after the last view): the picture test prints it, so a colour that slips in a renderer that was made anew can be told from one that slips in the one that went on */
+    @Volatile private var glMade = 0
     private val mainHandler = Handler(Looper.getMainLooper())
     private val glIdle = Runnable { if (glViews.isEmpty()) clearGlOutput() }
 
@@ -161,7 +163,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         // asked first: a renderer that is still alive (a view went a moment ago, its idle timer has not run) must not make the next view an own-renderer one once the setting is off
         if (glBroken || !glPicture || !canGlPicture) return null
         gl?.let { return it }
-        return GlPicture(ctx.filesDir) { r, why -> if (r === gl) glFailed(why) }.also { gl = it; glBase = statCounters?.also { c -> c.ensureUpdated() }?.renderedOutputBufferCount ?: 0; it.start() }
+        return GlPicture(ctx.filesDir) { r, why -> if (r === gl) glFailed(why) }.also { gl = it; glMade++; glBase = statCounters?.also { c -> c.ensureUpdated() }?.renderedOutputBufferCount ?: 0; it.start() }
     }
 
     /**
@@ -287,7 +289,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             surface = statSurface,
             leftOut = halfRate.wants(exo.videoFormat?.frameRate ?: 0f, textureOn) || (glOutput && glPace.halving(exo.videoFormat?.frameRate ?: 0f, true)),
             how = statHow(),
-            colour = ColourTags.both(statColourFile, statColourDecoder),
+            colour = ColourTags.both(statColourFile, statColourDecoder).let { c -> if (c.isNotEmpty() && glOutput) "$c; own renderer no. $glMade" else c },
             gl = if (glOutput) gl?.stats?.summary(android.os.SystemClock.elapsedRealtime(), exo.videoFormat?.frameRate ?: 0f, if (c == null) -1L else (c.renderedOutputBufferCount - glBase).toLong()) ?: "" else "",
         )
     }

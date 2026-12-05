@@ -71,8 +71,16 @@ class PictureShot(
     val fine: Double = Double.NaN,
     /** the still's mean red, green and blue minus the reference frame's, in levels of 255 (the reference's moment only); null: no reference, not its moment, or colour not read */
     val colour: Rgb? = null,
-    /** the stream the pass showed just before this one ("" for the first): a colour that follows the stream before it is state left behind, not the stream's */
+    /**
+     * what the pass showed just before this one ("" for the first, or the same stream going on): "1080p VP9" (another stream at the same place) or "480p H.264 at the video page"
+     * (the stream and place before a change of place): a colour that follows what came before it is state left behind, not the stream's
+     */
     val after: String = "",
+    /**
+     * the reference this still was measured against is the decoded frame of ANOTHER stream than the comparison's reference (the reference stream's own read of that frame failed, so
+     * the next stream's stood in: 1.14.1 had it for one frame of three at the page): such a still is not set beside the others and is left out of the numbers
+     */
+    val otherRef: Boolean = false,
 )
 
 /** the own picture's still against the TextureView's of the same stream, frame and place (same size) */
@@ -108,6 +116,12 @@ class PictureLog {
     var reference = ""
     /** what each stream that played was: label to a line of facts */
     val streams = LinkedHashMap<String, String>()
+    /** the plan's streams in the order of the tables ("1080p H.264" first); the order they were SHOWN in is another one ([PerfPictures.order], [visits]) */
+    val order = ArrayList<String>()
+    /** the order each pass showed its streams in, per picture path and place: "TextureView, video page: 1080p H.264 > 720p VP9 > ..." */
+    val visits = ArrayList<String>()
+    /** the spots (0-based) whose reference is the decoded frame of another stream than [reference]: spot to that stream's label */
+    val standIns = LinkedHashMap<Int, String>()
     /** what each stream's file and decoder said about colour while it was shown, per picture path and place (one entry for each stream shown) */
     val colours = ArrayList<StreamColour>()
     /** the size of the stills of each place, per path: "own picture video page" to "600x338, view 600x338, surface 600x338" */
@@ -211,6 +225,22 @@ object PerfPictures {
         return out
     }
 
+    /**
+     * the order the streams are SHOWN in at [place], from the [plan] (the reference first): at the video page the reference stays first (its decoded frames are what every later
+     * still is judged against), then the streams of the other codecs, then the rest of the reference's codec, so the page has a change from VP9 back to H.264 inside it; at full
+     * screen the stream the page ended on ([pageEnd]) goes first (the same stream across the change of place), then the rest of its codec, then the other codecs.
+     * Why: the reports of 1.14.0 and 1.14.1 had the change from VP9 to H.264 and the change of place at the very same moment (the page ended on VP9, full screen began with
+     * H.264), and the own picture's colour slipped there and nowhere else; with this order the two changes are apart, and the next report can tell which one the slip follows.
+     */
+    fun order(place: String, plan: List<PictureWant>, pageEnd: PictureWant?): List<PictureWant> {
+        if (plan.size < 2) return plan
+        val first = plan.first()
+        val end = if (place == PicturePlace.FULL) plan.firstOrNull { it.label == pageEnd?.label } else null
+        if (end == null) return listOf(first) + plan.drop(1).filter { it.codec != first.codec } + plan.drop(1).filter { it.codec == first.codec }
+        val rest = plan.filter { it !== end }
+        return listOf(end) + rest.filter { it.codec == end.codec } + rest.filter { it.codec != end.codec }
+    }
+
     /** the facts about a format for the report's legend: "itag 136, avc1.4d401f, 1280x720, 30 fps, 1.6 Mbit/s" */
     fun facts(fm: Format): String = "itag ${fm.itag}, ${fm.codecs}, ${fm.width}x${fm.height}" + (if (fm.fps > 0) ", ${fm.fps} fps" else "") +
         (if (fm.bitrate > 0) ", " + f(fm.bitrate / 1_000_000.0, 1) + " Mbit/s" else "")
@@ -232,7 +262,7 @@ object PerfPictures {
         if (mid.isNaN()) "-" else pct(mid) + (if (low.isNaN() || high.isNaN()) "" else " (${pctNum(low)}-${pctNum(high)})")
 
     private class Group(val path: String, val place: String, val stream: String, val shots: List<PictureShot>) {
-        val used: List<PictureShot> get() = shots.filter { it.sameMoment == true && !it.sharpness.isNaN() }
+        val used: List<PictureShot> get() = shots.filter { it.sameMoment == true && !it.sharpness.isNaN() && !it.otherRef }
         val sharp: Double get() = PictureMetrics.median(used.map { it.sharpness })
         val sharpLow: Double get() = used.minOfOrNull { it.sharpness } ?: Double.NaN
         val sharpHigh: Double get() = used.maxOfOrNull { it.sharpness } ?: Double.NaN
@@ -244,12 +274,17 @@ object PerfPictures {
          * the colour difference of the frame where it was largest, of the stills that were the reference's moment, whether or not the reference had an edge to compare (a flat frame
          * has the cleanest colour): a matrix error grows with how colourful the frame is, so a middle over three frames can read zero where one frame shows it
          */
-        val colour: Rgb? get() = shots.filter { it.sameMoment == true }.mapNotNull { it.colour }.filter { !it.isNaN }.maxByOrNull { it.biggest }
+        val colour: Rgb? get() = shots.filter { it.sameMoment == true && !it.otherRef }.mapNotNull { it.colour }.filter { !it.isNaN }.maxByOrNull { it.biggest }
         val after: String get() = shots.firstOrNull { it.after.isNotEmpty() }?.after ?: ""
+        /** the colour differs from the reference's by more than [SAME_COLOUR] levels in some frame: its likeness and PSNR are lowered by that alone */
+        val tinted: Boolean get() = (colour?.biggest ?: 0.0) > SAME_COLOUR
     }
 
+    /** the streams in the order of the tables: the plan's order (the order they were shown in is another one, see [order]), then any other in the order they played */
+    private fun streamOrder(log: PictureLog): List<String> = (log.order + log.streams.keys).distinct()
+
     private fun groups(log: PictureLog): List<Group> {
-        val order = log.streams.keys.toList()
+        val order = streamOrder(log)
         return log.shots.groupBy { Triple(it.path, it.place, it.stream) }
             .map { (k, v) -> Group(k.first, k.second, k.third, v.sortedBy { it.frame }) }
             .sortedWith(compareBy<Group>({ if (it.path == PicturePath.TEXTURE) 0 else 1 }, { if (it.place == PicturePlace.PAGE) 0 else 1 }, { order.indexOf(it.stream).let { i -> if (i < 0) 99 else i } }))
@@ -413,6 +448,10 @@ object PerfPictures {
                 "(${PerfPictures.SPOTS.joinToString(", ") { (it * 100).toInt().toString() + " %" }} of its length)."
         }
         if (log.passes.isNotEmpty()) out += "Passes: " + log.passes.joinToString("; ") + "."
+        if (log.visits.isNotEmpty()) {
+            out += "Order the streams were shown in (a colour slip follows the stream or the change of place that came before it, so the order is part of the result):"
+            log.visits.forEach { out += "  $it" }
+        }
         if (log.loadedKnown) out += "Data loaded while the passes ran: about ${Math.round(log.loadedBytes / 1_000_000.0)} MB (everything this app received in that time)."
         if (log.reference.isNotEmpty()) {
             out += "Reference: the ${log.reference} frame as the decoder made it, cut down to the size shown by Lanczos-3 (the ideal scaler; the screen's own scaler is bilinear)."
@@ -428,11 +467,14 @@ object PerfPictures {
         }
         if (log.streams.isNotEmpty()) {
             out += "Streams that played:"
-            log.streams.forEach { (label, facts) -> out += "  $label: $facts" }
+            for (label in streamOrder(log)) log.streams[label]?.let { out += "  $label: $it" }
         }
         if (log.colours.isNotEmpty()) {
             out += "Colour tags (the file's colour primaries, range and transfer as Media3 reads them, not its matrix coefficients; the decoder's standard, range and transfer):"
-            for ((label, entries) in log.colours.groupBy { it.stream }) {
+            val names = streamOrder(log)
+            val byStream = log.colours.groupBy { it.stream }
+            for (label in byStream.keys.sortedBy { names.indexOf(it).let { i -> if (i < 0) 99 else i } }) {
+                val entries = byStream.getValue(label)
                 val byTags = entries.groupBy { it.tags }
                 for ((tags, at) in byTags) {
                     val where = if (byTags.size == 1) (if (at.size == 1) "1 reading" else "${at.size} readings, all the same") else at.joinToString(", ") { "${PicturePath.short(it.path)} ${it.place}" }
@@ -469,10 +511,14 @@ object PerfPictures {
         val judged = log.shots.filter { it.sameMoment != null }
         if (judged.isNotEmpty()) {
             val off = judged.count { it.sameMoment == false }
+            val other = judged.count { it.sameMoment == true && it.otherRef }
             val lowest = judged.filter { it.sameMoment == true }.minOfOrNull { it.moment } ?: Double.NaN
             out += ""
             out += "Frames: $off of ${judged.size} stills were not the reference's moment and are left out of the numbers (the likeness at 160 pixels wide must be at least ${f(PictureMetrics.SAME_MOMENT, 2)}; " +
-                "the lowest that counted: ${f(lowest, 3)}). A high number of them means the streams did not stop on the same frame, and the rows say little."
+                "the lowest that counted: ${f(lowest, 3)}). A high number of them means the streams did not stop on the same frame, and the rows say little." +
+                (if (other == 0) "" else " $other more were measured against the decoded frame of another stream than the reference's (" +
+                    log.standIns.entries.joinToString("; ") { "frame ${it.key + 1}: the ${it.value}'s" } + ", because the ${log.reference.ifEmpty { "reference" }}'s of that moment could not be read) " +
+                    "and are left out as well: the frames column shows how many stills of each row count.")
         }
         // own against TextureView
         val ps = pairSummary(log.pairs)
@@ -508,7 +554,8 @@ object PerfPictures {
             if (rows2.size < 2) continue
             val best = rows2.sortedByDescending { it.ssim }
             out += "Nearest the ${log.reference.ifEmpty { "reference" }} reference at the $place (TextureView): " +
-                best.joinToString(", ") { "${it.stream} (likeness ${f(it.ssim, 3)}, edge ${pct(it.sharp)}, fine ${pct(it.fine)})" } + "."
+                best.joinToString(", ") { "${it.stream} (likeness ${f(it.ssim, 3)}, edge ${pct(it.sharp)}, fine ${pct(it.fine)}${if (it.tinted) ", colour differs" else ""})" } + "." +
+                (if (best.any { it.tinted }) " A stream whose colour differs is rated lower in likeness for that reason alone (a shift of a few levels in red and green is a few levels of brightness)." else "")
         }
         // the streams against the reference, one line a place: the answer to "which quality looks better" in the lines that stood out
         val shownBest = gs.filter { it.path == PicturePath.TEXTURE && it.used.isNotEmpty() && it.stream != log.reference }
@@ -517,11 +564,11 @@ object PerfPictures {
                 val at = shownBest.filter { it.place == place }
                 if (at.isEmpty()) continue
                 summary += "Pictures at the $place against the ${log.reference} reference (TextureView; edge / fine texture / likeness): " +
-                    at.joinToString(", ") { "${it.stream} ${pct(it.sharp)} / ${pct(it.fine)} / ${f(it.ssim, 3)}" } + "."
+                    at.joinToString(", ") { "${it.stream} ${pct(it.sharp)} / ${pct(it.fine)} / ${f(it.ssim, 3)}" + (if (it.tinted) " (colour differs: its likeness is lowered by that)" else "") } + "."
             }
         }
         // a stream or path whose mean colour is not the reference's (either picture path)
-        val tinted = gs.filter { (it.colour?.biggest ?: 0.0) > SAME_COLOUR }
+        val tinted = gs.filter { it.tinted }
         if (tinted.isNotEmpty()) {
             summary += "Pictures: colour differs from the ${log.reference.ifEmpty { "reference" }} frame (mean red, green, blue in levels of 255, the frame where it was largest) in " +
                 tinted.joinToString("; ") { "${PicturePath.short(it.path)}, ${it.place}, ${it.stream} ${colourText(it.colour)}" + (it.after.takeIf { a -> a.isNotEmpty() }?.let { a -> " (shown right after $a)" } ?: "") } +
@@ -561,12 +608,15 @@ class PictureRun(
     private val ideals = HashMap<String, Plane>()
     /** the reference frames' mean colours, per spot (read with the decoded frame) */
     private val sourceTint = arrayOfNulls<Rgb>(PerfPictures.SPOTS.size)
+    /** whose decoded frame each spot's reference is (a stream's label), so a still measured against another stream's frame can be told from the rest */
+    private val sourceLabel = arrayOfNulls<String>(PerfPictures.SPOTS.size)
     /** the mean colours of the TextureView stills (keys of [key]), for the own picture's pairs */
     private val texTints = HashMap<String, Rgb>()
     /** the (place, stream) pairs that did not start: not waited for again at that place in this test (a wait costs up to 20 s); a stream that failed at one place is still tried at the other */
     private val failedWants = HashSet<String>()
     /** the stream this pass showed before the one it is on ("" at the start), so a colour that follows the stream before it can be seen in the report */
     private var lastLabel = ""
+    private var lastPlace = ""
     private var plan: List<PictureWant> = emptyList()
     private var ascending = true
     private var fails = 0
@@ -586,6 +636,7 @@ class PictureRun(
         if (path == PicturePath.OWN && !app.player.canGlPicture) throw PerfSkip("the own sharp picture does not exist on this Android version")
         if (path == PicturePath.TEXTURE) clean()
         lastLabel = ""
+        lastPlace = ""
         close()
         app.player.setTextureSurface(true)
         app.player.setGlPicture(path == PicturePath.OWN)
@@ -604,6 +655,8 @@ class PictureRun(
             if (plan.isEmpty()) throw PerfSkip("video A offers no stream the decoder takes")
             log.videoId = videoId
             log.lengthSec = s.lengthSec
+            log.order.clear()
+            log.order += plan.map { it.label }
         }
         if (log.positionsMs.isEmpty()) {
             val fps = s.video.filter { it.fps in 1..120 && it.height in 360..1080 }.map { it.fps }.minOrNull() ?: 30
@@ -616,10 +669,13 @@ class PictureRun(
         fails = 0
         var leftStreams = 0
         var stopped = ""
+        // the stream the page ended on starts full screen ([PerfPictures.order]); what was shown at each place, in order, goes into the report
+        var pageEnd: PictureWant? = null
+        val visited = LinkedHashMap<String, ArrayList<String>>()
         try {
             places@ for (place in listOf(PicturePlace.PAGE, PicturePlace.FULL)) {
                 if (place == PicturePlace.FULL) { app.setFull(true); delay(1_500) }
-                for (want in plan) {
+                for (want in PerfPictures.order(place, plan, pageEnd)) {
                     if (Sys.monoMs() > deadline) { stopped = "ran out of time ($place, ${want.label} and the streams after it were not read)"; break@places }
                     val wantKey = "$place|${want.label}"
                     if (wantKey in failedWants) continue
@@ -634,7 +690,15 @@ class PictureRun(
                     log.streams.getOrPut(label) { PerfPictures.facts(fmt) }
                     val order = if (ascending) log.positionsMs.indices.toList() else log.positionsMs.indices.reversed()
                     ascending = !ascending
-                    val after = lastLabel.takeIf { it != label } ?: ""
+                    // what came before: another stream at this place, or (the first stream of the second place) the stream and place before the change of place
+                    val after = when {
+                        lastLabel.isEmpty() -> ""
+                        place != lastPlace -> "$lastLabel at the $lastPlace"
+                        lastLabel != label -> lastLabel
+                        else -> ""
+                    }
+                    visited.getOrPut(place) { ArrayList() } += label
+                    if (place == PicturePlace.PAGE) pageEnd = want
                     for (k in order) {
                         capture(path, place, label, k, log.positionsMs[k], after)
                         if (fails >= 3) {
@@ -649,10 +713,12 @@ class PictureRun(
                     // picture path, place and stream, because the own renderer and the TextureView need not be told the same
                     app.player.playbackStats()?.colour?.takeIf { it.isNotEmpty() }?.let { log.colours += StreamColour(path, place, label, it) }
                     lastLabel = label
+                    lastPlace = place
                     if (leftStreams >= 3) { stopped = "three streams could not be read, so the pass was left ($place)"; break@places }
                 }
             }
         } finally {
+            for ((place, labels) in visited) log.visits += "${PicturePath.short(path)}, $place: ${labels.joinToString(" > ")}"
             if (stopped.isNotEmpty()) log.notes += "${PicturePath.short(path)}: $stopped"
             log.passes += "${PicturePath.short(path)}: ${log.shots.count { it.path == path } - before} stills"
             val rx1 = app.platform.receivedBytes()
@@ -746,7 +812,8 @@ class PictureRun(
 
     private suspend fun capture(path: String, place: String, label: String, k: Int, pos: Long, after: String) {
         val who = "${PicturePath.short(path)}, $place, $label, frame ${k + 1}"
-        if (!showFrame(pos)) { log.notes += "$who: no picture after the seek"; fails++; return }
+        // the first seek into a stream that has only just started can take longer than the wait (1.14.1: the first frame of the first stream): once more, the data is partly there by then
+        if (!showFrame(pos) && !showFrame(pos)) { log.notes += "$who: no picture after the seek (tried twice)"; fails++; return }
         val tmp = (app.platform.cacheDir / "picture-test.png").toString()
         // the reference's decoded frames, in the first pass at the page (a TextureView gives them at the video's own size): the first stream that plays gives them (the
         // plan has the best first); when its read failed, the next stream is asked (twice at most) and the report says whose frame it is
@@ -757,8 +824,12 @@ class PictureRun(
             if (p != null) {
                 source[k] = p
                 sourceTint[k] = src.tint
+                sourceLabel[k] = label
                 if (log.reference.isEmpty()) log.reference = label
-                else if (label != log.reference) log.notes += "frame ${k + 1}: the reference is the $label's decoded frame (the ${log.reference}'s could not be read)"
+                else if (label != log.reference) {
+                    log.standIns[k] = label
+                    log.notes += "frame ${k + 1}: the reference is the $label's decoded frame (the ${log.reference}'s could not be read): the stills of that frame are left out of the numbers"
+                }
                 if (keep && k == 0) save(tmp, "reference $label, decoded frame (${p.w}x${p.h})")
             } else log.notes += "$who: the decoded frame could not be read: ${src.error}"
         }
@@ -771,7 +842,7 @@ class PictureRun(
         fails = 0
         log.views.getOrPut("${PicturePath.short(path)} $place") { "${p.w}x${p.h}, ${g.view}" }
         if (keep && k == 0) save(tmp, "${PicturePath.short(path)}, $place, $label")
-        val shot = measure(path, place, label, k, p, steady, g.tint, after)
+        val shot = measure(path, place, label, k, p, steady, g.tint, after, otherRef = sourceLabel[k]?.let { it != log.reference } ?: false)
         log.shots += shot
         // a still is set against the other path's only when both are steady and, where there is a reference, its moment
         val ok = !shot.unsteady && shot.sameMoment != false
@@ -783,18 +854,18 @@ class PictureRun(
         } else pair(place, label, k, p, g.tint, ok, after)
     }
 
-    private suspend fun measure(path: String, place: String, label: String, k: Int, p: Plane, steady: Boolean, tint: Rgb?, after: String): PictureShot = withContext(kotlinx.coroutines.Dispatchers.Default) {
+    private suspend fun measure(path: String, place: String, label: String, k: Int, p: Plane, steady: Boolean, tint: Rgb?, after: String, otherRef: Boolean): PictureShot = withContext(kotlinx.coroutines.Dispatchers.Default) {
         val shown = "${p.w}x${p.h}"
         val ref = ideal(place, k, p.w, p.h)
         val d = PictureMetrics.detail(p)
         if (ref == null) return@withContext PictureShot(path, place, label, k, shown, d, unsteady = !steady, after = after)
         val moment = PictureMetrics.coarseSsim(p, ref)
-        if (moment < PictureMetrics.SAME_MOMENT) return@withContext PictureShot(path, place, label, k, shown, d, sameMoment = false, moment = moment, unsteady = !steady, after = after)
+        if (moment < PictureMetrics.SAME_MOMENT) return@withContext PictureShot(path, place, label, k, shown, d, sameMoment = false, moment = moment, unsteady = !steady, after = after, otherRef = otherRef)
         val m = PictureMetrics.measure(p, ref)
         // the reference frame's own mean colour (read with its decoded frame): a still of the same moment has the same colours unless another matrix was used
         val src = sourceTint[k]
         val colour = if (tint != null && src != null && !tint.isNaN && !src.isNaN) tint - src else null
-        PictureShot(path, place, label, k, shown, d, m.sharpness, m.ssim, m.psnr, true, moment, !steady, m.fineness, colour, after)
+        PictureShot(path, place, label, k, shown, d, m.sharpness, m.ssim, m.psnr, true, moment, !steady, m.fineness, colour, after, otherRef)
     }
 
     /** the own picture's still against the TextureView's of the same stream, place and frame, when the first pass left one of the same size */
