@@ -217,13 +217,6 @@ object PerfPictures {
 
     // ------------------------------------------------------------------------------------------------ the numbers
 
-    /** the middle red, green and blue of [xs] (each channel on its own); null for none */
-    fun medianRgb(xs: List<Rgb>): Rgb? {
-        val ok = xs.filter { !it.isNaN }
-        if (ok.isEmpty()) return null
-        return Rgb(PictureMetrics.median(ok.map { it.r }), PictureMetrics.median(ok.map { it.g }), PictureMetrics.median(ok.map { it.b }))
-    }
-
     private fun signed(x: Double): String {
         val r = Math.round(x * 10) / 10.0
         return if (r == 0.0) "0.0" else String.format(Locale.ROOT, "%+.1f", r)
@@ -247,8 +240,11 @@ object PerfPictures {
         val ssim: Double get() = PictureMetrics.median(used.map { it.ssim })
         val psnr: Double get() = PictureMetrics.median(used.map { it.psnr })
         val detail: Double get() = PictureMetrics.median(shots.map { it.detail })
-        /** the middle colour difference of the stills that were the reference's moment, whether or not the reference had an edge to compare (a flat frame has the cleanest colour) */
-        val colour: Rgb? get() = medianRgb(shots.filter { it.sameMoment == true }.mapNotNull { it.colour })
+        /**
+         * the colour difference of the frame where it was largest, of the stills that were the reference's moment, whether or not the reference had an edge to compare (a flat frame
+         * has the cleanest colour): a matrix error grows with how colourful the frame is, so a middle over three frames can read zero where one frame shows it
+         */
+        val colour: Rgb? get() = shots.filter { it.sameMoment == true }.mapNotNull { it.colour }.filter { !it.isNaN }.maxByOrNull { it.biggest }
         val after: String get() = shots.firstOrNull { it.after.isNotEmpty() }?.after ?: ""
     }
 
@@ -410,7 +406,7 @@ object PerfPictures {
             out += "Edge = how much edge the still has as a share of the reference's (100 % = the same; below: softer; above: more, which aliasing, ringing and noise also add), with the lowest and highest of the frames in brackets. " +
                 "Fine = the same for the finest texture (the mean absolute second difference between neighbouring pixels): a smaller or more compressed stream loses it before it loses edge. " +
                 "Likeness = SSIM on 8x8 windows (1.000 = the same picture), PSNR in dB (higher = nearer). " +
-                "Colour = the still's mean red, green and blue minus the reference's, in levels of 255 (0 = the same; a decoder using another colour matrix shifts red and green by a few levels). " +
+                "Colour = the still's mean red, green and blue minus the reference's, in levels of 255, of the frame where it differs most (0 = the same; another colour matrix can shift red and green by a few levels, more in a colourful frame). " +
                 "A frame counts only when it is the reference's moment (the two agree at 160 pixels wide); middles of the frames that did."
             out += "The reference stream's own rows show what the screen's scaling does to the ideal picture (bilinear against Lanczos: at full screen it may lose some edge, on the small video page it may add aliasing, " +
                 "which reads as more edge and less likeness); the other rows add what a smaller or more compressed stream loses."
@@ -514,7 +510,7 @@ object PerfPictures {
         // a stream or path whose mean colour is not the reference's (either picture path)
         val tinted = gs.filter { (it.colour?.biggest ?: 0.0) > SAME_COLOUR }
         if (tinted.isNotEmpty()) {
-            summary += "Pictures: colour differs from the ${log.reference.ifEmpty { "reference" }} frame (mean red, green, blue in levels of 255, the middle of the frames) in " +
+            summary += "Pictures: colour differs from the ${log.reference.ifEmpty { "reference" }} frame (mean red, green, blue in levels of 255, the frame where it was largest) in " +
                 tinted.joinToString("; ") { "${PicturePath.short(it.path)}, ${it.place}, ${it.stream} ${colourText(it.colour)}" + (it.after.takeIf { a -> a.isNotEmpty() }?.let { a -> " (shown right after $a)" } ?: "") } +
                 ". The numbers do not say why: the colour tags above say what the file and the decoder were told of each stream."
         }
@@ -557,7 +553,7 @@ class PictureRun(
     /** the (place, stream) pairs that did not start: not waited for again at that place in this test (a wait costs up to 20 s); a stream that failed at one place is still tried at the other */
     private val failedWants = HashSet<String>()
     /** the stream this pass showed before the one it is on ("" at the start), so a colour that follows the stream before it can be seen in the report */
-    private var lastLabel = 
+    private var lastLabel = ""
     private var plan: List<PictureWant> = emptyList()
     private var ascending = true
     private var fails = 0
