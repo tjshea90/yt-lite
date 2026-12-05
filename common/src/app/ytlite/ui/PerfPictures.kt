@@ -226,19 +226,19 @@ object PerfPictures {
     }
 
     /**
-     * the order the streams are SHOWN in at [place], from the [plan] (the reference first): at the video page the reference stays first (its decoded frames are what every later
-     * still is judged against), then the streams of the other codecs, then the rest of the reference's codec, so the page has a change from VP9 back to H.264 inside it; at full
-     * screen the stream the page ended on ([pageEnd]) goes first (the same stream across the change of place), then the rest of its codec, then the other codecs.
+     * the order the streams are SHOWN in at [place], from the [plan] (the reference first): the first stream, then the streams of the other codecs, then the rest of the first
+     * stream's codec. At the video page the first is the reference (its decoded frames are what every later still is judged against); at full screen it is the stream the page
+     * ended on ([pageEnd]): the same stream goes across the change of place, so the change of place is not also a change of codec. Each place then has one change from
+     * H.264 to VP9 and one from VP9 back to H.264.
      * Why: the reports of 1.14.0 and 1.14.1 had the change from VP9 to H.264 and the change of place at the very same moment (the page ended on VP9, full screen began with
-     * H.264), and the own picture's colour slipped there and nowhere else; with this order the two changes are apart, and the next report can tell which one the slip follows.
+     * H.264), and the own picture's colour slipped there and nowhere else; with this order the two kinds of change are apart, and the next report can tell which one the slip
+     * follows: the first stream of full screen is the place change alone, the first H.264 stream after the VP9 ones is the codec change (once on the page, once at full screen).
      */
     fun order(place: String, plan: List<PictureWant>, pageEnd: PictureWant?): List<PictureWant> {
         if (plan.size < 2) return plan
-        val first = plan.first()
-        val end = if (place == PicturePlace.FULL) plan.firstOrNull { it.label == pageEnd?.label } else null
-        if (end == null) return listOf(first) + plan.drop(1).filter { it.codec != first.codec } + plan.drop(1).filter { it.codec == first.codec }
-        val rest = plan.filter { it !== end }
-        return listOf(end) + rest.filter { it.codec == end.codec } + rest.filter { it.codec != end.codec }
+        val first = (if (place == PicturePlace.FULL) plan.firstOrNull { it.label == pageEnd?.label } else null) ?: plan.first()
+        val rest = plan.filter { it !== first }
+        return listOf(first) + rest.filter { it.codec != first.codec } + rest.filter { it.codec == first.codec }
     }
 
     /** the facts about a format for the report's legend: "itag 136, avc1.4d401f, 1280x720, 30 fps, 1.6 Mbit/s" */
@@ -441,7 +441,7 @@ object PerfPictures {
         val gs = groups(log)
         val summary = ArrayList<String>()
         val out = ArrayList<String>()
-        out += "Picture comparison (1.14.1): the same frames of one video, read back as stills and measured. Sharpness is judged on brightness (edge, fine texture, likeness, PSNR), colour on the mean red, green and blue; " +
+        out += "Picture comparison (1.14.2): the same frames of one video, read back as stills and measured. Sharpness is judged on brightness (edge, fine texture, likeness, PSNR), colour on the mean red, green and blue; " +
             "what a still cannot hold (smoothness, which colour is the right one, anything that moves) is not in the numbers."
         if (log.videoId.isNotEmpty()) {
             out += "Video ${log.videoId} (${log.fps} frames a second, ${log.lengthSec} s long), paused on ${log.positionsMs.size} frames at ${log.positionsMs.joinToString(", ") { (it / 1000).toString() + "." + ((it % 1000) / 100) + " s" }} " +

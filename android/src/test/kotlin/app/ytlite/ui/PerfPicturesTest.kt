@@ -210,7 +210,7 @@ class PerfPicturesTest {
     @Test fun the_report_carries_the_section_and_the_summary_line() {
         val t = PerfPictures.text(log())!!
         val report = PerfReport.build("head", emptyList(), emptyList(), 0, "", t)
-        assertTrue(report, report.contains("Picture comparison (1.14.1)"))
+        assertTrue(report, report.contains("Picture comparison (1.14.2)"))
         val stood = report.substringAfter("What stood out:\n").substringBefore("\n\n")
         assertTrue(stood, stood.contains("Pictures:"))
         // a run of the picture comparison alone measured no scrolling and no video: it must not say that nothing stood out there
@@ -487,27 +487,27 @@ class PerfPicturesTest {
     @Test fun at_the_page_the_reference_stays_first_then_the_other_codec_then_the_rest_of_the_reference_codec() {
         val plan = plan5()
         assertEquals(listOf("1080p H.264", "720p VP9", "1080p VP9", "720p H.264", "480p H.264"), PerfPictures.order(PicturePlace.PAGE, plan, null).map { it.label })
-        // the page has a change from VP9 back to H.264 inside it
-        val page = PerfPictures.order(PicturePlace.PAGE, plan, null).map { it.codec }
-        assertEquals(listOf("h264", "vp9", "vp9", "h264", "h264"), page)
+        // the page has a change from H.264 to VP9 and one from VP9 back to H.264 inside it
+        assertEquals(listOf("h264", "vp9", "vp9", "h264", "h264"), PerfPictures.order(PicturePlace.PAGE, plan, null).map { it.codec })
         // every stream is shown once, whatever the order
         assertEquals(plan.map { it.label }.sorted(), PerfPictures.order(PicturePlace.PAGE, plan, null).map { it.label }.sorted())
     }
 
-    @Test fun at_full_screen_the_stream_the_page_ended_on_goes_first_then_its_codec_then_the_other() {
+    @Test fun at_full_screen_the_stream_the_page_ended_on_goes_first_so_the_change_of_place_is_not_a_change_of_codec() {
         val plan = plan5()
         val page = PerfPictures.order(PicturePlace.PAGE, plan, null)
         val full = PerfPictures.order(PicturePlace.FULL, plan, page.last())
-        assertEquals(listOf("480p H.264", "1080p H.264", "720p H.264", "720p VP9", "1080p VP9"), full.map { it.label })
-        // the same stream goes across the change of place (the change of place without a change of codec), and full screen has no change from VP9 to H.264 in it
+        assertEquals(listOf("480p H.264", "720p VP9", "1080p VP9", "1080p H.264", "720p H.264"), full.map { it.label })
+        // the same stream goes across the change of place, and full screen has its own change from VP9 back to H.264, as the page has
         assertEquals(page.last().label, full.first().label)
-        assertEquals(listOf("h264", "h264", "h264", "vp9", "vp9"), full.map { it.codec })
-        // a page that ended on VP9 (the streams after it did not start) starts full screen on VP9, and then the other codec
+        assertEquals(listOf("h264", "vp9", "vp9", "h264", "h264"), full.map { it.codec })
+        assertEquals(plan.map { it.label }.sorted(), full.map { it.label }.sorted())
+        // a page that ended on VP9 (the streams after it did not start) starts full screen on VP9, and then the other codec, then the rest of VP9
         val vp9Ended = PerfPictures.order(PicturePlace.FULL, plan, plan.first { it.label == "1080p VP9" })
-        assertEquals(listOf("1080p VP9", "720p VP9", "1080p H.264", "720p H.264", "480p H.264"), vp9Ended.map { it.label })
+        assertEquals(listOf("1080p VP9", "1080p H.264", "720p H.264", "480p H.264", "720p VP9"), vp9Ended.map { it.label })
         // nothing known of the page: the page's order
         assertEquals(PerfPictures.order(PicturePlace.PAGE, plan, null).map { it.label }, PerfPictures.order(PicturePlace.FULL, plan, null).map { it.label })
-        // the stream the page ended on is not in this plan (another pass): the page's order too
+        // the stream the page ended on is not in this plan: the page's order too
         assertEquals(PerfPictures.order(PicturePlace.PAGE, plan, null).map { it.label }, PerfPictures.order(PicturePlace.FULL, plan, PictureWant("h264", 360)).map { it.label })
     }
 
