@@ -196,6 +196,7 @@ class AndroidPlatform(private val app: Application) : Platform {
         }
     }
     override val screenshotOpen: String get() = "Open"
+    override fun receivedBytes(): Long = android.net.TrafficStats.getUidRxBytes(android.os.Process.myUid()).let { if (it < 0) -1L else it }
     override val linkSettings: Boolean get() = android.os.Build.VERSION.SDK_INT >= 31
     override fun openLinkSettings() {
         runCatching {

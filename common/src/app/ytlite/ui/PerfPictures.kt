@@ -101,6 +101,9 @@ class PictureLog {
     val passes = ArrayList<String>()
     var kept = 0
     var keptWhere = ""
+    /** what the passes received over the network, in bytes, when the device could say ([loadedKnown]) */
+    var loadedBytes = 0L
+    var loadedKnown = false
     val empty: Boolean get() = shots.isEmpty() && notes.isEmpty() && passes.isEmpty()
 }
 
@@ -204,6 +207,7 @@ object PerfPictures {
                 "(${PerfPictures.SPOTS.joinToString(", ") { (it * 100).toInt().toString() + " %" }} of its length)."
         }
         if (log.passes.isNotEmpty()) out += "Passes: " + log.passes.joinToString("; ") + "."
+        if (log.loadedKnown) out += "Data loaded while the passes ran: about ${Math.round(log.loadedBytes / 1_000_000.0)} MB (everything this app received in that time)."
         if (log.reference.isNotEmpty()) {
             out += "Reference: the ${log.reference} frame as the decoder made it, cut down to the size shown by Lanczos-3 (the ideal scaler; the screen's own scaler is bilinear). " +
                 "Edge = how much edge the still has as a share of the reference's (100 % = the same; below: softer; above: more, which aliasing, ringing and noise also add). " +
@@ -337,6 +341,7 @@ class PictureRun(
             log.positionsMs = PerfPictures.positions(lengthMs, fps)
         }
         val before = log.shots.count { it.path == path }
+        val rx0 = app.platform.receivedBytes()
         fails = 0
         var stopped = ""
         try {
@@ -359,6 +364,8 @@ class PictureRun(
         } finally {
             if (stopped.isNotEmpty()) log.notes += "${PicturePath.short(path)}: $stopped"
             log.passes += "${PicturePath.short(path)}: ${log.shots.count { it.path == path } - before} stills"
+            val rx1 = app.platform.receivedBytes()
+            if (rx0 >= 0 && rx1 >= rx0) { log.loadedBytes += rx1 - rx0; log.loadedKnown = true }
             runCatching { if (app.fullscreen) app.setFull(false) }
         }
     }

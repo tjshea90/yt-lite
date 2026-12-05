@@ -136,6 +136,14 @@ class PerfPicturesTest {
         assertTrue(all, all.contains("Frames: 1 of 3 stills were not the reference's moment"))
     }
 
+    @Test fun the_data_loaded_is_said_only_when_it_was_counted() {
+        val l = log()
+        assertFalse(PerfPictures.text(l)!!.section.joinToString("\n").contains("Data loaded"))
+        l.loadedKnown = true; l.loadedBytes = 187_400_000
+        val all = PerfPictures.text(l)!!.section.joinToString("\n")
+        assertTrue(all, all.contains("Data loaded while the passes ran: about 187 MB"))
+    }
+
     @Test fun a_flat_frame_is_flagged_and_no_reference_leaves_dashes() {
         val l = PictureLog()
         l.positionsMs = listOf(1000)

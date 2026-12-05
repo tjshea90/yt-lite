@@ -44,6 +44,8 @@ interface Platform {
      *  for [openScreenshot], or null when it couldn't */
     fun saveScreenshot(png: String, name: String, clip: Boolean = true, sub: String = ""): String? = null
     fun openScreenshot(at: String) {}
+    /** bytes this app has received over the network since it started, or -1 where that cannot be told (the picture test says how much data it loaded) */
+    fun receivedBytes(): Long = -1L
     /** the screenshot message's button: the folder on the computer, the picture itself on a phone */
     val screenshotOpen: String get() = "Open folder"
     /** Android 12+: the system page where YouTube's addresses are switched on for this app ("Open by default") */
