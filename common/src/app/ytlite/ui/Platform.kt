@@ -214,6 +214,8 @@ class PictureGrab(
     /** the size of the view or surface it came from, as the screen has it, and what else the reader knows about it ("view 600x338, buffer 600x338") */
     val view: String = "",
     val error: String? = null,
+    /** the still's mean red, green and blue (the plane has the brightness only); null when it was not read */
+    val tint: Rgb? = null,
 )
 
 interface VideoPlayer {

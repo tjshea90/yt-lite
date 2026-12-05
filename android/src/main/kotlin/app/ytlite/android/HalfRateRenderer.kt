@@ -1,6 +1,7 @@
 package app.ytlite.android
 
 import android.media.MediaCodec
+import android.media.MediaFormat
 import androidx.media3.common.Format
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.Renderer
@@ -29,6 +30,8 @@ internal class HalfRateRenderer(
     /** the own renderer's ladder, and whether the own renderer is the video's output now */
     private val pace: GlPace? = null,
     private val ownOn: () -> Boolean = { false },
+    /** told the decoder's output format every time it changes (a new decoder, a new size): the picture test prints the colour matrix, range and transfer it names */
+    private val onOutput: (MediaFormat?) -> Unit = {},
 ) : MediaCodecVideoRenderer(builder) {
     private var evenAdapter: EvenAdapter? = null
 
@@ -49,6 +52,11 @@ internal class HalfRateRenderer(
         val a = evenAdapter
         if (a != null && a.inner === codec) return a
         return EvenAdapter(codec, e) { releaseMode(format.frameRate) }.also { evenAdapter = it }
+    }
+
+    override fun onOutputFormatChanged(format: Format, mediaFormat: MediaFormat?) {
+        super.onOutputFormatChanged(format, mediaFormat)
+        runCatching { onOutput(mediaFormat) }
     }
 
     // nothing held back may reach a codec that has been flushed (a seek, a new surface) or released

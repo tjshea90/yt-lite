@@ -61,6 +61,7 @@ import app.ytlite.engine.Net
 import app.ytlite.engine.Quality
 import app.ytlite.engine.Stream
 import app.ytlite.engine.YouTube
+import app.ytlite.ui.ColourTags
 import app.ytlite.ui.PlayOptions
 import app.ytlite.ui.GlPace
 import app.ytlite.ui.GrabSize
@@ -68,6 +69,7 @@ import app.ytlite.ui.HalfRate
 import app.ytlite.ui.PictureGrab
 import app.ytlite.ui.PictureMetrics
 import app.ytlite.ui.Plane
+import app.ytlite.ui.Rgb
 import app.ytlite.ui.PlayerState
 import app.ytlite.ui.VideoPlayer
 import java.io.IOException
@@ -244,6 +246,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     // what the last video played on, for the diagnostics report (set on the main thread, read from any)
     @Volatile private var statDecoder = ""
     @Volatile private var statFormat = ""
+    /** what the stream's own colour tags and the decoder's output format say about the colours of the video loaded last, in words ([ColourTags]); the picture test prints them */
+    @Volatile private var statColourFile = ""
+    @Volatile private var statColourDecoder = ""
     @Volatile private var statDropped = 0
     @Volatile private var statSurface = ""
     // for the performance test (PerfTest.kt): what the player and its decoder counted for the video loaded last. Written on the main thread
@@ -256,6 +261,13 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private var statVideoId = ""
     /** what the decoder's counter of released pictures had already reached when the own renderer was made (a renderer made later in the same video counts from zero, the decoder's counter does not) */
     private var glBase = 0
+
+    /** the colour matrix, range and transfer the decoder's output format names (MediaFormat's color-standard, color-range, color-transfer; API 24 and up), in words */
+    private fun colourOfOutput(f: android.media.MediaFormat?): String {
+        if (f == null) return ColourTags.decoder(null, null, null)
+        fun key(k: String): Int? = if (f.containsKey(k)) runCatching { f.getInteger(k) }.getOrNull() else null
+        return ColourTags.decoder(key(android.media.MediaFormat.KEY_COLOR_STANDARD), key(android.media.MediaFormat.KEY_COLOR_RANGE), key(android.media.MediaFormat.KEY_COLOR_TRANSFER))
+    }
 
     /** what the video loaded last cost the player and its decoder; null before the first video */
     override fun playbackStats(): app.ytlite.ui.PlaybackStats? {
@@ -275,6 +287,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             surface = statSurface,
             leftOut = halfRate.wants(exo.videoFormat?.frameRate ?: 0f, textureOn) || (glOutput && glPace.halving(exo.videoFormat?.frameRate ?: 0f, true)),
             how = statHow(),
+            colour = ColourTags.both(statColourFile, statColourDecoder),
             gl = if (glOutput) gl?.stats?.summary(android.os.SystemClock.elapsedRealtime(), exo.videoFormat?.frameRate ?: 0f, if (c == null) -1L else (c.renderedOutputBufferCount - glBase).toLong()) ?: "" else "",
         )
     }
@@ -379,31 +392,33 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         val got = kotlinx.coroutines.withContext(Dispatchers.Main.immediate) { runCatching { grabBitmap(size) }.getOrElse { Grabbed(error = "the read failed: " + (it::class.simpleName ?: "error") + (it.message?.let { m -> ": " + m.take(100) } ?: "")) } }
         val bmp = got.bitmap ?: return PictureGrab(from = got.from, view = got.view, error = got.error ?: "no picture was read")
         try {
-            val plane = kotlinx.coroutines.withContext(Dispatchers.Default) { lumaOf(bmp) }
+            val (plane, tint) = kotlinx.coroutines.withContext(Dispatchers.Default) { lumaOf(bmp) }
             val kept = png == null || kotlinx.coroutines.withContext(Dispatchers.IO) {
                 runCatching { java.io.File(png).apply { parentFile?.mkdirs() }.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } }.getOrDefault(false)
             }
-            return PictureGrab(plane, got.from, got.view + if (kept) "" else "; the PNG could not be written")
+            return PictureGrab(plane, got.from, got.view + if (kept) "" else "; the PNG could not be written", tint = tint)
         } finally {
             bmp.recycle()
         }
     }
 
-    /** the bitmap's brightness, a strip of rows at a time (a 1080p bitmap as ints would be 8 MB more on a 2 GB tablet's heap) */
-    private fun lumaOf(bmp: Bitmap): Plane {
+    /** the bitmap's brightness and its mean red, green and blue, a strip of rows at a time (a 1080p bitmap as ints would be 8 MB more on a 2 GB tablet's heap) */
+    private fun lumaOf(bmp: Bitmap): Pair<Plane, Rgb> {
         val w = bmp.width
         val h = bmp.height
         val out = ByteArray(w * h)
         val strip = (65_536 / w).coerceIn(1, h)
         val px = IntArray(w * strip)
+        val sums = LongArray(3)
         var y = 0
         while (y < h) {
             val rows = minOf(strip, h - y)
             bmp.getPixels(px, 0, w, 0, y, w, rows)
             System.arraycopy(PictureMetrics.lumaOf(px, w, rows).v, 0, out, y * w, w * rows)
+            PictureMetrics.addColour(px, w * rows, sums)
             y += rows
         }
-        return Plane(w, h, out)
+        return Plane(w, h, out) to PictureMetrics.rgbOf(sums, w.toLong() * h)
     }
 
     /** true when the bitmap is still the empty one a failed copy leaves: 25 pixels spread over it are all 0 (a black picture is 0xFF000000, an alpha of 255) */
@@ -480,6 +495,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     .setEventListener(eventListener)
                     .setMaxDroppedFramesToNotify(50),
                 halfRate, { textureOn }, even, { evenTiming }, glPace, { glOutput },
+                { f -> statColourDecoder = colourOfOutput(f) },
             )
         }
         override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink =
@@ -762,6 +778,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 statDecoder = "$decoderName (started in $initializationDurationMs ms)"
             }
             override fun onVideoInputFormatChanged(t: AnalyticsListener.EventTime, format: androidx.media3.common.Format, decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?) {
+                statColourFile = ColourTags.file(format.colorInfo?.colorSpace, format.colorInfo?.colorRange, format.colorInfo?.colorTransfer)
                 statFormat = (format.sampleMimeType?.substringAfter('/') ?: "?") + " " + format.width + "x" + format.height +
                     (if (format.frameRate > 0f) " at " + format.frameRate.toInt() + " fps" else "") + (if (format.bitrate > 0) ", " + format.bitrate / 1000 + " kbit/s" else "")
             }
@@ -871,7 +888,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         val audioLang = exo.trackSelectionParameters.preferredAudioLanguages.firstOrNull()?.takeIf { stream?.id == s.id }
         stream = s
         opts = o
-        statDropped = 0; statDecoder = ""; statFormat = ""
+        statDropped = 0; statDecoder = ""; statFormat = ""; statColourFile = ""; statColourDecoder = ""
         statCounters = null; glBase = 0; statFirstPicture = 0L; statStalls = 0; statStallMs = 0L; stallStart = 0L; statVideoId = s.id
         gl?.let { it.stats.reset(android.os.SystemClock.elapsedRealtime()); it.forget() }
         caption = o.captions
