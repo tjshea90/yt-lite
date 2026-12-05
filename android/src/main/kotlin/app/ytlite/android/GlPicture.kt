@@ -118,8 +118,6 @@ internal class GlPicture(private val dir: File, private val onFailed: (GlPicture
     private var fails = 0
     /** when the last picture's work ended ([System.nanoTime], 0 = none yet): the gap before the next one says whether the thread had a rest */
     private var lastEndNs = 0L
-    /** the thread runs at the urgent display priority (the second rung of GlPace); read for the report */
-    @Volatile var urgent = false; private set
 
     private fun floats(a: FloatArray): FloatBuffer = ByteBuffer.allocateDirect(a.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(a); position(0) }
 
@@ -392,12 +390,37 @@ internal class GlPicture(private val dir: File, private val onFailed: (GlPicture
         h.post { haveFrame = false; lastEndNs = 0L }
     }
 
-    /** the renderer's thread at the urgent display priority (-8, the one the app's own render thread gets) or the usual one (-4); the second rung of the 60 fps ladder */
-    fun setUrgent(on: Boolean) {
+    /**
+     * A fresh external texture for the SurfaceTexture, made on the renderer's thread (where the pictures are taken, so none is taken half way): asked for when a video
+     * is loaded and when the codec of the stream changes. Why (1.14.0 to 1.14.2 picture reports, tuning doc 15): three times in three reports the first H.264 picture
+     * after a VP9 stream of the SAME size was drawn with the VP9 stream's colours (about +4 red, +4.5 green of 255 off) while the window path never was; the renderer
+     * and its one texture lived through the whole run, a different size cured it. The reading (INF): the driver keeps how it converts the picture with the texture
+     * object while the buffers keep their size and format; a new texture object has nothing to keep. Any failure counts like a drawing error (three in a row end the
+     * renderer and the video goes on a plain SurfaceView, as for every other error here).
+     */
+    fun newTexture() {
         val h = handler ?: return
-        if (released || urgent == on) return
-        urgent = on
-        h.post { runCatching { Process.setThreadPriority(Process.myTid(), if (on) Process.THREAD_PRIORITY_URGENT_DISPLAY else Process.THREAD_PRIORITY_DISPLAY) } }
+        if (released || failure != null) return
+        h.post {
+            if (released || failure != null) return@post
+            try { renewTexture() } catch (e: Throwable) { stats.error(); if (++fails >= FAILS_MAX) fail("new texture: " + describe(e)) }
+        }
+    }
+
+    /** (on the renderer's thread, its context current) detach the SurfaceTexture, which deletes the old texture object, and attach it to a new one; the last picture stays the current buffer, so a paused video still shows */
+    private fun renewTexture() {
+        val s = st ?: return
+        s.detachFromGLContext()
+        val ids = IntArray(1)
+        GLES20.glGenTextures(1, ids, 0)
+        s.attachToGLContext(ids[0])
+        tex = ids[0]
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, tex)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        checkGl("making a new texture")
     }
 
     /** it stopped working: the window's EGL surface is let go (the plain picture needs the Surface free), then [onFailed] is told once, on the main thread */

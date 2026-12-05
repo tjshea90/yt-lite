@@ -104,8 +104,6 @@ interface Platform {
     fun clocks(): ClockReading? = null
     /** one line for the report: what the tablet says about its CPU and GPU clocks (governor, range) or that it says nothing; "" where there is no such thing */
     fun clockFacts(): String = ""
-    /** the graphics chip's timings (a fixed job cold, back to back, at a 60 and a 30 Hz cadence), about 8 s; the performance test asks once at its start */
-    fun gpuProbe(): String = ""
     /** starts looking at the UI thread's stack every few milliseconds (a sampler of its own), beside the frame count of [perfBegin] */
     fun profileBegin() {}
     /** ends that and hands back what the UI thread was doing; null where nothing was sampled */
@@ -248,11 +246,6 @@ interface VideoPlayer {
     /** the video decoder fed from a thread of its own (Android 6-11, where the player library leaves it off): [canAsyncDecode] says where it can be asked for; from the next video */
     val canAsyncDecode: Boolean get() = false
     fun setAsyncDecode(on: Boolean) {}
-    /** "60 fps videos" on the sharper picture: every second picture is left out where the screen cannot draw them all (see [HalfRate]); [mode] is [HalfRate.AUTO], [HalfRate.ON] or [HalfRate.OFF] */
-    val canHalfRate: Boolean get() = false
-    fun setHalfRate(mode: String) {}
-    /** pictures of a 60 fps video on the sharper picture reach the window at the same moment of every screen refresh (Settings → Even picture timing); where [canHalfRate] */
-    fun setEvenTiming(on: Boolean) {}
     /**
      * Settings → Own sharp picture (experimental, off by default): the video is drawn by the app's own renderer, with the graphics chip sampling each picture as the
      * TextureView does, but onto a SurfaceView of its own, so the window is not redrawn for every picture (a 60 fps video then reaches the screen the way a SurfaceView's does).
@@ -260,8 +253,6 @@ interface VideoPlayer {
      */
     val canGlPicture: Boolean get() = false
     fun setGlPicture(on: Boolean) {}
-    /** how the own renderer's pictures are paced (see [GlPace]): [GlPace.AUTO] (the default: a ladder), [GlPace.OFF], [GlPace.LEAD] or [GlPace.HOLD]; no Settings row, the performance test compares them */
-    fun setGlPace(mode: String) {}
     /** Settings → captions: text size in %, the box behind them in % opacity (0 = an outline instead), 0 bottom / 1 higher / 2 top */
     fun setCaptionStyle(size: Int, bg: Int, pos: Int) {}
     /** the player's controls are up: captions at the bottom move above them instead of under the buttons (YouTube's) */
