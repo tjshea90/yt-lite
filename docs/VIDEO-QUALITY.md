@@ -52,11 +52,11 @@ HDR rows exist at the same tier with the HIGHEST bitrate (LXb3: 720p60 VP9 HDR a
 4. `plays()`/`decodes()`: size and rate the hardware takes (H.264 hardware: 1080p at 64 fps, 720p at 145 fps; **VP9 hardware: only 30 fps at 1080p, 68 fps at 720p**; AV1 software only).
 5. Resize mode FIT (default) vs ZOOM (setZoom).
 6. Not set anywhere: `maxVideoBitrate`, `preferredVideoMimeTypes`, viewport size, any GL video effect. There is **no sharpening on Android**: Settings' "Picture button" (brightness/contrast/saturation/sharpness) exists in the code but `canPicture` is false outside the desktop player.
-7. Async decoder queueing ("Smoother video decoding"): timing only, no effect on sharpness.
+7. (Until 1.14.2) async decoder queueing ("Smoother video decoding"): timing only, no effect on sharpness; removed in 1.15.0.
 
 ### C. The app's Settings and menus
 - Settings -> Quality: **Default video quality**, **Video codec** (Automatic / H.264 / VP9 / AV1), Sound quality (audio only).
-- Settings -> Player: **Compatible video picture** (TextureView), Smoother video decoding, Read further ahead (stalls only).
+- Settings -> Player: **Sharp video picture** (the own renderer, on by default since 1.15.0; before: Sharper/Compatible video picture, Smoother video decoding), Read further ahead (stalls only).
 - Settings -> YouTube account: **Play with the account** (Premium streams only if the account gets them).
 - On a video: player menu -> Quality (heights, with "plays with another codec" rows), Video codec, **Play with** (force a client), Stats for nerds (shows codec, itag, kbit/s of what plays), Zoom.
 - Downloads: H.264 first at the highest height (`OfflineJvm.pickVideo`).
