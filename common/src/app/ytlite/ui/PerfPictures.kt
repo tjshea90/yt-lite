@@ -35,10 +35,10 @@ object PicturePlace {
 
 /** a stream the test asks the player for: a codec family ("h264", "vp9") at a height */
 class PictureWant(val codec: String, val height: Int) {
-    val label: String get() = "${height}p ${codecName(codec)}"
+    val label: String get() = "${height}p ${codecLabel(codec)}"
 }
 
-fun codecName(codec: String): String = when (codec) {
+fun codecLabel(codec: String): String = when (codec) {
     "h264" -> "H.264"
     "vp9" -> "VP9"
     "av1" -> "AV1"
@@ -143,8 +143,8 @@ object PerfPictures {
     }
 
     /** the facts about a format for the report's legend: "itag 136, avc1.4d401f, 1280x720, 30 fps, 1.6 Mbit/s" */
-    fun facts(f: Format): String = "itag ${f.itag}, ${f.codecs}, ${f.width}x${f.height}" + (if (f.fps > 0) ", ${f.fps} fps" else "") +
-        (if (f.bitrate > 0) ", " + f(f.bitrate / 1_000_000.0, 1) + " Mbit/s" else "")
+    fun facts(fm: Format): String = "itag ${fm.itag}, ${fm.codecs}, ${fm.width}x${fm.height}" + (if (fm.fps > 0) ", ${fm.fps} fps" else "") +
+        (if (fm.bitrate > 0) ", " + f(fm.bitrate / 1_000_000.0, 1) + " Mbit/s" else "")
 
     // ------------------------------------------------------------------------------------------------ the numbers
 
@@ -335,7 +335,7 @@ class PictureRun(
                     if (Sys.monoMs() > deadline) { stopped = "ran out of time ($place, ${want.label} and the streams after it were not read)"; break@places }
                     val fmt = select(want)
                     if (fmt == null) { log.notes += "${PicturePath.short(path)}, $place: ${want.label} did not start within 20 s"; continue }
-                    val label = "${fmt.height}p ${codecName(fmt.codecFamily)}"
+                    val label = "${fmt.height}p ${codecLabel(fmt.codecFamily)}"
                     log.streams.getOrPut(label) { PerfPictures.facts(fmt) }
                     val order = if (ascending) log.positionsMs.indices.toList() else log.positionsMs.indices.reversed()
                     ascending = !ascending
