@@ -28,7 +28,23 @@ class Measure(
     val ssim: Double,
     /** peak signal to noise, in dB; [PictureMetrics.PSNR_SAME] when the two are equal ([PictureMetrics.psnr]) */
     val psnr: Double,
+    /** [PictureMetrics.fine] of the shown picture over that of the reference: the share of the pixel-to-pixel texture that is left (NaN when the reference has none) */
+    val fineness: Double = Double.NaN,
 )
+
+/**
+ * A picture's mean red, green and blue in levels (0 to 255), or the difference of two of them (a still minus the reference's, the own picture's minus the TextureView's).
+ * Brightness alone cannot tell a picture that went through another colour matrix from the same one: BT.601 against BT.709 moves red and green by several levels in a
+ * teal scene and leaves the brightness likeness at 0.996.
+ */
+class Rgb(val r: Double, val g: Double, val b: Double) {
+    operator fun minus(o: Rgb): Rgb = Rgb(r - o.r, g - o.g, b - o.b)
+
+    /** the largest of the three, in levels, whatever its sign */
+    val biggest: Double get() = max(abs(r), max(abs(g), abs(b)))
+
+    val isNaN: Boolean get() = r.isNaN() || g.isNaN() || b.isNaN()
+}
 
 /**
  * The numbers the picture test's report is made of, on [Plane]s: pure functions, checked on a computer against numpy and PIL (PictureMetricsTest), because the tablet
@@ -231,9 +247,58 @@ object PictureMetrics {
         return sum.toDouble() / a.v.size
     }
 
-    /** [shown] against [reference] (the same size): the three numbers of [Measure] */
+    /**
+     * The mean strength of the finest detail: the mean of the absolute 4-neighbour Laplacian (4 c - up - down - left - right) over the inside of the picture, in levels.
+     * [detail] (Sobel) weighs the edges the eye sees first and loses little when a picture is scaled up from a smaller stream (95 % at 480p shown on 720p's size); this one
+     * weighs the pixel-to-pixel texture, which a smaller or more compressed stream loses first (79 % for the same two pictures).
+     */
+    fun fine(p: Plane): Double {
+        if (p.w < 3 || p.h < 3) return 0.0
+        val w = p.w
+        val v = p.v
+        var sum = 0L
+        for (y in 1 until p.h - 1) {
+            var i = y * w + 1
+            for (x in 1 until w - 1) {
+                val c = v[i].toInt() and 0xFF
+                val l = (v[i - w].toInt() and 0xFF) + (v[i + w].toInt() and 0xFF) + (v[i - 1].toInt() and 0xFF) + (v[i + 1].toInt() and 0xFF) - 4 * c
+                sum += abs(l)
+                i++
+            }
+        }
+        return sum.toDouble() / ((p.w - 2).toLong() * (p.h - 2))
+    }
+
+    /** [fine] of [shown] over [fine] of [reference]; NaN when the reference has no texture at all */
+    fun fineness(shown: Plane, reference: Plane): Double {
+        val r = fine(reference)
+        return if (r < 1e-9) Double.NaN else fine(shown) / r
+    }
+
+    /** adds the red, green and blue of the first [n] pixels of [argb] (android.graphics.Color ints) to [into] (three sums); [rgbOf] makes the means at the end */
+    fun addColour(argb: IntArray, n: Int, into: LongArray) {
+        require(into.size >= 3 && argb.size >= n) { "${argb.size} pixels for $n, ${into.size} sums" }
+        var r = 0L
+        var g = 0L
+        var b = 0L
+        for (i in 0 until n) {
+            val c = argb[i]
+            r += (c shr 16) and 0xFF
+            g += (c shr 8) and 0xFF
+            b += c and 0xFF
+        }
+        into[0] += r; into[1] += g; into[2] += b
+    }
+
+    /** the means of three sums made by [addColour] over [pixels] pixels */
+    fun rgbOf(sums: LongArray, pixels: Long): Rgb {
+        if (pixels <= 0L) return Rgb(Double.NaN, Double.NaN, Double.NaN)
+        return Rgb(sums[0].toDouble() / pixels, sums[1].toDouble() / pixels, sums[2].toDouble() / pixels)
+    }
+
+    /** [shown] against [reference] (the same size): the numbers of [Measure] */
     fun measure(shown: Plane, reference: Plane): Measure =
-        Measure(sharpness(shown, reference), ssim(shown, reference), psnr(shown, reference))
+        Measure(sharpness(shown, reference), ssim(shown, reference), psnr(shown, reference), fineness(shown, reference))
 
     /** the width both pictures are cut down to for [sameMoment] */
     const val COARSE_W = 160
