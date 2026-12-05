@@ -1,0 +1,135 @@
+[DIGEST of the picture comparison the user pasted on 2026-12-05 (tablet time 2026-12-05 00:21:59), build 1.14.2, picture comparison only (Settings: quality 720p, codec automatic, sharper video picture on, own sharp picture on, faster decoder for 60 fps off, 60 fps videos "every picture"), finished after 4 min 47 s, 132 MB loaded. This is NOT the whole paste: it keeps the head, "What stood out" word for word, the picture section word for word except the two sentences that repeat "What stood out" (marked), the memory line, the slow-call list and the decoder facts. Left out on purpose: the GL extension lists and the stack of "slowest frames" beyond the one summary line (a picture-only run counts the test's own work: 58 % of 980 frames over 33 ms says nothing about the app). No accessibility service was switched on, so there was nothing to redact. The video is a public one (3 h 22 min, 25 fps), the same as in the 1.14.1 digest. The colour tags say "own renderer no. 1" on EVERY stream: one renderer served the whole own pass.]
+
+YT Lite performance test, version 1.14.2, 2026-12-05 00:21:59 (the tablet's own time)
+How it ended: finished, after 4 min 47 s.
+Tablet at the start: battery 90 %, on battery, 34.1 °C; thermal status none; power saver off; Wi-Fi.
+Tablet at the end: battery 88 %, on battery, 34.4 °C; thermal status none; power saver off.
+Screen readers: accessibility ON, touch exploration off, no service switched on. Compose's screen-reader work: OFF in the main window.
+Compilation of the app's code: a profile is in place and waits to be compiled (result code 2): Android does that when the tablet is idle and charging, until then the code is interpreted and compiled as it is used, so the first scrolls are slower.
+GPU probe: first job after 1.5 s of idleness 5.4 ms; back to back 4.8 ms; one every 16.7 ms 5.7 ms; one every 33 ms 5.6 ms (flat, as in 1.12.0).
+Settings in force: quality 720p, codec automatic; hide the tabs while scrolling on; smoother video decoding off; sharper video picture on (TextureView); 60 fps videos every picture; even picture timing off; own sharp picture on; faster decoder for 60 fps off; ambient mode off; captions off; hide the bars off; scroll boost automatic (on on this device); DeArrow on; smart downloads off; auto-save channels 0; signed in to YouTube yes.
+Only the picture comparison was run (no scrolling, no 60 fps video, no finger step).
+
+What stood out:
+- Pictures: In 1 of 10 rows the colours differ (see Colour): full screen, 1080p H.264; a colour that differs moves brightness and likeness too, so those two are not judged separately there. In the other 9 rows it is the same picture in brightness (likeness 0.9997 in the middle of all pairs).
+- Pictures: colour of the own picture against the TextureView's: The own picture's colours differ from the TextureView's by more than 1.0 level of 255 in 1 of 10 rows (own minus TextureView, red green blue, the frame where it was largest): full screen, 1080p H.264: +3.9 +4.6 -0.5 (shown right after 1080p VP9). The numbers do not say why. A shift that grows with how colourful the frame is (none in grey) is what another colour matrix or range makes; the colour tags say what the file and the decoder were told, and the rows that agree show whether the stream is the cause (it would differ in both pictures) or the own renderer. Which of the two pictures has the right colours cannot be told from a still.
+- Pictures at the video page against the 1080p H.264 reference (TextureView; edge / fine texture / likeness): 720p H.264 97 % / 98 % / 0.989, 480p H.264 94 % / 91 % / 0.986, 720p VP9 100 % / 105 % / 0.984 (colour differs: its likeness is lowered by that), 1080p VP9 100 % / 107 % / 0.987 (colour differs: its likeness is lowered by that).
+- Pictures at the full screen against the 1080p H.264 reference (TextureView; edge / fine texture / likeness): 720p H.264 97 % / 93 % / 0.986, 480p H.264 93 % / 77 % / 0.979, 720p VP9 99 % / 93 % / 0.986 (colour differs: its likeness is lowered by that), 1080p VP9 100 % / 110 % / 0.988 (colour differs: its likeness is lowered by that).
+- Pictures: colour differs from the 1080p H.264 frame (mean red, green, blue in levels of 255, the frame where it was largest) in TextureView, video page, 720p VP9 +4.5 +4.1 -0.5 (shown right after 1080p H.264); TextureView, video page, 1080p VP9 +4.6 +4.1 -0.3 (shown right after 720p VP9); TextureView, full screen, 720p VP9 +4.5 +4.1 -0.5 (shown right after 480p H.264); TextureView, full screen, 1080p VP9 +4.6 +4.1 -0.3 (shown right after 720p VP9); own picture, video page, 720p VP9 +4.4 +4.1 -0.5 (shown right after 1080p H.264); own picture, video page, 1080p VP9 +4.5 +4.2 -0.3 (shown right after 720p VP9); own picture, full screen, 1080p H.264 +3.8 +4.6 -0.5 (shown right after 1080p VP9); own picture, full screen, 720p VP9 +4.4 +4.1 -0.5 (shown right after 480p H.264); own picture, full screen, 1080p VP9 +4.5 +4.2 -0.3 (shown right after 720p VP9). The numbers do not say why: the colour tags above say what the file and the decoder were told of each stream.
+
+== 1. The test video, 0 s
+A (has a 720p H.264 picture at 30 fps or less): EYJm7hIYLSU. B (60 fps) was not needed for this test. It was kept from an earlier test.
+
+Picture comparison (1.14.2): the same frames of one video, read back as stills and measured. Sharpness is judged on brightness (edge, fine texture, likeness, PSNR), colour on the mean red, green and blue; what a still cannot hold (smoothness, which colour is the right one, anything that moves) is not in the numbers.
+Video EYJm7hIYLSU (25 frames a second, 12169 s long), paused on 3 frames at 2433.7 s, 6084.5 s, 9735.1 s (20 %, 50 %, 80 % of its length).
+Passes: TextureView: 30 stills; own picture: 30 stills.
+Order the streams were shown in (a colour slip follows the stream or the change of place that came before it, so the order is part of the result):
+  TextureView, video page: 1080p H.264 > 720p VP9 > 1080p VP9 > 720p H.264 > 480p H.264
+  TextureView, full screen: 480p H.264 > 720p VP9 > 1080p VP9 > 1080p H.264 > 720p H.264
+  own picture, video page: 1080p H.264 > 720p VP9 > 1080p VP9 > 720p H.264 > 480p H.264
+  own picture, full screen: 480p H.264 > 720p VP9 > 1080p VP9 > 1080p H.264 > 720p H.264
+Data loaded while the passes ran: about 132 MB (everything this app received in that time).
+Reference: the 1080p H.264 frame as the decoder made it, cut down to the size shown by Lanczos-3 (the ideal scaler; the screen's own scaler is bilinear).
+(The legend of the columns, 8 lines, is the same as in 1.14.1 and left out.)
+Streams that played:
+  1080p H.264: itag 137, avc1.640028, 1920x1080, 25 fps, 4.6 Mbit/s
+  720p H.264: itag 136, avc1.4D401F, 1280x720, 25 fps, 2.3 Mbit/s
+  480p H.264: itag 135, avc1.4D401E, 854x480, 25 fps, 1.2 Mbit/s
+  720p VP9: itag 247, vp9, 1280x720, 25 fps, 3.9 Mbit/s
+  1080p VP9: itag 248, vp9, 1920x1080, 25 fps, 6.3 Mbit/s
+Colour tags (the file's colour primaries, range and transfer as Media3 reads them, not its matrix coefficients; the decoder's standard, range and transfer):
+  1080p H.264: file: primaries BT.709, limited range, SDR; decoder: BT.709, limited range, SDR (TextureView video page, TextureView full screen)
+  1080p H.264: file: primaries BT.709, limited range, SDR; decoder: BT.709, limited range, SDR; own renderer no. 1 (own picture video page, own picture full screen)
+  720p H.264: file: primaries BT.709, limited range, SDR; decoder: BT.709, limited range, SDR (TextureView video page, TextureView full screen)
+  720p H.264: file: primaries BT.709, limited range, SDR; decoder: BT.709, limited range, SDR; own renderer no. 1 (own picture video page, own picture full screen)
+  480p H.264: file: primaries BT.709, limited range, SDR; decoder: BT.709, limited range, SDR (TextureView video page, TextureView full screen)
+  480p H.264: file: primaries BT.709, limited range, SDR; decoder: BT.709, limited range, SDR; own renderer no. 1 (own picture video page, own picture full screen)
+  720p VP9: file: primaries BT.709, limited range, SDR; decoder: other (primaries and matrix both reported as 'other', 0x1FFFF), limited range, other transfer (0x100FF) (TextureView video page, TextureView full screen)
+  720p VP9: file: primaries BT.709, limited range, SDR; decoder: other (primaries and matrix both reported as 'other', 0x1FFFF), limited range, other transfer (0x100FF); own renderer no. 1 (own picture video page, own picture full screen)
+  1080p VP9: file: primaries BT.709, limited range, SDR; decoder: other (primaries and matrix both reported as 'other', 0x1FFFF), limited range, other transfer (0x100FF) (TextureView video page, TextureView full screen)
+  1080p VP9: file: primaries BT.709, limited range, SDR; decoder: other (primaries and matrix both reported as 'other', 0x1FFFF), limited range, other transfer (0x100FF); own renderer no. 1 (own picture video page, own picture full screen)
+Size of the stills (the view; for the own picture also the surface its pictures are drawn on):
+  TextureView video page: 600x337, view 600x337, read at 600x337
+  TextureView full screen: 1024x575, view 1024x575, read at 1024x575
+  own picture video page: 600x337, view 600x337, surface 600x337, read at 600x337
+  own picture full screen: 1024x575, view 1024x575, surface 1024x575, read at 1024x575
+The stills of one place were not all of one size (each is measured against the reference at its own size):
+  TextureView full screen: 480p H.264 1024x575; 720p VP9 1024x576; 1080p VP9 1024x576; 1080p H.264 1024x576; 720p H.264 1024x576
+  own picture full screen: 480p H.264 1024x575; 720p VP9 1024x576; 1080p VP9 1024x576; 1080p H.264 1024x576; 720p H.264 1024x576
+
+video page:
+  stream       picture      edge (range)     fine   likeness  PSNR      frames  colour R G B     detail
+  1080p H.264  TextureView  100 % (100-102)  107 %  0.998     48.2 dB   3/3     0.0 0.0 0.0      6.4
+  720p H.264   TextureView  97 % (92-98)     98 %   0.989     43.4 dB   3/3     -0.1 -0.1 -0.3   6.3
+  480p H.264   TextureView  94 % (89-96)     91 %   0.986     40.3 dB   3/3     -0.2 -0.1 -0.4   6.2
+  720p VP9     TextureView  100 % (97-101)   105 %  0.984     41.2 dB   3/3     +4.5 +4.1 -0.5   6.4
+  1080p VP9    TextureView  100 % (100-102)  107 %  0.987     40.1 dB   3/3     +4.6 +4.1 -0.3   6.4
+  1080p H.264  own picture  100 % (100-102)  107 %  0.998     48.1 dB   3/3     0.0 0.0 -0.1     6.4
+  720p H.264   own picture  97 % (92-98)     98 %   0.989     43.4 dB   3/3     0.0 -0.1 -0.4    6.3
+  480p H.264   own picture  94 % (89-96)     91 %   0.986     40.3 dB   3/3     -0.2 -0.1 -0.5   6.2
+  720p VP9     own picture  100 % (97-101)   105 %  0.984     41.2 dB   3/3     +4.4 +4.1 -0.5   6.4
+  1080p VP9    own picture  100 % (100-102)  107 %  0.987     40.1 dB   3/3     +4.5 +4.2 -0.3   6.4
+
+full screen:
+  stream       picture      edge (range)     fine   likeness  PSNR      frames  colour R G B     detail
+  1080p H.264  TextureView  99 % (98-99)     101 %  0.998     53.1 dB   3/3     0.0 0.0 0.0      4.0
+  720p H.264   TextureView  97 % (86-98)     93 %   0.986     42.7 dB   3/3     -0.1 -0.1 -0.3   3.9
+  480p H.264   TextureView  93 % (82-95)     77 %   0.979     39.6 dB   3/3     -0.2 -0.1 -0.4   3.8
+  720p VP9     TextureView  99 % (98-101)    93 %   0.986     41.2 dB   3/3     +4.5 +4.1 -0.5   4.0
+  1080p VP9    TextureView  100 % (98-103)   110 %  0.988     41.4 dB   3/3     +4.6 +4.1 -0.3   4.0
+  1080p H.264  own picture  99 % (98-100)    102 %  0.997     42.9 dB   3/3     +3.8 +4.6 -0.5   4.0
+  720p H.264   own picture  97 % (86-98)     93 %   0.986     42.7 dB   3/3     0.0 -0.1 -0.4    3.9
+  480p H.264   own picture  93 % (82-95)     77 %   0.979     39.6 dB   3/3     -0.2 -0.1 -0.5   3.8
+  720p VP9     own picture  99 % (98-101)    93 %   0.986     41.2 dB   3/3     +4.4 +4.1 -0.5   4.0
+  1080p VP9    own picture  100 % (98-103)   110 %  0.988     41.4 dB   3/3     +4.5 +4.2 -0.3   4.0
+
+Frames: 0 of 60 stills were not the reference's moment and are left out of the numbers (the likeness at 160 pixels wide must be at least 0.96; the lowest that counted: 0.986). A high number of them means the streams did not stop on the same frame, and the rows say little.
+
+Own sharp picture against the TextureView (same stream, frame and place, 30 pairs): likeness 0.9997 in the middle (lowest 0.9964), PSNR 61.8 dB, edge of the own picture 100.0 % of the TextureView's (99.9 % to 100.3 %), fine texture 100.0 % of it, pixels differ by 0.04 levels on average and 9 at most.
+(Two sentences, "In 1 of 10 rows the colours differ ..." and "Colour: The own picture's colours differ ...", repeat the first two lines of "What stood out" word for word and are left out here.)
+  place        stream       pairs  likeness (lowest)  PSNR      edge (range)     fine   pixels avg/max  colour R G B     verdict
+  video page   1080p H.264  3      0.9997 (0.9996)    62.2 dB   100 % (100-100)  100 %  0.04/2          0.0 0.0 -0.1     same
+  video page   720p VP9     3      0.9997 (0.9995)    61.7 dB   100 % (100-100)  100 %  0.04/2          -0.1 0.0 -0.1    same
+  video page   1080p VP9    3      0.9997 (0.9995)    61.7 dB   100 % (100-100)  100 %  0.04/2          -0.1 0.0 0.0     same
+  video page   720p H.264   3      0.9997 (0.9996)    62.3 dB   100 % (100-100)  100 %  0.04/2          0.0 0.0 -0.1     same
+  video page   480p H.264   3      0.9997 (0.9996)    62.5 dB   100 % (100-100)  100 %  0.04/1          0.0 0.0 -0.1     same
+  full screen  480p H.264   3      0.9997 (0.9996)    62.4 dB   100 % (100-100)  100 %  0.04/1          0.0 0.0 -0.1     same
+  full screen  720p VP9     3      0.9997 (0.9995)    61.7 dB   100 % (100-100)  100 %  0.04/1          -0.1 0.0 -0.1    same
+  full screen  1080p VP9    3      0.9997 (0.9995)    61.7 dB   100 % (100-100)  100 %  0.04/2          -0.1 0.0 0.0     same
+  full screen  1080p H.264  3      0.9969 (0.9964)    42.9 dB   100 % (100-100)  100 %  1.40/9          +3.9 +4.6 -0.5   colour differs (shown right after 1080p VP9)
+  full screen  720p H.264   3      0.9997 (0.9996)    62.4 dB   100 % (100-100)  100 %  0.04/1          0.0 0.0 -0.1     same
+Nearest the 1080p H.264 reference at the video page (TextureView): 720p H.264 (likeness 0.989, edge 97 %, fine 98 %), 1080p VP9 (likeness 0.987, edge 100 %, fine 107 %, colour differs), 480p H.264 (likeness 0.986, edge 94 %, fine 91 %), 720p VP9 (likeness 0.984, edge 100 %, fine 105 %, colour differs). A stream whose colour differs is rated lower in likeness for that reason alone (a shift of a few levels in red and green is a few levels of brightness).
+Nearest the 1080p H.264 reference at the full screen (TextureView): 1080p VP9 (likeness 0.988, edge 100 %, fine 110 %, colour differs), 720p H.264 (likeness 0.986, edge 97 %, fine 93 %), 720p VP9 (likeness 0.986, edge 99 %, fine 93 %, colour differs), 480p H.264 (likeness 0.979, edge 93 %, fine 77 %). A stream whose colour differs is rated lower in likeness for that reason alone (a shift of a few levels in red and green is a few levels of brightness).
+Not measured: the plain SurfaceView (the display hardware scales it after the app can read it, so what the screen shows cannot be read); smoothness (how many pictures a second reach the screen: the speed part of the Performance test counts those); which colour is the right one (the colour columns only say whether two pictures agree; the tags say what each decoder was told); the picture while it moves.
+
+Memory: the most this app used was 63 MB (proportional set size, looked at after each part of the test).
+
+Device report:
+Device: alps 711, Android 10 (API 29), ABI armeabi-v7a/armeabi
+RAM: 1954 MB total, 1032 MB free; app heap limit 128 MB; low-RAM device: true
+WebView: com.android.webview 74.0.3729.186
+Screen: 1024x549 at 170 dpi
+Panel: refresh 65.32 Hz now; modes: 600x1024 at 65.32 Hz; HDR types 0; wide colour gamut no
+Graphics driver: Mali-G52 MC2 (ARM), OpenGL ES 3.2 v1.r20p0-01rel0.1736f181fe152c329cb4303b5523103a; EGL 1.0; largest texture 8192, 16 texture units
+App memory now: 63 MB (java heap 11, native 12, graphics 11)
+Video picture: Own renderer (the graphics chip draws each picture onto a SurfaceView of its own; the window is not redrawn for it)
+Own sharp picture: on, drawing now
+Last video: avc 1280x720 at 25 fps, 2313 kbit/s, decoder ?, dropped frames 0
+Start: the first picture 1251 ms after the process was created (that frame took 1474 ms)
+Smoothness since the app started: 980 frames drawn, average 53 ms (half took 39 ms or less, nine in ten 86 ms or less). Missed a refresh (over 33 ms): 571 = 58%; over 100 ms 69, over 700 ms 3. Over the 60 Hz budget (17 ms): 859 = 87%
+  What the late frames spent most time on: UI thread busy before the frame 453, GPU commands 253, recomposition and animation 124, drawing (recording) 20, waiting for the GPU 8, upload to the GPU 1
+  Slowest: 998 ms (UI thread busy before the frame), 873 ms (drawing (recording)), 703 ms (recomposition and animation), 641 ms (UI thread busy before the frame), 594 ms (recomposition and animation)
+Slow main-thread calls (>= 60 ms), 7 since the app started, the last 7:
+  #1 making the media session service took 81 ms
+  #2 loading a video into the player took 87 ms
+  #3 video view: inflating the player took 126 ms
+  #4 loading a video into the player took 61 ms
+  #5 video view: waiting for the own renderer took 66 ms
+  #6 video view: inflating the player took 62 ms
+  #7 loading a video into the player took 66 ms
+H.264 decoders: hw OMX.MTK.VIDEO.DECODER.AVC 1080p30; sw c2.android.avc.decoder 1080p30; sw OMX.google.h264.decoder 1080p30
+  OMX.MTK.VIDEO.DECODER.AVC: 145 fps at 720p, 64 fps at 1080p, level 4.2, up to 8 at once, adaptive, points PerformancePoint(1920x1088@30), colour formats 0x7f000001 0x7f420888 0x13 0x7f00a000
+VP9 decoders: hw OMX.MTK.VIDEO.DECODER.VP9 1080p30; sw c2.android.vp9.decoder below 1080p30; sw OMX.google.vp9.decoder below 1080p30
+  OMX.MTK.VIDEO.DECODER.VP9: 68 fps at 720p, 30 fps at 1080p, level 0x100, up to 8 at once, adaptive, points PerformancePoint(1920x1088@30), colour formats 0x7f000001 0x7f420888 0x13 0x7f00a000
+AV1 decoders: sw c2.android.av1.decoder below 1080p30
+HEVC decoders: hw OMX.MTK.VIDEO.DECODER.HEVC 1080p30; sw c2.android.hevc.decoder below 1080p30; sw OMX.google.hevc.decoder below 1080p30
