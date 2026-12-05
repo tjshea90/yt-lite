@@ -526,7 +526,7 @@ private fun SettingsRows(
             }
         }
         if (app.player.canGlPicture) r.row("player", tr("Own sharp picture") + " experimental gpu texture surface 60 fps smooth stutter uneven dropped frames window sharper opengl renderer") {
-            Toggle(tr("Own sharp picture (experimental)"), tr("The app draws each video picture itself with the graphics chip, the same way the sharper picture does, but onto the video's own layer, so the whole window is not redrawn for every picture. Made for 60 fps videos on a small tablet, where the window cannot keep up. Not measured on a tablet yet: compare it by eye with the sharper picture and run the Performance test. If a video stays black or the app misbehaves, turn it off (the app also turns it off by itself if it stopped while this was starting)") +
+            Toggle(tr("Own sharp picture (experimental)"), tr("The app draws each video picture itself with the graphics chip, the same way the sharper picture does, but onto the video's own layer, so the whole window is not redrawn for every picture. Made for 60 fps videos on a small tablet, where the window cannot keep up. Not measured on a tablet yet: compare it by eye with the sharper picture and run the Performance test. If a video stays black or the app misbehaves, turn it off (the app also turns it off by itself if it stopped while this was starting). While it is on it is shown instead of \"Sharper video picture\", whatever that is set to") +
                 " " + tr("(from the next video page)"), s.glPicture) { b ->
                 set { it.copy(glPicture = b) }; app.player.setGlPicture(b)
             }
