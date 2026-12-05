@@ -1,0 +1,108 @@
+YT Lite performance test, version 1.14.0, 2026-12-04 21:09:35 (the tablet's own time)
+How it ended: finished, after 5 min 24 s.
+Tablet at the start: battery 24 %, on battery, 36.4 °C; thermal status none; power saver off; Wi-Fi, about 1048 Mbit/s down as the system estimates it.
+Tablet at the end: battery 22 %, on battery, 36.5 °C; thermal status none; power saver off; Wi-Fi, about 1048 Mbit/s down as the system estimates it.
+Battery temperature: 36.4 °C at the start, 36.5 °C the highest.
+Clocks the tablet allows: CPU governor schedutil, allowed 850 to 2001 MHz, steps 850/918/987/1056/1125/1216/1308/1400/1466/1533/1633/1700/1767/1834/1917/2001 MHz, cores online 0-3; the GPU's clock is not readable.
+Screen readers (what makes the app walk the whole screen tree at every change): accessibility ON, touch exploration off, no service switched on; content capture: not offered to this app; autofill off.
+Compose's screen-reader work: OFF in the main window (nothing to skip: no accessibility service is on).
+Compilation of the app's code: a profile is in place and waits to be compiled (result code 2; it may be the one the app ships or one Android collected itself): Android does that when the tablet is idle and charging, until then the code is interpreted and compiled as it is used, so the first scrolls are slower; run the test again after the tablet has been left on its charger for a while.
+GPU probe (the same pass over a 1024 x 600 surface each time, timed to its end): the first job after 1.5 s of idleness 6.7 ms, the next ones 4.8, 4.8, 4.6, 4.7 ms; back to back: 4.9 ms (90 % under 5.8); one job every 16.7 ms (a 60 Hz window): 5.9 ms (90 % under 6.7); one every 33 ms: 5.4 ms (90 % under 7.0); back to back again afterwards: 4.8 ms. A job that is slower at the sparser cadences means the chip rests and clocks down between jobs; one that is fast only back to back means it needs the load to speed up.
+Settings in force: quality 720p, codec automatic; hide the tabs while scrolling on; smoother video decoding off; sharper video picture on (TextureView); 60 fps videos every picture; even picture timing off; own sharp picture on; faster decoder for 60 fps off; ambient mode off; captions off; hide the bars off; scroll boost automatic (on on this device); DeArrow on; smart downloads off; auto-save channels 0; signed in to YouTube yes.
+Only the picture comparison was run (no scrolling, no 60 fps video, no finger step).
+
+What stood out:
+- Nothing stood out: no scrolling part missed a refresh on 5 % of its frames, no video dropped 2 % of its frames, nothing stopped to buffer.
+- Pictures: In these stills the own picture and the TextureView's are the same picture in brightness (likeness 0.9997, the own one has 100.0 % of the TextureView's edge; colour is not compared): if the own one looks different to your eye, it is something a still does not hold (smoothness, colour, the moment a picture is shown).
+- Pictures: nearest the 720p H.264 reference on this screen (TextureView, likeness): video page 720p H.264 (0.998), full screen 720p H.264 (0.998).
+
+== 1. The test video, 0 s
+A (has a 720p H.264 picture at 30 fps or less): EYJm7hIYLSU. B (60 fps) was not needed for this test. The two are picked by those H.264 pictures; the codec that is played is the one Settings asks for (automatic). It was kept from an earlier test.
+
+Picture comparison (1.14.0): the same frames of one video, read back as stills and measured. Numbers are of brightness only; what a still cannot hold (smoothness, colour taste, anything that moves) is not in them.
+Video EYJm7hIYLSU (25 frames a second, 12169 s long), paused on 3 frames at 2433.7 s, 6084.5 s, 9735.1 s (20 %, 50 %, 80 % of its length).
+Passes: TextureView: 18 stills; own picture: 18 stills.
+Data loaded while the passes ran: about 149 MB (everything this app received in that time).
+Reference: the 720p H.264 frame as the decoder made it, cut down to the size shown by Lanczos-3 (the ideal scaler; the screen's own scaler is bilinear). Edge = how much edge the still has as a share of the reference's (100 % = the same; below: softer; above: more, which aliasing, ringing and noise also add). Likeness = SSIM on 8x8 windows (1.000 = the same picture), PSNR in dB (higher = nearer). A frame counts only when it is the reference's moment (the two agree at 160 pixels wide); middles of the frames that did. The reference stream's own rows show what the screen's scaling does to the ideal picture (bilinear against Lanczos: at full screen it may lose some edge, on the small video page it may add aliasing, which reads as more edge and less likeness); the other rows add what a smaller or more compressed stream loses.
+Streams that played:
+  720p H.264: itag 136, avc1.4D401F, 1280x720, 25 fps, 2.3 Mbit/s
+  480p H.264: itag 135, avc1.4D401E, 854x480, 25 fps, 1.2 Mbit/s
+  720p VP9: itag 247, vp9, 1280x720, 25 fps, 3.9 Mbit/s
+Size of the stills (the view; for the own picture also the surface its pictures are drawn on):
+  TextureView video page: 600x337, view 600x337, read at 600x337
+  TextureView full screen: 1024x576, view 1024x576, read at 1024x576
+  own picture video page: 600x337, view 600x337, surface 600x337, read at 600x337
+  own picture full screen: 1024x576, view 1024x576, surface 1024x576, read at 1024x576
+
+video page:
+  stream       picture      edge     likeness  PSNR      frames  detail
+  720p H.264   TextureView  99 %     0.998     50.3 dB   3/3     6.3
+  480p H.264   TextureView  97 %     0.986     40.4 dB   3/3     6.2
+  720p VP9     TextureView  102 %    0.984     41.1 dB   3/3     6.4
+  720p H.264   own picture  99 %     0.998     50.2 dB   3/3     6.3
+  480p H.264   own picture  97 %     0.986     40.4 dB   3/3     6.2
+  720p VP9     own picture  102 %    0.984     41.1 dB   3/3     6.4
+
+full screen:
+  stream       picture      edge     likeness  PSNR      frames  detail
+  720p H.264   TextureView  99 %     0.998     52.4 dB   3/3     3.9
+  480p H.264   TextureView  96 %     0.979     39.8 dB   3/3     3.8
+  720p VP9     TextureView  102 %    0.984     41.0 dB   3/3     4.0
+  720p H.264   own picture  99 %     0.997     42.9 dB   3/3     3.9
+  480p H.264   own picture  96 %     0.979     39.8 dB   3/3     3.8
+  720p VP9     own picture  102 %    0.984     41.0 dB   3/3     4.0
+
+Frames: 0 of 36 stills were not the reference's moment and are left out of the numbers (the likeness at 160 pixels wide must be at least 0.96; the lowest that counted: 0.986). A high number of them means the streams did not stop on the same frame, and the rows say little.
+
+Own sharp picture against the TextureView (same stream, frame and place, 18 pairs): likeness 0.9997 in the middle (lowest 0.9964), PSNR 61.7 dB, edge of the own picture 100.0 % of the TextureView's (99.9 % to 100.3 %), pixels differ by 0.04 levels on average and 9 at most.
+In these stills the own picture and the TextureView's are the same picture in brightness (likeness 0.9997, the own one has 100.0 % of the TextureView's edge; colour is not compared): if the own one looks different to your eye, it is something a still does not hold (smoothness, colour, the moment a picture is shown).
+Nearest the reference at the video page (TextureView): 720p H.264 (likeness 0.998, edge 99 %), 480p H.264 (likeness 0.986, edge 97 %), 720p VP9 (likeness 0.984, edge 102 %).
+Nearest the reference at the full screen (TextureView): 720p H.264 (likeness 0.998, edge 99 %), 720p VP9 (likeness 0.984, edge 102 %), 480p H.264 (likeness 0.979, edge 96 %).
+Kept 13 pictures as PNG files in Pictures/YT Lite/Picture test: the first frame of every stream and picture, to look at (and to send).
+Not measured: the plain SurfaceView (the display hardware scales it after the app can read it, so what the screen shows cannot be read); smoothness (how many pictures a second reach the screen: the speed part of the Performance test counts those); colour (brightness only is compared); the picture while it moves.
+Notes:
+  - TextureView, video page: 1080p H.264 did not start within 20 s
+  - TextureView, video page: 1080p VP9 did not start within 20 s
+  - TextureView, full screen: 1080p H.264 did not start within 20 s
+  - TextureView, full screen: 1080p VP9 did not start within 20 s
+  - own picture, video page: 1080p H.264 did not start within 20 s
+  - own picture, video page: 1080p VP9 did not start within 20 s
+  - own picture, full screen: 1080p H.264 did not start within 20 s
+  - own picture, full screen: 1080p VP9 did not start within 20 s
+
+Memory: the most this app used was 113 MB (proportional set size, looked at after each part of the test).
+
+Device report:
+Device: alps 711, Android 10 (API 29), ABI armeabi-v7a/armeabi
+RAM: 1954 MB total, 813 MB free; app heap limit 128 MB; low-RAM device: true
+WebView: com.android.webview 74.0.3729.186
+Screen: 1024x549 at 170 dpi
+Panel: refresh 65.32 Hz now; modes: 600x1024 at 65.32 Hz; HDR types 0; wide colour gamut no; sustained-performance mode not supported
+Graphics driver: Mali-G52 MC2 (ARM), OpenGL ES 3.2 v1.r20p0-01rel0.1736f181fe152c329cb4303b5523103a; EGL 1.0; largest texture 8192, 16 texture units
+  EGL extensions of interest: EGL_KHR_partial_update EGL_KHR_swap_buffers_with_damage EGL_ANDROID_front_buffer_auto_refresh; missing: EGL_EXT_buffer_age EGL_EXT_swap_buffers_with_damage EGL_ANDROID_native_fence_sync EGL_EXT_protected_content
+  GL extensions of interest: GL_OES_EGL_image_external GL_OES_EGL_image_external_essl3 GL_EXT_YUV_target GL_EXT_texture_filter_anisotropic GL_EXT_texture_format_BGRA8888 GL_ARM_shader_framebuffer_fetch GL_EXT_multisampled_render_to_texture GL_KHR_texture_compression_astc_ldr GL_EXT_texture_sRGB_decode; missing: GL_EXT_shader_framebuffer_fetch GL_OES_texture_float
+App memory now: 113 MB (java heap 28, native 17, graphics 37)
+Video picture: Own renderer (the graphics chip draws each picture onto a SurfaceView of its own; the window is not redrawn for it)
+Own sharp picture: on, drawing now
+Decoder queueing: synchronous (the Android 10 default; Settings → Smoother video decoding is off)
+Last video: x-vnd.on2.vp9 1280x720 at 25 fps, 3945 kbit/s, decoder ?, dropped frames 0
+Start: the first picture 1335 ms after the process was created (that frame took 1662 ms)
+Smoothness since the app started: 2917 frames drawn, average 27 ms (half took 22 ms or less, nine in ten 40 ms or less). Missed a refresh (over 33 ms): 398 = 13%; over 100 ms 49, over 700 ms 2. Over the 60 Hz budget (17 ms): 1948 = 66%
+  What the frames over 33 ms spent most time on: UI thread busy before the frame 175, GPU commands 137, recomposition and animation 67, drawing (recording) 11, waiting for the GPU 7, upload to the GPU 1
+  What the late frames spent most time on: GPU commands 1332, UI thread busy before the frame 327, recomposition and animation 159, waiting for the GPU 117, drawing (recording) 12, upload to the GPU 1
+  Slowest: 1319 ms (UI thread busy before the frame), 1184 ms (drawing (recording)), 680 ms (recomposition and animation), 540 ms (UI thread busy before the frame), 461 ms (UI thread busy before the frame)
+Slow main-thread calls (>= 60 ms), 7 since the app started, the last 7:
+  #1 making the media session service took 60 ms
+  #2 loading a video into the player took 82 ms
+  #3 video view: inflating the player took 156 ms
+  #4 video view: inflating the player took 162 ms
+  #5 the media notification took 76 ms
+  #6 video view: waiting for the own renderer took 108 ms
+  #7 video view: inflating the player took 65 ms
+H.264 decoders: hw OMX.MTK.VIDEO.DECODER.AVC 1080p30; sw c2.android.avc.decoder 1080p30; sw OMX.google.h264.decoder 1080p30
+  OMX.MTK.VIDEO.DECODER.AVC: 145 fps at 720p, 64 fps at 1080p, level 4.2, up to 8 at once, adaptive, points PerformancePoint(1920x1088@30), colour formats 0x7f000001 0x7f420888 0x13 0x7f00a000
+VP9 decoders: hw OMX.MTK.VIDEO.DECODER.VP9 1080p30; sw c2.android.vp9.decoder below 1080p30; sw OMX.google.vp9.decoder below 1080p30
+  OMX.MTK.VIDEO.DECODER.VP9: 68 fps at 720p, 30 fps at 1080p, level 0x100, up to 8 at once, adaptive, points PerformancePoint(1920x1088@30), colour formats 0x7f000001 0x7f420888 0x13 0x7f00a000
+AV1 decoders: sw c2.android.av1.decoder below 1080p30
+HEVC decoders: hw OMX.MTK.VIDEO.DECODER.HEVC 1080p30; sw c2.android.hevc.decoder below 1080p30; sw OMX.google.hevc.decoder below 1080p30
+  OMX.MTK.VIDEO.DECODER.HEVC: 145 fps at 720p, 64 fps at 1080p, level 0x1000, up to 8 at once, adaptive, points PerformancePoint(1920x1088@30), colour formats 0x7f000001 0x7f420888 0x13 0x7f00a000
