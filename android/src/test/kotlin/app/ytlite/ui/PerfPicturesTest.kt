@@ -377,7 +377,7 @@ class PerfPicturesTest {
         val head = t.summary.first()
         assertTrue(head, head.startsWith("Pictures: In 1 of 6 rows (stream and place) the own picture is NOT the TextureView's in brightness or sharpness, although the middle of all 18 pairs says it is: full screen, 720p H.264: not the same picture."))
         assertFalse(head, head.contains("are the same picture"))
-        assertTrue(all, all.contains("In the other rows it is the same picture in brightness."))
+        assertTrue(all, all.contains("In the other 5 rows it is the same picture in brightness (likeness 0.9999 in the middle of all pairs)."))
         // the table still has the row, with its verdict
         assertTrue(all, all.lines().any { it.trimStart().startsWith("full screen") && it.contains("720p H.264") && it.trimEnd().endsWith("not the same picture") })
         // the plain log (no odd row) still gets the plain sentence
@@ -460,5 +460,23 @@ class PerfPicturesTest {
         val all = PerfPictures.text(l)!!.section.joinToString("\n")
         assertTrue(all, all.contains("same stream, frame and place, 1 pair)"))
         assertFalse(all, all.contains("1 pairs"))
+    }
+
+    @Test fun a_row_whose_colour_differs_is_named_in_the_headline_and_its_brightness_is_not_judged_on_its_own() {
+        val t = PerfPictures.text(coloured(PicturePlace.FULL, "720p H.264"))!!
+        val head = t.summary.first()
+        assertTrue(head, head.startsWith("Pictures: In 1 of 4 rows the colours differ (see Colour): full screen, 720p H.264; a colour that differs moves brightness and likeness too, so those two are not judged separately there. "))
+        assertTrue(head, head.endsWith("In the other 3 rows it is the same picture in brightness (likeness 0.9999 in the middle of all pairs)."))
+        assertFalse(head, head.contains("NOT the TextureView's"))
+        // a row that is odd in sharpness AND in colour is in the first sentence, once
+        val l = coloured(PicturePlace.FULL, "720p H.264")
+        l.pairs.clear()
+        for (place in listOf(PicturePlace.PAGE, PicturePlace.FULL)) for (s in listOf("1080p H.264", "720p H.264")) for (f in 0..2) {
+            val off = place == PicturePlace.FULL && s == "720p H.264"
+            l.pairs += PicturePair(place, s, f, 0.9999, 55.0, if (off) 0.9 else 1.0, 0.1, 3, 1.0, if (off) Rgb(3.9, 4.6, -0.5) else Rgb(0.0, 0.0, 0.0))
+        }
+        val both = PerfPictures.text(l)!!.summary.first()
+        assertTrue(both, both.startsWith("Pictures: In 1 of 4 rows (stream and place) the own picture is NOT the TextureView's in brightness or sharpness, although the middle of all 12 pairs says it is: full screen, 720p H.264: softer edge. "))
+        assertFalse(both, both.contains("the colours differ (see Colour)"))
     }
 }

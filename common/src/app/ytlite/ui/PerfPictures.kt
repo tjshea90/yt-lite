@@ -357,14 +357,27 @@ object PerfPictures {
 
     /**
      * the verdict that goes to "What stood out": [pairVerdict] of the middle of all pairs, unless a row contradicts it: a middle that says "the same picture" cannot stand over a
-     * row that is not (the 1.14.0 report hid its one odd row behind a middle of 18 pairs), so the rows that differ are named instead
+     * row that is not (the 1.14.0 report hid its one odd row behind a middle of 18 pairs), so the rows that differ are named instead. A row whose colour differs is named too: its
+     * brightness and likeness move with the colour, so they are not judged separately there.
      */
     fun pairHeadline(s: PairSummary, rows: List<PairRow>): String {
-        val odd = rows.filter { rowSharp(it) != null }
         val colourRead = rows.any { it.colour != null }
-        if (odd.isEmpty() || !middleSame(s)) return pairVerdict(s, colourRead)
-        return "In ${odd.size} of ${rows.size} rows (stream and place) the own picture is NOT the TextureView's in brightness or sharpness, although the middle of all ${s.n} pairs says it is: " +
-            odd.joinToString("; ") { "${it.place}, ${it.stream}: ${rowSharp(it)}" } + ". In the other rows it is the same picture in brightness."
+        if (!middleSame(s)) return pairVerdict(s, colourRead)
+        val bad = rows.filter { rowSharp(it) != null }
+        val tinted = rows.filter { it.colourDiffers && rowSharp(it) == null }
+        if (bad.isEmpty() && tinted.isEmpty()) return pairVerdict(s, colourRead)
+        val out = StringBuilder()
+        if (bad.isNotEmpty()) {
+            out.append("In ${bad.size} of ${rows.size} rows (stream and place) the own picture is NOT the TextureView's in brightness or sharpness, although the middle of all ${s.n} pairs says it is: ")
+            out.append(bad.joinToString("; ") { "${it.place}, ${it.stream}: ${rowSharp(it)}" }).append(". ")
+        }
+        if (tinted.isNotEmpty()) {
+            out.append("In ${tinted.size} of ${rows.size} rows the colours differ (see Colour): ").append(tinted.joinToString("; ") { "${it.place}, ${it.stream}" })
+            out.append("; a colour that differs moves brightness and likeness too, so those two are not judged separately there. ")
+        }
+        val others = rows.count { rowSharp(it) == null && !it.colourDiffers }
+        if (others > 0) out.append(if (others == rows.size) "" else "In the ${if (others == 1) "other row it is" else "other $others rows it is"} the same picture in brightness (likeness ${f(s.ssimMedian, 4)} in the middle of all pairs).")
+        return out.toString().trim()
     }
 
     /**
