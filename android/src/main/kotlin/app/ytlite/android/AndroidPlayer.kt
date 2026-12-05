@@ -1081,15 +1081,11 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         val playing by remember(state) { state.map { it.playing }.distinctUntilChanged() }.collectAsState(false)
         AndroidView(
             factory = { c ->
-                // A TextureView below Android 14 unless Settings → Sharper video picture is off (since 1.8.0; 1.2.0 to 1.7.0 used a SurfaceView): on the
-                // MT8168 tablet the same video looked clearly sharper there (the user's A/B test, 2026-12-04; hardware and software decoders give
-                // the same pixels, so the difference is the display path: the GPU samples the frame and draws it into the window, where a SurfaceView
-                // lets the display hardware scale it). The price is measured in docs/perf/1.5.0-report.txt: the window draws every frame (about 17 times the
-                // frames of the SurfaceView in the video page) and the GPU copies each one; video frames were still dropped 0.0 %.
-                // A SurfaceView (the switch off, and always on Android 14+) is the lighter way: its own layer, nothing copied, but a fade is not followed.
-                // Settings → Own sharp picture (experimental, off by default, Android 13 and older): the same GPU sampling as the TextureView, but drawn by
-                // our own renderer onto a SurfaceView of ours, so the window is not redrawn for each picture (GlPicture.kt). The renderer starts with the
-                // first view and is asked to be ready (normally 30 to 100 ms); if it is not, or fails, this view is an ordinary one
+                // Settings → Sharp video picture (on by default since 1.15.0, Android 13 and older): our own renderer draws each picture with the GPU's smooth
+                // sampling, the look that was clearly sharper than a SurfaceView's on the MT8168 tablet (the user's A/B test of 2026-12-04, then measured pixel for pixel
+                // equal to a TextureView's, likeness 0.9997), onto a SurfaceView of ours, so the window is not redrawn for each picture (GlPicture.kt). The renderer
+                // starts with the first view and is asked to be ready (normally 30 to 100 ms); if it is not, or fails, this view is an ordinary SurfaceView (the lightest).
+                // A TextureView (the window draws every frame: docs/perf/1.5.0-report.txt) is made only while the picture test asks for it as its reference.
                 val g = ensureGl()
                 // the main thread waits here for the renderer (30 to 100 ms, 1.2 s at most): timed, like the other parts of making the view, for the slow-call log
                 val own = Slow.time("video view: waiting for the own renderer") { g != null && (g.awaitReady(1_200) || run { glFailed(g.failure ?: "the renderer was not ready in 1.2 s"); false }) }

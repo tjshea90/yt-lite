@@ -210,7 +210,7 @@ class PerfPicturesTest {
     @Test fun the_report_carries_the_section_and_the_summary_line() {
         val t = PerfPictures.text(log())!!
         val report = PerfReport.build("head", emptyList(), emptyList(), 0, "", t)
-        assertTrue(report, report.contains("Picture comparison (1.14.2)"))
+        assertTrue(report, report.contains("Picture comparison (1.15.0)"))
         val stood = report.substringAfter("What stood out:\n").substringBefore("\n\n")
         assertTrue(stood, stood.contains("Pictures:"))
         // a run of the picture comparison alone measured no scrolling and no video: it must not say that nothing stood out there

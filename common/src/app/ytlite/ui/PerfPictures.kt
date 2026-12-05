@@ -441,7 +441,7 @@ object PerfPictures {
         val gs = groups(log)
         val summary = ArrayList<String>()
         val out = ArrayList<String>()
-        out += "Picture comparison (1.14.2): the same frames of one video, read back as stills and measured. Sharpness is judged on brightness (edge, fine texture, likeness, PSNR), colour on the mean red, green and blue; " +
+        out += "Picture comparison (1.15.0): the same frames of one video, read back as stills and measured. Sharpness is judged on brightness (edge, fine texture, likeness, PSNR), colour on the mean red, green and blue; " +
             "what a still cannot hold (smoothness, which colour is the right one, anything that moves) is not in the numbers."
         if (log.videoId.isNotEmpty()) {
             out += "Video ${log.videoId} (${log.fps} frames a second, ${log.lengthSec} s long), paused on ${log.positionsMs.size} frames at ${log.positionsMs.joinToString(", ") { (it / 1000).toString() + "." + ((it % 1000) / 100) + " s" }} " +
