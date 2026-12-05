@@ -204,12 +204,37 @@ object PerfPictures {
 
     // ------------------------------------------------------------------------------------------------ the numbers
 
+    /** the middle red, green and blue of [xs] (each channel on its own); null for none */
+    fun medianRgb(xs: List<Rgb>): Rgb? {
+        val ok = xs.filter { !it.isNaN }
+        if (ok.isEmpty()) return null
+        return Rgb(PictureMetrics.median(ok.map { it.r }), PictureMetrics.median(ok.map { it.g }), PictureMetrics.median(ok.map { it.b }))
+    }
+
+    private fun signed(x: Double): String {
+        val r = Math.round(x * 10) / 10.0
+        return if (r == 0.0) "0.0" else String.format(Locale.ROOT, "%+.1f", r)
+    }
+
+    /** a colour difference as red, green, blue in levels of 255 ("+3.9 +4.6 -0.5"); "-" for none */
+    fun colourText(c: Rgb?): String = if (c == null || c.isNaN) "-" else "${signed(c.r)} ${signed(c.g)} ${signed(c.b)}"
+
+    private fun pctNum(x: Double): String = if (x.isNaN()) "-" else String.format(Locale.ROOT, "%.0f", x * 100)
+
+    /** "100 % (99-101)": the middle of the frames and the lowest and highest of them */
+    private fun pctRange(mid: Double, low: Double, high: Double): String =
+        if (mid.isNaN()) "-" else pct(mid) + (if (low.isNaN() || high.isNaN()) "" else " (${pctNum(low)}-${pctNum(high)})")
+
     private class Group(val path: String, val place: String, val stream: String, val shots: List<PictureShot>) {
         val used: List<PictureShot> get() = shots.filter { it.sameMoment == true && !it.sharpness.isNaN() }
         val sharp: Double get() = PictureMetrics.median(used.map { it.sharpness })
+        val sharpLow: Double get() = used.minOfOrNull { it.sharpness } ?: Double.NaN
+        val sharpHigh: Double get() = used.maxOfOrNull { it.sharpness } ?: Double.NaN
+        val fine: Double get() = PictureMetrics.median(used.map { it.fine })
         val ssim: Double get() = PictureMetrics.median(used.map { it.ssim })
         val psnr: Double get() = PictureMetrics.median(used.map { it.psnr })
         val detail: Double get() = PictureMetrics.median(shots.map { it.detail })
+        val colour: Rgb? get() = medianRgb(used.mapNotNull { it.colour })
     }
 
     private fun groups(log: PictureLog): List<Group> {
@@ -220,7 +245,10 @@ object PerfPictures {
     }
 
     /** what the own picture's pairs say, over all of them: the middle likeness, the lowest, the own picture's edge as a share of the TextureView's, how far apart the pixels were */
-    class PairSummary(val n: Int, val ssimMedian: Double, val ssimLowest: Double, val edgeMedian: Double, val edgeLowest: Double, val edgeHighest: Double, val meanDiff: Double, val maxDiff: Int, val psnrMedian: Double)
+    class PairSummary(
+        val n: Int, val ssimMedian: Double, val ssimLowest: Double, val edgeMedian: Double, val edgeLowest: Double, val edgeHighest: Double, val meanDiff: Double, val maxDiff: Int,
+        val psnrMedian: Double, val fineMedian: Double = Double.NaN,
+    )
 
     fun pairSummary(pairs: List<PicturePair>): PairSummary? {
         if (pairs.isEmpty()) return null
@@ -230,21 +258,78 @@ object PerfPictures {
             pairs.size, PictureMetrics.median(pairs.map { it.ssim }), pairs.minOf { it.ssim },
             PictureMetrics.median(edges), edges.minOrNull() ?: Double.NaN, edges.maxOrNull() ?: Double.NaN,
             PictureMetrics.median(pairs.map { it.meanDiff }), pairs.maxOf { it.maxDiff }, PictureMetrics.median(pairs.map { it.psnr }),
+            PictureMetrics.median(pairs.map { it.fine }),
         )
     }
 
-    /** the verdict on the own picture against the TextureView, in words that claim no more than a still holds */
+    /** the own picture against the TextureView's for one stream at one place: what its pairs (one a frame) say */
+    class PairRow(
+        val place: String, val stream: String, val n: Int, val ssimMedian: Double, val ssimLowest: Double, val psnrMedian: Double,
+        val edgeMedian: Double, val edgeLowest: Double, val edgeHighest: Double, val fineMedian: Double, val meanDiff: Double, val maxDiff: Int,
+        /** the middle of the pairs' colour differences, own minus TextureView; null when colour was not read */
+        val colour: Rgb?,
+    ) {
+        val colourDiffers: Boolean get() = colour != null && colour.biggest > SAME_COLOUR
+    }
+
+    /** the pairs by place and stream, in the order they were made (the places and the plan's streams) */
+    fun pairRows(pairs: List<PicturePair>): List<PairRow> {
+        val by = LinkedHashMap<Pair<String, String>, MutableList<PicturePair>>()
+        for (p in pairs) by.getOrPut(p.place to p.stream) { ArrayList() } += p
+        return by.map { (k, v) ->
+            val edges = v.map { it.sharpness }.filter { !it.isNaN() }
+            PairRow(
+                k.first, k.second, v.size, PictureMetrics.median(v.map { it.ssim }), v.minOf { it.ssim }, PictureMetrics.median(v.map { it.psnr }),
+                PictureMetrics.median(edges), edges.minOrNull() ?: Double.NaN, edges.maxOrNull() ?: Double.NaN, PictureMetrics.median(v.map { it.fine }),
+                PictureMetrics.median(v.map { it.meanDiff }), v.maxOf { it.maxDiff }, medianRgb(v.mapNotNull { it.colour }),
+            )
+        }
+    }
+
+    /** one row's verdict in a few words: colour first (it is the one a brightness measure misses), then edge, fine texture and likeness */
+    fun rowVerdict(r: PairRow): String {
+        val bits = ArrayList<String>()
+        if (r.colourDiffers) bits += "colour differs"
+        val edgeOk = r.edgeMedian.isNaN() || abs(r.edgeMedian - 1.0) <= SAME_EDGE
+        val fineOk = r.fineMedian.isNaN() || abs(r.fineMedian - 1.0) <= SAME_FINE
+        if (!r.edgeMedian.isNaN() && r.edgeMedian < 1.0 - SAME_EDGE) bits += "softer edge"
+        if (!r.edgeMedian.isNaN() && r.edgeMedian > 1.0 + SAME_EDGE) bits += "more edge"
+        if (!r.fineMedian.isNaN() && r.fineMedian < 1.0 - SAME_FINE) bits += "less fine texture"
+        if (!r.fineMedian.isNaN() && r.fineMedian > 1.0 + SAME_FINE) bits += "more fine texture"
+        if (r.ssimMedian < SAME_SSIM && edgeOk && fineOk && !r.colourDiffers) bits += "not the same picture"
+        return if (bits.isEmpty()) (if (r.edgeMedian.isNaN()) "same (flat frames: no edge to compare)" else "same") else bits.joinToString(", ")
+    }
+
+    /** the verdict on the own picture against the TextureView in brightness and sharpness, in words that claim no more than a still holds ([colourVerdict] says the rest) */
     fun pairVerdict(s: PairSummary): String {
-        val same = s.ssimMedian >= SAME_SSIM && abs(s.edgeMedian - 1.0) <= SAME_EDGE
+        val fineOk = s.fineMedian.isNaN() || abs(s.fineMedian - 1.0) <= SAME_FINE
+        val same = s.ssimMedian >= SAME_SSIM && abs(s.edgeMedian - 1.0) <= SAME_EDGE && fineOk
+        val fineText = if (s.fineMedian.isNaN()) "" else " and ${pct1(s.fineMedian)} of its fine texture"
         return when {
             s.edgeMedian.isNaN() -> "In these stills there was no edge to compare (the frames were flat), so the own picture could not be called sharper or softer than the TextureView's (likeness ${f(s.ssimMedian, 4)})."
-            same -> "In these stills the own picture and the TextureView's are the same picture in brightness (likeness ${f(s.ssimMedian, 4)}, the own one has ${pct1(s.edgeMedian)} of the TextureView's edge; colour is not compared): " +
-                "if the own one looks different to your eye, it is something a still does not hold (smoothness, colour, the moment a picture is shown)."
+            same -> "In these stills the own picture and the TextureView's are the same picture in brightness (likeness ${f(s.ssimMedian, 4)}, the own one has ${pct1(s.edgeMedian)} of the TextureView's edge$fineText): " +
+                "if the own one looks different to your eye, it is colour (see below) or something a still does not hold (smoothness, the moment a picture is shown)."
             s.edgeMedian < 1.0 - SAME_EDGE -> "In these stills the own picture has less edge than the TextureView's (${pct1(s.edgeMedian)} of it, middle of ${s.n} pairs): it is softer."
             s.edgeMedian > 1.0 + SAME_EDGE -> "In these stills the own picture has more edge than the TextureView's (${pct1(s.edgeMedian)} of it, middle of ${s.n} pairs): sharper, or noisier (a measure of edge cannot tell the two apart)."
+            s.edgeMedian in (1.0 - SAME_EDGE)..(1.0 + SAME_EDGE) && !fineOk -> "In these stills the own picture has as much edge as the TextureView's (${pct1(s.edgeMedian)}) but ${if (s.fineMedian < 1.0) "less" else "more"} fine texture " +
+                "(${pct1(s.fineMedian)} of the TextureView's): a different scaling filter, sharpening or smoothing."
             else -> "In these stills the own picture has as much edge as the TextureView's (${pct1(s.edgeMedian)}) but is not the same picture (likeness ${f(s.ssimMedian, 4)} against ${f(SAME_SSIM, 3)} for the same): " +
                 "a different scaling filter or a shift of a pixel or so."
         }
+    }
+
+    /** the verdict on colour: the rows whose own picture has other mean red, green or blue than the TextureView's by more than [SAME_COLOUR] levels; null when colour was not read */
+    fun colourVerdict(rows: List<PairRow>): String? {
+        val known = rows.filter { it.colour != null && !it.colour.isNaN }
+        if (known.isEmpty()) return null
+        val off = known.filter { it.colourDiffers }
+        if (off.isEmpty()) {
+            val worst = known.maxOf { it.colour!!.biggest }
+            return "In every stream and place the own picture's mean red, green and blue are the TextureView's to within ${f(worst, 1)} levels of 255 (the limit is ${f(SAME_COLOUR, 1)}): the colours agree."
+        }
+        return "The own picture's colours differ from the TextureView's by more than ${f(SAME_COLOUR, 1)} level of 255 in ${off.size} of ${known.size} rows (own minus TextureView, red green blue): " +
+            off.joinToString("; ") { "${it.place}, ${it.stream}: ${colourText(it.colour)}" } + ". A shift of this kind is what another colour matrix (BT.601 against BT.709) makes; " +
+            "the colour tags in 'Streams that played' say what the file and the decoder were told. Which of the two pictures has the right colours cannot be told from a still."
     }
 
     // ------------------------------------------------------------------------------------------------ the text
@@ -255,7 +340,8 @@ object PerfPictures {
         val gs = groups(log)
         val summary = ArrayList<String>()
         val out = ArrayList<String>()
-        out += "Picture comparison (1.14.0): the same frames of one video, read back as stills and measured. Numbers are of brightness only; what a still cannot hold (smoothness, colour taste, anything that moves) is not in them."
+        out += "Picture comparison (1.14.1): the same frames of one video, read back as stills and measured. Sharpness is judged on brightness (edge, fine texture, likeness, PSNR), colour on the mean red, green and blue; " +
+            "what a still cannot hold (smoothness, which colour is the right one, anything that moves) is not in the numbers."
         if (log.videoId.isNotEmpty()) {
             out += "Video ${log.videoId} (${log.fps} frames a second, ${log.lengthSec} s long), paused on ${log.positionsMs.size} frames at ${log.positionsMs.joinToString(", ") { (it / 1000).toString() + "." + ((it % 1000) / 100) + " s" }} " +
                 "(${PerfPictures.SPOTS.joinToString(", ") { (it * 100).toInt().toString() + " %" }} of its length)."
@@ -263,32 +349,44 @@ object PerfPictures {
         if (log.passes.isNotEmpty()) out += "Passes: " + log.passes.joinToString("; ") + "."
         if (log.loadedKnown) out += "Data loaded while the passes ran: about ${Math.round(log.loadedBytes / 1_000_000.0)} MB (everything this app received in that time)."
         if (log.reference.isNotEmpty()) {
-            out += "Reference: the ${log.reference} frame as the decoder made it, cut down to the size shown by Lanczos-3 (the ideal scaler; the screen's own scaler is bilinear). " +
-                "Edge = how much edge the still has as a share of the reference's (100 % = the same; below: softer; above: more, which aliasing, ringing and noise also add). " +
-                "Likeness = SSIM on 8x8 windows (1.000 = the same picture), PSNR in dB (higher = nearer). A frame counts only when it is the reference's moment (the two agree at 160 pixels wide); middles of the frames that did. " +
-                "The reference stream's own rows show what the screen's scaling does to the ideal picture (bilinear against Lanczos: at full screen it may lose some edge, on the small video page it may add aliasing, which reads as more edge and less likeness); the other rows add what a smaller or more compressed stream loses."
+            out += "Reference: the ${log.reference} frame as the decoder made it, cut down to the size shown by Lanczos-3 (the ideal scaler; the screen's own scaler is bilinear)."
+            out += "Edge = how much edge the still has as a share of the reference's (100 % = the same; below: softer; above: more, which aliasing, ringing and noise also add), with the lowest and highest of the frames in brackets. " +
+                "Fine = the same for the finest texture (the mean absolute second difference between neighbouring pixels): a smaller or more compressed stream loses it before it loses edge. " +
+                "Likeness = SSIM on 8x8 windows (1.000 = the same picture), PSNR in dB (higher = nearer). " +
+                "Colour = the still's mean red, green and blue minus the reference's, in levels of 255 (0 = the same; a decoder using another colour matrix shifts red and green by a few levels). " +
+                "A frame counts only when it is the reference's moment (the two agree at 160 pixels wide); middles of the frames that did."
+            out += "The reference stream's own rows show what the screen's scaling does to the ideal picture (bilinear against Lanczos: at full screen it may lose some edge, on the small video page it may add aliasing, " +
+                "which reads as more edge and less likeness); the other rows add what a smaller or more compressed stream loses."
         } else {
             out += "There was no reference (the decoded frame of the best stream could not be read), so only the own picture against the TextureView can be compared."
         }
         if (log.streams.isNotEmpty()) {
-            out += "Streams that played:"
-            log.streams.forEach { (label, facts) -> out += "  $label: $facts" }
+            out += "Streams that played (and what the file and the decoder said about colour):"
+            log.streams.forEach { (label, facts) -> out += "  $label: $facts" + (log.colours[label]?.let { "; colour tags, $it" } ?: "") }
         }
         if (log.views.isNotEmpty()) {
             out += "Size of the stills (the view; for the own picture also the surface its pictures are drawn on):"
             log.views.forEach { (k, v) -> out += "  $k: $v" }
         }
+        // the stills of one place are not all of one size when a stream's aspect rounds the view's height differently (480p at full screen was 1024x575, the others 1024x576)
+        val sizes = log.shots.groupBy { it.path to it.place }.mapNotNull { (k, v) ->
+            val by = v.groupBy { it.stream }.mapValues { e -> e.value.map { it.shown }.distinct() }
+            if (by.values.flatten().distinct().size > 1) "  ${PicturePath.short(k.first)} ${k.second}: " + by.entries.joinToString("; ") { "${it.key} ${it.value.joinToString(" / ")}" } else null
+        }
+        if (sizes.isNotEmpty()) { out += "The stills of one place were not all of one size (each is measured against the reference at its own size):"; out += sizes }
         for (place in listOf(PicturePlace.PAGE, PicturePlace.FULL)) {
             val rows = gs.filter { it.place == place }
             if (rows.isEmpty()) continue
             out += ""
             out += "$place:"
-            out += "  " + "stream".padEnd(13) + "picture".padEnd(13) + "edge".padEnd(9) + "likeness".padEnd(10) + "PSNR".padEnd(10) + "frames".padEnd(8) + "detail"
+            out += "  " + "stream".padEnd(13) + "picture".padEnd(13) + "edge (range)".padEnd(17) + "fine".padEnd(7) + "likeness".padEnd(10) + "PSNR".padEnd(10) + "frames".padEnd(8) + "colour R G B".padEnd(17) + "detail"
             for (g in rows) {
                 val of = "${g.used.size}/${g.shots.size}"
                 val flat = g.detail < FLAT_DETAIL
-                out += "  " + g.stream.padEnd(13) + PicturePath.short(g.path).padEnd(13) + (if (g.used.isEmpty()) "-" else pct(g.sharp)).padEnd(9) +
-                    (if (g.used.isEmpty()) "-" else f(g.ssim, 3)).padEnd(10) + (if (g.used.isEmpty()) "-" else f(g.psnr, 1) + " dB").padEnd(10) + of.padEnd(8) +
+                val none = g.used.isEmpty()
+                out += "  " + g.stream.padEnd(13) + PicturePath.short(g.path).padEnd(13) + (if (none) "-" else pctRange(g.sharp, g.sharpLow, g.sharpHigh)).padEnd(17) +
+                    (if (none) "-" else pct(g.fine)).padEnd(7) + (if (none) "-" else f(g.ssim, 3)).padEnd(10) + (if (none) "-" else f(g.psnr, 1) + " dB").padEnd(10) + of.padEnd(8) +
+                    (if (none) "-" else colourText(g.colour)).padEnd(17) +
                     f(g.detail, 1) + (if (flat) " (flat: little to tell sharp from soft)" else "") + (if (g.shots.any { it.unsteady }) " (picture still changing)" else "")
             }
         }
@@ -302,34 +400,59 @@ object PerfPictures {
         }
         // own against TextureView
         val ps = pairSummary(log.pairs)
+        val rows = pairRows(log.pairs)
         out += ""
         if (ps != null) {
             out += "Own sharp picture against the TextureView (same stream, frame and place, ${ps.n} pairs): likeness ${f(ps.ssimMedian, 4)} in the middle (lowest ${f(ps.ssimLowest, 4)}), PSNR ${f(ps.psnrMedian, 1)} dB, " +
-                "edge of the own picture ${pct1(ps.edgeMedian)} of the TextureView's (${pct1(ps.edgeLowest)} to ${pct1(ps.edgeHighest)}), pixels differ by ${f(ps.meanDiff, 2)} levels on average and ${ps.maxDiff} at most."
+                "edge of the own picture ${pct1(ps.edgeMedian)} of the TextureView's (${pct1(ps.edgeLowest)} to ${pct1(ps.edgeHighest)}), fine texture ${pct1(ps.fineMedian)} of it, " +
+                "pixels differ by ${f(ps.meanDiff, 2)} levels on average and ${ps.maxDiff} at most."
             out += pairVerdict(ps)
+            val cv = colourVerdict(rows)
+            if (cv != null) out += "Colour: $cv"
+            // one line a stream and place: a middle over all of them hides the one row that differs (1.14.0 hid a colour matrix this way)
+            if (rows.size > 1 || rows.any { it.colourDiffers }) {
+                out += "  " + "place".padEnd(13) + "stream".padEnd(13) + "pairs".padEnd(7) + "likeness (lowest)".padEnd(19) + "PSNR".padEnd(10) + "edge (range)".padEnd(17) + "fine".padEnd(7) + "pixels avg/max".padEnd(16) + "colour R G B".padEnd(17) + "verdict"
+                for (r in rows) {
+                    out += "  " + r.place.padEnd(13) + r.stream.padEnd(13) + r.n.toString().padEnd(7) + "${f(r.ssimMedian, 4)} (${f(r.ssimLowest, 4)})".padEnd(19) + (f(r.psnrMedian, 1) + " dB").padEnd(10) +
+                        pctRange(r.edgeMedian, r.edgeLowest, r.edgeHighest).padEnd(17) + pct(r.fineMedian).padEnd(7) + "${f(r.meanDiff, 2)}/${r.maxDiff}".padEnd(16) + colourText(r.colour).padEnd(17) + rowVerdict(r)
+                }
+            }
             if (log.pairsLeftOut > 0) out += "${log.pairsLeftOut} more pairs were left out of this: one of the two stills was not the reference's moment or was still changing."
             summary += "Pictures: " + pairVerdict(ps)
+            if (cv != null) summary += "Pictures: colour of the own picture against the TextureView's: $cv"
         } else if (gs.any { it.path == PicturePath.OWN } && gs.any { it.path == PicturePath.TEXTURE }) {
             out += "The own picture could not be set against the TextureView's (no pair of stills of the same size" + (if (log.pairsLeftOut > 0) ", ${log.pairsLeftOut} left out because a still was not the reference's moment or was still changing" else "") + ")."
         } else if (gs.none { it.path == PicturePath.OWN }) {
             out += "The own picture was not read, so it was not set against the TextureView's."
         }
-        // which stream is nearest the reference, at each place, on the TextureView (the pictures the app mostly shows)
+        // which stream is nearest the reference, at each place, on the TextureView (the pictures the app mostly shows); the reference's own row is nearest by definition and is left out
         for (place in listOf(PicturePlace.PAGE, PicturePlace.FULL)) {
-            val rows = gs.filter { it.place == place && it.path == PicturePath.TEXTURE && it.used.isNotEmpty() }
-            if (rows.size < 2) continue
-            val best = rows.sortedByDescending { it.ssim }
-            out += "Nearest the reference at the $place (TextureView): " + best.joinToString(", ") { "${it.stream} (likeness ${f(it.ssim, 3)}, edge ${pct(it.sharp)})" } + "."
+            val rows2 = gs.filter { it.place == place && it.path == PicturePath.TEXTURE && it.used.isNotEmpty() && it.stream != log.reference }
+            if (rows2.size < 2) continue
+            val best = rows2.sortedByDescending { it.ssim }
+            out += "Nearest the ${log.reference.ifEmpty { "reference" }} reference at the $place (TextureView): " +
+                best.joinToString(", ") { "${it.stream} (likeness ${f(it.ssim, 3)}, edge ${pct(it.sharp)}, fine ${pct(it.fine)})" } + "."
         }
-        val shownBest = gs.filter { it.path == PicturePath.TEXTURE && it.used.isNotEmpty() }
+        // the streams against the reference, one line a place: the answer to "which quality looks better" in the lines that stood out
+        val shownBest = gs.filter { it.path == PicturePath.TEXTURE && it.used.isNotEmpty() && it.stream != log.reference }
         if (shownBest.isNotEmpty() && log.reference.isNotEmpty()) {
-            summary += "Pictures: nearest the ${log.reference} reference on this screen (TextureView, likeness): " +
-                listOf(PicturePlace.PAGE, PicturePlace.FULL).mapNotNull { pl ->
-                    shownBest.filter { it.place == pl }.maxByOrNull { it.ssim }?.let { "$pl ${it.stream} (${f(it.ssim, 3)})" }
-                }.joinToString(", ") + "."
+            for (place in listOf(PicturePlace.PAGE, PicturePlace.FULL)) {
+                val at = shownBest.filter { it.place == place }
+                if (at.isEmpty()) continue
+                summary += "Pictures at the $place against the ${log.reference} reference (TextureView; edge / fine texture / likeness): " +
+                    at.joinToString(", ") { "${it.stream} ${pct(it.sharp)} / ${pct(it.fine)} / ${f(it.ssim, 3)}" } + "."
+            }
+        }
+        // a stream or path whose mean colour is not the reference's (either picture path)
+        val tinted = gs.filter { (it.colour?.biggest ?: 0.0) > SAME_COLOUR }
+        if (tinted.isNotEmpty()) {
+            summary += "Pictures: colour differs from the ${log.reference.ifEmpty { "reference" }} frame (mean red, green, blue in levels of 255) in " +
+                tinted.joinToString("; ") { "${PicturePath.short(it.path)}, ${it.place}, ${it.stream} ${colourText(it.colour)}" } +
+                ": another colour matrix is the usual cause; the colour tags under 'Streams that played' say what each side was told."
         }
         if (log.kept > 0) out += "Kept ${log.kept} pictures as PNG files in ${log.keptWhere}: the first frame of every stream and picture, to look at (and to send)."
-        out += "Not measured: the plain SurfaceView (the display hardware scales it after the app can read it, so what the screen shows cannot be read); smoothness (how many pictures a second reach the screen: the speed part of the Performance test counts those); colour (brightness only is compared); the picture while it moves."
+        out += "Not measured: the plain SurfaceView (the display hardware scales it after the app can read it, so what the screen shows cannot be read); smoothness (how many pictures a second reach the screen: the speed part of the Performance test counts those); " +
+            "which colour is the right one (the colour columns only say whether two pictures agree; the tags say what each decoder was told); the picture while it moves."
         if (log.notes.isNotEmpty()) {
             out += "Notes:"
             log.notes.take(40).forEach { out += "  - $it" }
@@ -359,6 +482,12 @@ class PictureRun(
     /** the TextureView stills (keys of [key]) that a still of the own picture may be set against: the reference's moment, and steady */
     private val pairable = HashSet<String>()
     private val ideals = HashMap<String, Plane>()
+    /** the reference frames' mean colours, per spot (read with the decoded frame) */
+    private val sourceTint = arrayOfNulls<Rgb>(PerfPictures.SPOTS.size)
+    /** the mean colours of the TextureView stills (keys of [key]), for the own picture's pairs */
+    private val texTints = HashMap<String, Rgb>()
+    /** the streams that did not start, with the reason: not waited for again in this test (a wait costs 20 s) */
+    private val failedWants = HashMap<String, String>()
     private var plan: List<PictureWant> = emptyList()
     private var ascending = true
     private var fails = 0
@@ -412,8 +541,14 @@ class PictureRun(
                 if (place == PicturePlace.FULL) { app.setFull(true); delay(1_500) }
                 for (want in plan) {
                     if (Sys.monoMs() > deadline) { stopped = "ran out of time ($place, ${want.label} and the streams after it were not read)"; break@places }
-                    val fmt = select(want)
-                    if (fmt == null) { log.notes += "${PicturePath.short(path)}, $place: ${want.label} did not start within 20 s"; continue }
+                    if (want.label in failedWants) continue
+                    val sel = select(want)
+                    val fmt = sel.format
+                    if (fmt == null) {
+                        failedWants[want.label] = sel.why
+                        log.notes += "${PicturePath.short(path)}, $place: ${want.label} did not start within 20 s (${sel.why}); it is not tried again in this test"
+                        continue
+                    }
                     val label = "${fmt.height}p ${codecLabel(fmt.codecFamily)}"
                     log.streams.getOrPut(label) { PerfPictures.facts(fmt) }
                     val order = if (ascending) log.positionsMs.indices.toList() else log.positionsMs.indices.reversed()
@@ -428,6 +563,8 @@ class PictureRun(
                             break
                         }
                     }
+                    // what the file and the decoder said about colour, once the first pictures are out (the decoder reports its output format with the first one)
+                    if (label !in log.colours) app.player.playbackStats()?.colour?.takeIf { it.isNotEmpty() }?.let { log.colours[label] = it }
                     if (leftStreams >= 3) { stopped = "three streams could not be read, so the pass was left ($place)"; break@places }
                 }
             }
@@ -440,21 +577,36 @@ class PictureRun(
         }
     }
 
-    /** plays [want] from where the video is (the height pinned) until its first picture, and answers the format that plays; null when it does not within 20 s */
-    private suspend fun select(want: PictureWant): Format? {
+    /** what [select] found: the format that plays, or why none did */
+    private class Selected(val format: Format?, val why: String = "")
+
+    /** plays [want] from where the video is (the height pinned) until its first picture, and answers the format that plays; no format and the reason when it does not within 20 s */
+    private suspend fun select(want: PictureWant): Selected {
         app.playback.playWithCodec(want.codec, want.height)
         val t0 = Sys.monoMs()
+        var playing = ""
+        var buffering = false
+        var drawn = true
         while (Sys.monoMs() - t0 < 20_000) {
             delay(200)
             val st = app.player.state.value
-            if (st.error != null) return null
+            if (st.error != null) return Selected(null, "the player said: " + "${st.error}".take(80))
             val f = app.playback.stream?.video?.firstOrNull { it.itag == st.videoItag } ?: continue
+            playing = "${f.height}p ${codecLabel(f.codecFamily)}"
+            buffering = st.buffering
             if (f.codecFamily == want.codec && f.height == want.height && !st.buffering) {
                 val rendered = app.player.playbackStats()?.rendered ?: 1
-                if (rendered > 0) return f
+                drawn = rendered > 0
+                if (drawn) return Selected(f)
             }
         }
-        return null
+        val offered = app.playback.stream?.video?.filter { it.codecFamily == want.codec && it.indexRange != null }?.map { it.height }?.distinct()?.sorted()
+        return Selected(null, buildString {
+            append(if (playing.isEmpty()) "no video track was chosen" else "$playing played instead")
+            if (buffering) append(", still buffering")
+            if (!drawn) append(", no picture drawn yet")
+            append("; the video offers ${codecLabel(want.codec)} at " + (if (offered.isNullOrEmpty()) "no height" else offered.joinToString(", ") { "${it}p" }))
+        })
     }
 
     /** paused on the frame at [pos]: true when the player showed it (it was not buffering and had drawn a picture since the seek), then a moment for the picture to reach the view */
@@ -519,6 +671,7 @@ class PictureRun(
             val p = src.plane
             if (p != null) {
                 source[k] = p
+                sourceTint[k] = src.tint
                 if (log.reference.isEmpty()) log.reference = label
                 else if (label != log.reference) log.notes += "frame ${k + 1}: the reference is the $label's decoded frame (the ${log.reference}'s could not be read)"
                 if (keep && k == 0) save(tmp, "reference $label, decoded frame (${p.w}x${p.h})")
@@ -533,18 +686,19 @@ class PictureRun(
         fails = 0
         log.views.getOrPut("${PicturePath.short(path)} $place") { "${p.w}x${p.h}, ${g.view}" }
         if (keep && k == 0) save(tmp, "${PicturePath.short(path)}, $place, $label")
-        val shot = measure(path, place, label, k, p, steady)
+        val shot = measure(path, place, label, k, p, steady, g.tint)
         log.shots += shot
         // a still is set against the other path's only when both are steady and, where there is a reference, its moment
         val ok = !shot.unsteady && shot.sameMoment != false
         if (path == PicturePath.TEXTURE) {
             val kk = key(place, label, k)
             withContext(Sys.IO) { runCatching { put(kk, p) } }
+            g.tint?.let { texTints[kk] = it }
             if (ok) pairable += kk
-        } else pair(place, label, k, p, ok)
+        } else pair(place, label, k, p, g.tint, ok)
     }
 
-    private suspend fun measure(path: String, place: String, label: String, k: Int, p: Plane, steady: Boolean): PictureShot = withContext(kotlinx.coroutines.Dispatchers.Default) {
+    private suspend fun measure(path: String, place: String, label: String, k: Int, p: Plane, steady: Boolean, tint: Rgb?): PictureShot = withContext(kotlinx.coroutines.Dispatchers.Default) {
         val shown = "${p.w}x${p.h}"
         val ref = ideal(place, k, p.w, p.h)
         val d = PictureMetrics.detail(p)
@@ -552,11 +706,14 @@ class PictureRun(
         val moment = PictureMetrics.coarseSsim(p, ref)
         if (moment < PictureMetrics.SAME_MOMENT) return@withContext PictureShot(path, place, label, k, shown, d, sameMoment = false, moment = moment, unsteady = !steady)
         val m = PictureMetrics.measure(p, ref)
-        PictureShot(path, place, label, k, shown, d, m.sharpness, m.ssim, m.psnr, true, moment, !steady)
+        // the reference frame's own mean colour (read with its decoded frame): a still of the same moment has the same colours unless another matrix was used
+        val src = sourceTint[k]
+        val colour = if (tint != null && src != null && !tint.isNaN && !src.isNaN) tint - src else null
+        PictureShot(path, place, label, k, shown, d, m.sharpness, m.ssim, m.psnr, true, moment, !steady, m.fineness, colour)
     }
 
     /** the own picture's still against the TextureView's of the same stream, place and frame, when the first pass left one of the same size */
-    private suspend fun pair(place: String, label: String, k: Int, own: Plane, ownOk: Boolean) {
+    private suspend fun pair(place: String, label: String, k: Int, own: Plane, ownTint: Rgb?, ownOk: Boolean) {
         val kk = key(place, label, k)
         val tex = withContext(Sys.IO) { get(kk) } ?: return
         if (!ownOk || kk !in pairable) { log.pairsLeftOut++; return }
@@ -568,7 +725,9 @@ class PictureRun(
             var worst = 0
             for (i in own.v.indices) worst = maxOf(worst, abs((own.v[i].toInt() and 0xFF) - (tex.v[i].toInt() and 0xFF)))
             val edge = PictureMetrics.sharpness(own, tex)
-            PicturePair(place, label, k, PictureMetrics.ssim(own, tex), PictureMetrics.psnr(own, tex), edge, PictureMetrics.meanAbsDiff(own, tex), worst)
+            val texTint = texTints[kk]
+            val colour = if (ownTint != null && texTint != null && !ownTint.isNaN && !texTint.isNaN) ownTint - texTint else null
+            PicturePair(place, label, k, PictureMetrics.ssim(own, tex), PictureMetrics.psnr(own, tex), edge, PictureMetrics.meanAbsDiff(own, tex), worst, PictureMetrics.fineness(own, tex), colour)
         }
         log.pairs += pr
     }

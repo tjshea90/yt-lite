@@ -216,8 +216,8 @@ class PerfTest(private val app: AppState) {
      * the picture can reach the screen that a still can be read from; the first also reads the reference's decoded frames, the second is set against the first's stills.
      */
     private fun pictureSteps(): List<PerfStep> = listOf(
-        PerfStep("Pictures: the sharper video picture (TextureView), video page and full screen (about 2 minutes)", 480_000) { picturePass(PicturePath.TEXTURE) },
-        PerfStep("Pictures: the own sharp picture, video page and full screen (about 2 minutes)", 480_000) { picturePass(PicturePath.OWN) },
+        PerfStep("Pictures: the sharper video picture (TextureView), video page and full screen (about 3 minutes)", 480_000) { picturePass(PicturePath.TEXTURE) },
+        PerfStep("Pictures: the own sharp picture, video page and full screen (about 3 minutes)", 480_000) { picturePass(PicturePath.OWN) },
     )
 
     private suspend fun picturePass(path: String) {
