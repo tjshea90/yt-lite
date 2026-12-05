@@ -118,7 +118,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         if (!on) { glBroken = false; glReason = ""; if (glViews.isEmpty()) releaseGl() }
     }
     /** the renderer: null when it is not wanted, not started yet or given up on (main thread) */
-    private var gl: GlPicture? = null
+    @Volatile private var gl: GlPicture? = null
     private var glBroken = false
     /** why the renderer was given up on in this run ("" = it was not); the video then plays on a plain SurfaceView */
     @Volatile private var glReason = ""
@@ -214,8 +214,6 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     /** what the stream's own colour tags and the decoder's output format say about the colours of the video loaded last, in words ([ColourTags]); the picture test prints them */
     @Volatile private var statColourFile = ""
     @Volatile private var statColourDecoder = ""
-    /** the codec (MIME type) of the video stream the player was fed last; null after a load (main thread) */
-    private var lastMime: String? = null
     @Volatile private var statDropped = 0
     @Volatile private var statSurface = ""
     // for the performance test (PerfTest.kt): what the player and its decoder counted for the video loaded last. Written on the main thread
@@ -456,7 +454,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     .setEventListener(eventListener)
                     .setMaxDroppedFramesToNotify(50),
                 even, { glOutput },
-                { f -> statColourDecoder = colourOfOutput(f) },
+                // a codec has told its output format: no picture of an older stream is left in the queue (the old codec was drained and released first) and none of this one
+                // has been released yet, so this is the moment for the renderer's fresh texture (GlPicture.newTexture; the slip of the 1.14.x reports was VP9 then H.264)
+                { f -> statColourDecoder = colourOfOutput(f); if (glOutput) gl?.newTexture() },
             )
         }
         override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink =
@@ -737,10 +737,6 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 statDecoder = "$decoderName (started in $initializationDurationMs ms)"
             }
             override fun onVideoInputFormatChanged(t: AnalyticsListener.EventTime, format: androidx.media3.common.Format, decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?) {
-                // another codec inside one video (the quality menu, the picture test): the renderer's texture is made anew, as at a load
-                val mime = format.sampleMimeType
-                if (lastMime != null && mime != lastMime) gl?.newTexture()
-                lastMime = mime
                 statColourFile = ColourTags.file(format.colorInfo?.colorSpace, format.colorInfo?.colorRange, format.colorInfo?.colorTransfer)
                 statFormat = (format.sampleMimeType?.substringAfter('/') ?: "?") + " " + format.width + "x" + format.height +
                     (if (format.frameRate > 0f) " at " + format.frameRate.toInt() + " fps" else "") + (if (format.bitrate > 0) ", " + format.bitrate / 1000 + " kbit/s" else "")
@@ -828,9 +824,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         opts = o
         statDropped = 0; statDecoder = ""; statFormat = ""; statColourFile = ""; statColourDecoder = ""
         statCounters = null; glBase = 0; statFirstPicture = 0L; statStalls = 0; statStallMs = 0L; stallStart = 0L; statVideoId = s.id
-        // (the video before may have been another codec of the same size: the renderer gets a fresh texture, see GlPicture.newTexture)
-        lastMime = null
-        gl?.let { it.stats.reset(android.os.SystemClock.elapsedRealtime()); it.forget(); it.newTexture() }
+        gl?.let { it.stats.reset(android.os.SystemClock.elapsedRealtime()); it.forget() }
         caption = o.captions
         translateTo = if (o.captions != null && o.captionLang != null && o.captions.lang.substringBefore('-') != o.captionLang) o.captionLang else null
         loadedCaption = caption ?: o.standbyCaption

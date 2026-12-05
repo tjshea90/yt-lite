@@ -495,7 +495,7 @@ private fun SettingsRows(
         r.row("player", tr("Most replayed") + " heatmap") { Toggle(tr("Most replayed"), tr("A wave over the seek bar shows the parts people watch again"), s.heatmap) { b -> set { it.copy(heatmap = b) } } }
         if (android && !TV) r.row("player", tr("Ambient mode")) {
             Toggle(tr("Ambient mode"), tr("In the dark theme, the video's colours glow softly around it") +
-                if (s.glPicture && app.player.canGlPicture) " " + tr("(not shown while the sharp video picture is on: the glow redraws the whole window for every video frame and would cost the video its smoothness)") else "", s.ambient) { b -> set { it.copy(ambient = b) } }
+                if (s.glPicture && app.player.canGlPicture) " " + tr("(not shown while the sharp video picture is on: the glow was never tried with it, and this tablet has no drawing time to spare)") else "", s.ambient) { b -> set { it.copy(ambient = b) } }
             if (!TOUCH && !TV)
                 Toggle(tr("Theater mode"), tr("The video across the window, everything else under it (T)"), s.theater) { b -> set { it.copy(theater = b) } }
         }

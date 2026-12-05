@@ -391,12 +391,13 @@ internal class GlPicture(private val dir: File, private val onFailed: (GlPicture
     }
 
     /**
-     * A fresh external texture for the SurfaceTexture, made on the renderer's thread (where the pictures are taken, so none is taken half way): asked for when a video
-     * is loaded and when the codec of the stream changes. Why (1.14.0 to 1.14.2 picture reports, tuning doc 15): three times in three reports the first H.264 picture
+     * A fresh external texture for the SurfaceTexture, made on the renderer's thread (where the pictures are taken, so none is taken half way): asked for each time a
+     * decoder reports its output format, which is after the codec before it was drained and released and before the new one has released a picture. Why (1.14.0 to 1.14.2 picture reports, tuning doc 15): three times in three reports the first H.264 picture
      * after a VP9 stream of the SAME size was drawn with the VP9 stream's colours (about +4 red, +4.5 green of 255 off) while the window path never was; the renderer
      * and its one texture lived through the whole run, a different size cured it. The reading (INF): the driver keeps how it converts the picture with the texture
-     * object while the buffers keep their size and format; a new texture object has nothing to keep. Any failure counts like a drawing error (three in a row end the
-     * renderer and the video goes on a plain SurfaceView, as for every other error here).
+     * object while the buffers keep their size and format; a new texture object that is first given the OLD picture would keep it just the same, so the old
+     * picture is let go too (see [renewTexture]). A failure while detaching or attaching ends the renderer at once (the SurfaceTexture is then without a texture); a
+     * failure after that counts like a drawing error (three in a row end the renderer and the video goes on a plain SurfaceView, as for every other error here).
      */
     fun newTexture() {
         val h = handler ?: return
@@ -407,20 +408,39 @@ internal class GlPicture(private val dir: File, private val onFailed: (GlPicture
         }
     }
 
-    /** (on the renderer's thread, its context current) detach the SurfaceTexture, which deletes the old texture object, and attach it to a new one; the last picture stays the current buffer, so a paused video still shows */
+    /**
+     * (on the renderer's thread, its context current) detach the SurfaceTexture, which deletes the old texture object, and attach it to a new one. Android 10's
+     * GLConsumer::attachToContext binds the CURRENT buffer (the old stream's last picture) to the new texture, which would hand the new texture the very state it is
+     * made to lose, so releaseTexImage() follows: it gives that buffer back to the decoder's queue and binds the 1x1 stand-in the system keeps for it, and the next
+     * real picture is then the first image of a new kind this texture sees (read in GLConsumer.cpp, android-10.0.0_r47; not run on the tablet). The picture on the
+     * screen stays (the window is not touched); [haveFrame] is off so a redraw does not draw the stand-in. The marker (class comment) is up meanwhile: a driver that
+     * stops the app in these calls finds the renderer switched off at the next start, and now that it is on by default that matters on every video.
+     */
     private fun renewTexture() {
         val s = st ?: return
-        s.detachFromGLContext()
-        val ids = IntArray(1)
-        GLES20.glGenTextures(1, ids, 0)
-        s.attachToGLContext(ids[0])
-        tex = ids[0]
-        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, tex)
-        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
-        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
-        checkGl("making a new texture")
+        val mine = !guardOn
+        if (mine) guard(true)
+        try {
+            while (GLES20.glGetError() != GLES20.GL_NO_ERROR) { /* an old error is not this texture's */ }
+            val ids = IntArray(1)
+            try {
+                s.detachFromGLContext()
+                GLES20.glGenTextures(1, ids, 0)
+                s.attachToGLContext(ids[0])
+            } catch (e: Throwable) {
+                // (the SurfaceTexture has no texture now: nothing more can be taken from the decoder through it)
+                stats.error(); fail("new texture: " + describe(e)); return
+            }
+            tex = ids[0]
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, tex)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            // (a failure here leaves the fresh texture with the old picture bound: still better than none, and not an error of the renderer)
+            runCatching { s.releaseTexImage(); haveFrame = false }.onFailure { stats.error() }
+            checkGl("making a new texture")
+        } finally { if (mine) guard(false) }
     }
 
     /** it stopped working: the window's EGL surface is let go (the plain picture needs the Surface free), then [onFailed] is told once, on the main thread */
