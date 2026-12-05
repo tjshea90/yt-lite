@@ -6,6 +6,7 @@ import kotlin.math.ceil
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -239,7 +240,7 @@ object PictureMetrics {
 
     /** the likeness of two pictures that may differ in size, judged at 160 pixels wide: fine detail is gone, what is left is where things are */
     fun coarseSsim(a: Plane, b: Plane): Double {
-        val h = max(8, Math.round(COARSE_W.toDouble() * a.h / a.w).toInt())
+        val h = max(8, (COARSE_W.toDouble() * a.h / a.w).roundToInt())
         return ssim(resize(a, COARSE_W, h), resize(b, COARSE_W, h))
     }
 
