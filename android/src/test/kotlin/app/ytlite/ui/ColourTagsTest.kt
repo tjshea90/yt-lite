@@ -13,15 +13,15 @@ class ColourTagsTest {
 
     @Test fun a_file_tagged_bt709_limited_sdr() {
         // C.COLOR_SPACE_BT709 = 1, C.COLOR_RANGE_LIMITED = 2, C.COLOR_TRANSFER_SDR = 3
-        assertEquals("BT.709, limited range, SDR", ColourTags.file(1, 2, 3))
-        assertEquals("BT.601, full range, sRGB curve", ColourTags.file(2, 1, 2))
-        assertEquals("BT.2020, limited range, PQ (HDR)", ColourTags.file(6, 2, 6))
+        assertEquals("primaries BT.709, limited range, SDR", ColourTags.file(1, 2, 3))
+        assertEquals("primaries BT.601, full range, sRGB curve", ColourTags.file(2, 1, 2))
+        assertEquals("primaries BT.2020, limited range, PQ (HDR)", ColourTags.file(6, 2, 6))
     }
 
     @Test fun a_file_that_says_only_part_of_it_names_the_missing_part() {
-        assertEquals("BT.709, no range, no transfer", ColourTags.file(1, null, null))
-        assertEquals("no matrix, limited range, SDR", ColourTags.file(null, 2, 3))
-        assertEquals("matrix 9, range 7, transfer 42", ColourTags.file(9, 7, 42))
+        assertEquals("primaries BT.709, no range, no transfer", ColourTags.file(1, null, null))
+        assertEquals("no primaries, limited range, SDR", ColourTags.file(null, 2, 3))
+        assertEquals("primaries code 9, range 7, transfer 42", ColourTags.file(9, 7, 42))
     }
 
     @Test fun the_decoder_has_two_bt601_standards() {
@@ -31,11 +31,15 @@ class ColourTagsTest {
         assertEquals("BT.601 (525 lines), full range, SDR", ColourTags.decoder(4, 1, 3))
         assertEquals("none reported", ColourTags.decoder(null, null, null))
         assertEquals("BT.709, no range, no transfer", ColourTags.decoder(1, null, null))
+        // a decoder that says 0 (unspecified) says nothing: the same words as no key at all
+        assertEquals("none reported", ColourTags.decoder(0, 0, 0))
+        assertEquals("no standard, limited range, SDR", ColourTags.decoder(0, 2, 3))
+        assertEquals("standard 9, no range, no transfer", ColourTags.decoder(9, null, null))
     }
 
     @Test fun both_sides_go_on_one_line_and_a_side_not_heard_from_is_a_question_mark() {
         assertEquals("", ColourTags.both("", ""))
-        assertEquals("file: BT.709, limited range, SDR; decoder: none reported", ColourTags.both("BT.709, limited range, SDR", "none reported"))
+        assertEquals("file: primaries BT.709, limited range, SDR; decoder: none reported", ColourTags.both("primaries BT.709, limited range, SDR", "none reported"))
         assertEquals("file: no colour tags; decoder: ?", ColourTags.both("no colour tags", ""))
         assertEquals("file: ?; decoder: BT.601 (625 lines), limited range, SDR", ColourTags.both("", "BT.601 (625 lines), limited range, SDR"))
     }
