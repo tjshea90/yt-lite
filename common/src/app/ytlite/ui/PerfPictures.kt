@@ -71,6 +71,8 @@ class PictureShot(
     val fine: Double = Double.NaN,
     /** the still's mean red, green and blue minus the reference frame's, in levels of 255 (the reference's moment only); null: no reference, not its moment, or colour not read */
     val colour: Rgb? = null,
+    /** the stream the pass showed just before this one ("" for the first): a colour that follows the stream before it is state left behind, not the stream's */
+    val after: String = "",
 )
 
 /** the own picture's still against the TextureView's of the same stream, frame and place (same size) */
@@ -88,7 +90,12 @@ class PicturePair(
     val fine: Double = Double.NaN,
     /** the own picture's mean red, green and blue minus the TextureView's, in levels of 255; null when colour was not read */
     val colour: Rgb? = null,
+    /** the stream the own pass showed just before this one ("" for the first) */
+    val after: String = "",
 )
+
+/** what the file (primaries, range, transfer) and the decoder (standard, range, transfer) said about colour while [stream] was shown on [path] at [place]: [ColourTags.both]'s line */
+class StreamColour(val path: String, val place: String, val stream: String, val tags: String)
 
 /** everything the picture comparison learned; [PerfPictures.text] tells it */
 class PictureLog {
@@ -101,8 +108,8 @@ class PictureLog {
     var reference = ""
     /** what each stream that played was: label to a line of facts */
     val streams = LinkedHashMap<String, String>()
-    /** what the stream's file and its decoder said about colour (matrix, range, transfer): label to the line [ColourTags.both] makes */
-    val colours = LinkedHashMap<String, String>()
+    /** what each stream's file and decoder said about colour while it was shown, per picture path and place (one entry for each stream shown) */
+    val colours = ArrayList<StreamColour>()
     /** the size of the stills of each place, per path: "own picture video page" to "600x338, view 600x338, surface 600x338" */
     val views = LinkedHashMap<String, String>()
     val shots = ArrayList<PictureShot>()
@@ -143,6 +150,12 @@ object PerfPictures {
      * differ by a few tenths.
      */
     const val SAME_COLOUR = 1.0
+
+    /**
+     * the own picture's pixels are the TextureView's to within about a level (48.1 dB is a mean square error of 1) at this PSNR or more, the middle of a row's frames; a first guess.
+     * Likeness (SSIM) alone let the 1.14.0 report call a row with 42.9 dB the same as its neighbours' 52 to 60 dB.
+     */
+    const val SAME_PSNR = 48.0
 
     private fun f(x: Double, n: Int): String = if (x.isNaN()) "-" else String.format(Locale.ROOT, "%.${n}f", x)
     private fun pct(x: Double): String = if (x.isNaN()) "-" else String.format(Locale.ROOT, "%.0f", x * 100) + " %"
@@ -234,7 +247,9 @@ object PerfPictures {
         val ssim: Double get() = PictureMetrics.median(used.map { it.ssim })
         val psnr: Double get() = PictureMetrics.median(used.map { it.psnr })
         val detail: Double get() = PictureMetrics.median(shots.map { it.detail })
-        val colour: Rgb? get() = medianRgb(used.mapNotNull { it.colour })
+        /** the middle colour difference of the stills that were the reference's moment, whether or not the reference had an edge to compare (a flat frame has the cleanest colour) */
+        val colour: Rgb? get() = medianRgb(shots.filter { it.sameMoment == true }.mapNotNull { it.colour })
+        val after: String get() = shots.firstOrNull { it.after.isNotEmpty() }?.after ?: ""
     }
 
     private fun groups(log: PictureLog): List<Group> {
@@ -266,8 +281,13 @@ object PerfPictures {
     class PairRow(
         val place: String, val stream: String, val n: Int, val ssimMedian: Double, val ssimLowest: Double, val psnrMedian: Double,
         val edgeMedian: Double, val edgeLowest: Double, val edgeHighest: Double, val fineMedian: Double, val meanDiff: Double, val maxDiff: Int,
-        /** the middle of the pairs' colour differences, own minus TextureView; null when colour was not read */
+        /**
+         * the colour difference (own minus TextureView) of the frame where it was LARGEST, not the middle of the frames: a matrix error is the larger the more colourful the
+         * frame (none in a grey one), so a middle over three frames can read zero; null when colour was not read
+         */
         val colour: Rgb?,
+        /** the stream the own pass showed just before this one ("" for the first or when unknown) */
+        val after: String = "",
     ) {
         val colourDiffers: Boolean get() = colour != null && colour.biggest > SAME_COLOUR
     }
@@ -281,34 +301,55 @@ object PerfPictures {
             PairRow(
                 k.first, k.second, v.size, PictureMetrics.median(v.map { it.ssim }), v.minOf { it.ssim }, PictureMetrics.median(v.map { it.psnr }),
                 PictureMetrics.median(edges), edges.minOrNull() ?: Double.NaN, edges.maxOrNull() ?: Double.NaN, PictureMetrics.median(v.map { it.fine }),
-                PictureMetrics.median(v.map { it.meanDiff }), v.maxOf { it.maxDiff }, medianRgb(v.mapNotNull { it.colour }),
+                PictureMetrics.median(v.map { it.meanDiff }), v.maxOf { it.maxDiff }, v.mapNotNull { it.colour }.filter { !it.isNaN }.maxByOrNull { it.biggest },
+                v.firstOrNull { it.after.isNotEmpty() }?.after ?: "",
             )
         }
     }
 
-    /** one row's verdict in a few words: colour first (it is the one a brightness measure misses), then edge, fine texture and likeness */
-    fun rowVerdict(r: PairRow): String {
+    /** why a row's brightness or sharpness is not the TextureView's, in a few words: edge, fine texture, then (when those agree) the pixels themselves; empty when it is the same */
+    private fun sharpBits(r: PairRow): List<String> {
         val bits = ArrayList<String>()
-        if (r.colourDiffers) bits += "colour differs"
         val edgeOk = r.edgeMedian.isNaN() || abs(r.edgeMedian - 1.0) <= SAME_EDGE
         val fineOk = r.fineMedian.isNaN() || abs(r.fineMedian - 1.0) <= SAME_FINE
         if (!r.edgeMedian.isNaN() && r.edgeMedian < 1.0 - SAME_EDGE) bits += "softer edge"
         if (!r.edgeMedian.isNaN() && r.edgeMedian > 1.0 + SAME_EDGE) bits += "more edge"
         if (!r.fineMedian.isNaN() && r.fineMedian < 1.0 - SAME_FINE) bits += "less fine texture"
         if (!r.fineMedian.isNaN() && r.fineMedian > 1.0 + SAME_FINE) bits += "more fine texture"
-        if (r.ssimMedian < SAME_SSIM && edgeOk && fineOk && !r.colourDiffers) bits += "not the same picture"
+        // a colour difference moves the pixels too and has its own words
+        if (edgeOk && fineOk && !r.colourDiffers) {
+            if (r.ssimMedian < SAME_SSIM) bits += "not the same picture"
+            else if (r.psnrMedian < SAME_PSNR) bits += "pixels differ by more than about a level (${f(r.psnrMedian, 1)} dB)"
+        }
+        return bits
+    }
+
+    /** why a row is not the same in brightness and sharpness; null when it is (colour is [colourVerdict]'s) */
+    fun rowSharp(r: PairRow): String? = sharpBits(r).joinToString(", ").ifEmpty { null }
+
+    /** one row's verdict in a few words: colour first (it is the one a brightness measure misses), then [sharpBits] */
+    fun rowVerdict(r: PairRow): String {
+        val bits = ArrayList<String>()
+        if (r.colourDiffers) bits += "colour differs" + (if (r.after.isNotEmpty()) " (shown right after ${r.after})" else "")
+        bits += sharpBits(r)
         return if (bits.isEmpty()) (if (r.edgeMedian.isNaN()) "same (flat frames: no edge to compare)" else "same") else bits.joinToString(", ")
     }
 
-    /** the verdict on the own picture against the TextureView in brightness and sharpness, in words that claim no more than a still holds ([colourVerdict] says the rest) */
-    fun pairVerdict(s: PairSummary): String {
+    /** whether the middle of all pairs is the same picture (the first branch of [pairVerdict]) */
+    private fun middleSame(s: PairSummary): Boolean =
+        s.ssimMedian >= SAME_SSIM && abs(s.edgeMedian - 1.0) <= SAME_EDGE && (s.fineMedian.isNaN() || abs(s.fineMedian - 1.0) <= SAME_FINE)
+
+    /**
+     * the verdict on the own picture against the TextureView in brightness and sharpness, from the middle of all pairs, in words that claim no more than a still holds
+     * ([colourVerdict] says the rest); [colourRead]: colour was read, so "it is colour" is a thing to look at below
+     */
+    fun pairVerdict(s: PairSummary, colourRead: Boolean = true): String {
         val fineOk = s.fineMedian.isNaN() || abs(s.fineMedian - 1.0) <= SAME_FINE
-        val same = s.ssimMedian >= SAME_SSIM && abs(s.edgeMedian - 1.0) <= SAME_EDGE && fineOk
         val fineText = if (s.fineMedian.isNaN()) "" else " and ${pct1(s.fineMedian)} of its fine texture"
         return when {
             s.edgeMedian.isNaN() -> "In these stills there was no edge to compare (the frames were flat), so the own picture could not be called sharper or softer than the TextureView's (likeness ${f(s.ssimMedian, 4)})."
-            same -> "In these stills the own picture and the TextureView's are the same picture in brightness (likeness ${f(s.ssimMedian, 4)}, the own one has ${pct1(s.edgeMedian)} of the TextureView's edge$fineText): " +
-                "if the own one looks different to your eye, it is colour (see below) or something a still does not hold (smoothness, the moment a picture is shown)."
+            middleSame(s) -> "In these stills the own picture and the TextureView's are the same picture in brightness (likeness ${f(s.ssimMedian, 4)}, the own one has ${pct1(s.edgeMedian)} of the TextureView's edge$fineText): " +
+                "if the own one looks different to your eye, it is " + (if (colourRead) "colour (see below) or " else "") + "something a still does not hold (smoothness, the moment a picture is shown)."
             s.edgeMedian < 1.0 - SAME_EDGE -> "In these stills the own picture has less edge than the TextureView's (${pct1(s.edgeMedian)} of it, middle of ${s.n} pairs): it is softer."
             s.edgeMedian > 1.0 + SAME_EDGE -> "In these stills the own picture has more edge than the TextureView's (${pct1(s.edgeMedian)} of it, middle of ${s.n} pairs): sharper, or noisier (a measure of edge cannot tell the two apart)."
             s.edgeMedian in (1.0 - SAME_EDGE)..(1.0 + SAME_EDGE) && !fineOk -> "In these stills the own picture has as much edge as the TextureView's (${pct1(s.edgeMedian)}) but ${if (s.fineMedian < 1.0) "less" else "more"} fine texture " +
@@ -318,18 +359,34 @@ object PerfPictures {
         }
     }
 
-    /** the verdict on colour: the rows whose own picture has other mean red, green or blue than the TextureView's by more than [SAME_COLOUR] levels; null when colour was not read */
+    /**
+     * the verdict that goes to "What stood out": [pairVerdict] of the middle of all pairs, unless a row contradicts it: a middle that says "the same picture" cannot stand over a
+     * row that is not (the 1.14.0 report hid its one odd row behind a middle of 18 pairs), so the rows that differ are named instead
+     */
+    fun pairHeadline(s: PairSummary, rows: List<PairRow>): String {
+        val odd = rows.filter { rowSharp(it) != null }
+        val colourRead = rows.any { it.colour != null }
+        if (odd.isEmpty() || !middleSame(s)) return pairVerdict(s, colourRead)
+        return "In ${odd.size} of ${rows.size} rows (stream and place) the own picture is NOT the TextureView's in brightness or sharpness, although the middle of all ${s.n} pairs says it is: " +
+            odd.joinToString("; ") { "${it.place}, ${it.stream}: ${rowSharp(it)}" } + ". In the other rows it is the same picture in brightness."
+    }
+
+    /**
+     * the verdict on colour: the rows whose own picture has other mean red, green or blue than the TextureView's by more than [SAME_COLOUR] levels in at least one frame; null
+     * when colour was not read. It says what was measured and what could explain it, not which matrix was used: the numbers do not know.
+     */
     fun colourVerdict(rows: List<PairRow>): String? {
         val known = rows.filter { it.colour != null && !it.colour.isNaN }
         if (known.isEmpty()) return null
         val off = known.filter { it.colourDiffers }
         if (off.isEmpty()) {
             val worst = known.maxOf { it.colour!!.biggest }
-            return "In every stream and place the own picture's mean red, green and blue are the TextureView's to within ${f(worst, 1)} levels of 255 (the limit is ${f(SAME_COLOUR, 1)}): the colours agree."
+            return "In every stream and place, in every frame, the own picture's mean red, green and blue are the TextureView's to within ${f(worst, 1)} levels of 255 (the limit is ${f(SAME_COLOUR, 1)}): the colours agree."
         }
-        return "The own picture's colours differ from the TextureView's by more than ${f(SAME_COLOUR, 1)} level of 255 in ${off.size} of ${known.size} rows (own minus TextureView, red green blue): " +
-            off.joinToString("; ") { "${it.place}, ${it.stream}: ${colourText(it.colour)}" } + ". A shift of this kind is what another colour matrix (BT.601 against BT.709) makes; " +
-            "the colour tags in 'Streams that played' say what the file and the decoder were told. Which of the two pictures has the right colours cannot be told from a still."
+        return "The own picture's colours differ from the TextureView's by more than ${f(SAME_COLOUR, 1)} level of 255 in ${off.size} of ${known.size} rows (own minus TextureView, red green blue, the frame where it was largest): " +
+            off.joinToString("; ") { "${it.place}, ${it.stream}: ${colourText(it.colour)}" + (if (it.after.isNotEmpty()) " (shown right after ${it.after})" else "") } + ". " +
+            "The numbers do not say why. A shift that grows with how colourful the frame is (none in grey) is what another colour matrix or range makes; the colour tags say what the file and the decoder were told, " +
+            "and the rows that agree show whether the stream is the cause (it would differ in both pictures) or the own renderer. Which of the two pictures has the right colours cannot be told from a still."
     }
 
     // ------------------------------------------------------------------------------------------------ the text
@@ -361,8 +418,18 @@ object PerfPictures {
             out += "There was no reference (the decoded frame of the best stream could not be read), so only the own picture against the TextureView can be compared."
         }
         if (log.streams.isNotEmpty()) {
-            out += "Streams that played (and what the file and the decoder said about colour):"
-            log.streams.forEach { (label, facts) -> out += "  $label: $facts" + (log.colours[label]?.let { "; colour tags, $it" } ?: "") }
+            out += "Streams that played:"
+            log.streams.forEach { (label, facts) -> out += "  $label: $facts" }
+        }
+        if (log.colours.isNotEmpty()) {
+            out += "Colour tags (the file's colour primaries, range and transfer as Media3 reads them, not its matrix coefficients; the decoder's standard, range and transfer):"
+            for ((label, entries) in log.colours.groupBy { it.stream }) {
+                val byTags = entries.groupBy { it.tags }
+                for ((tags, at) in byTags) {
+                    val where = if (byTags.size == 1) (if (at.size == 1) "1 reading" else "${at.size} readings, all the same") else at.joinToString(", ") { "${PicturePath.short(it.path)} ${it.place}" }
+                    out += "  $label: $tags ($where)"
+                }
+            }
         }
         if (log.views.isNotEmpty()) {
             out += "Size of the stills (the view; for the own picture also the surface its pictures are drawn on):"
@@ -403,10 +470,11 @@ object PerfPictures {
         val rows = pairRows(log.pairs)
         out += ""
         if (ps != null) {
-            out += "Own sharp picture against the TextureView (same stream, frame and place, ${ps.n} pairs): likeness ${f(ps.ssimMedian, 4)} in the middle (lowest ${f(ps.ssimLowest, 4)}), PSNR ${f(ps.psnrMedian, 1)} dB, " +
+            out += "Own sharp picture against the TextureView (same stream, frame and place, ${ps.n} ${if (ps.n == 1) "pair" else "pairs"}): likeness ${f(ps.ssimMedian, 4)} in the middle (lowest ${f(ps.ssimLowest, 4)}), PSNR ${f(ps.psnrMedian, 1)} dB, " +
                 "edge of the own picture ${pct1(ps.edgeMedian)} of the TextureView's (${pct1(ps.edgeLowest)} to ${pct1(ps.edgeHighest)}), fine texture ${pct1(ps.fineMedian)} of it, " +
                 "pixels differ by ${f(ps.meanDiff, 2)} levels on average and ${ps.maxDiff} at most."
-            out += pairVerdict(ps)
+            val headline = pairHeadline(ps, rows)
+            out += headline
             val cv = colourVerdict(rows)
             if (cv != null) out += "Colour: $cv"
             // one line a stream and place: a middle over all of them hides the one row that differs (1.14.0 hid a colour matrix this way)
@@ -418,7 +486,7 @@ object PerfPictures {
                 }
             }
             if (log.pairsLeftOut > 0) out += "${log.pairsLeftOut} more pairs were left out of this: one of the two stills was not the reference's moment or was still changing."
-            summary += "Pictures: " + pairVerdict(ps)
+            summary += "Pictures: " + headline
             if (cv != null) summary += "Pictures: colour of the own picture against the TextureView's: $cv"
         } else if (gs.any { it.path == PicturePath.OWN } && gs.any { it.path == PicturePath.TEXTURE }) {
             out += "The own picture could not be set against the TextureView's (no pair of stills of the same size" + (if (log.pairsLeftOut > 0) ", ${log.pairsLeftOut} left out because a still was not the reference's moment or was still changing" else "") + ")."
@@ -446,9 +514,9 @@ object PerfPictures {
         // a stream or path whose mean colour is not the reference's (either picture path)
         val tinted = gs.filter { (it.colour?.biggest ?: 0.0) > SAME_COLOUR }
         if (tinted.isNotEmpty()) {
-            summary += "Pictures: colour differs from the ${log.reference.ifEmpty { "reference" }} frame (mean red, green, blue in levels of 255) in " +
-                tinted.joinToString("; ") { "${PicturePath.short(it.path)}, ${it.place}, ${it.stream} ${colourText(it.colour)}" } +
-                ": another colour matrix is the usual cause; the colour tags under 'Streams that played' say what each side was told."
+            summary += "Pictures: colour differs from the ${log.reference.ifEmpty { "reference" }} frame (mean red, green, blue in levels of 255, the middle of the frames) in " +
+                tinted.joinToString("; ") { "${PicturePath.short(it.path)}, ${it.place}, ${it.stream} ${colourText(it.colour)}" + (it.after.takeIf { a -> a.isNotEmpty() }?.let { a -> " (shown right after $a)" } ?: "") } +
+                ". The numbers do not say why: the colour tags above say what the file and the decoder were told of each stream."
         }
         if (log.kept > 0) out += "Kept ${log.kept} pictures as PNG files in ${log.keptWhere}: the first frame of every stream and picture, to look at (and to send)."
         out += "Not measured: the plain SurfaceView (the display hardware scales it after the app can read it, so what the screen shows cannot be read); smoothness (how many pictures a second reach the screen: the speed part of the Performance test counts those); " +
