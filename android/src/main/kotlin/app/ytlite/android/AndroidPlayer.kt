@@ -438,6 +438,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             return Grabbed(bmp, "TextureView", "$where, read at ${w}x$h")
         }
         val own = glViews.firstOrNull { it.player === pv }
+        // the renderer stopped (glFailed): its view is still there, but the video now goes to that SurfaceView straight from the decoder, so a copy of it is NOT the own picture
+        if (own != null && gl == null) return Grabbed(from = "own renderer", error = "the own renderer has stopped (${glReason.ifEmpty { "no reason given" }}), the video is on a plain SurfaceView")
         val sv = own?.sv ?: (pv.videoSurfaceView as? SurfaceView) ?: return Grabbed(error = "the video view has no surface to read")
         val from = if (own != null) "own renderer" else "SurfaceView"
         val frame = sv.holder.surfaceFrame

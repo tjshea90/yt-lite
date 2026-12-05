@@ -11,7 +11,7 @@ import org.junit.Test
 /** What the picture comparison plays and what its report says (PerfPictures.kt); the driver that reads the stills is not run here (no tablet), the numbers are made by PictureMetrics (PictureMetricsTest). */
 class PerfPicturesTest {
     private fun fmt(itag: Int, codecs: String, h: Int, fps: Int = 30, mime: String = "video/mp4") =
-        Format(itag, "https://x/$itag", mime, codecs, width = h * 16 / 9, height = h, fps = fps, bitrate = h * 3000)
+        Format(itag, "https://x/$itag", mime, codecs, width = h * 16 / 9, height = h, fps = fps, bitrate = h * 3000, initRange = 0L..99L, indexRange = 100L..199L)
 
     private val all = listOf(
         fmt(137, "avc1.640028", 1080), fmt(136, "avc1.4d401f", 720), fmt(135, "avc1.4d401e", 480), fmt(134, "avc1.4d401e", 360),
@@ -41,17 +41,33 @@ class PerfPicturesTest {
         assertEquals(listOf("360p H.264"), PerfPictures.plan(listOf(fmt(134, "avc1.4d401e", 360))) { true }.map { it.label })
     }
 
-    @Test fun frames_sit_in_the_middle_of_a_frame_at_a_fifth_a_half_and_four_fifths() {
-        val ps = PerfPictures.positions(300_000, 30)
-        assertEquals(3, ps.size)
-        val frame = 1000.0 / 30
-        for ((i, p) in ps.withIndex()) {
-            assertEquals("spot $i", 300_000 * PerfPictures.SPOTS[i], p.toDouble(), frame)
-            val inFrame = (p / frame) - Math.floor(p / frame)
-            assertEquals("spot $i is in the middle of its frame, not at an edge: $inFrame", 0.5, inFrame, 0.04)
+    /** how far from the nearest edge between two frames of a grid of [frameMs], as a share of a frame (0.5 = the middle) */
+    private fun edge(t: Long, frameMs: Double): Double {
+        val x = t / frameMs
+        val ph = x - Math.floor(x)
+        return minOf(ph, 1 - ph)
+    }
+
+    @Test fun frames_sit_far_from_the_edge_between_two_frames_in_the_grid_of_the_rate_and_of_its_ntsc_twin() {
+        for (fps in listOf(24, 25, 30, 50, 60)) for (len in listOf(95_000L, 300_000L, 1_234_567L, 3_600_000L, 10_800_000L)) {
+            val ps = PerfPictures.positions(len, fps)
+            assertEquals(3, ps.size)
+            for ((i, p) in ps.withIndex()) {
+                val what = "spot $i of $len ms at $fps fps: $p"
+                assertEquals(what, len * PerfPictures.SPOTS[i], p.toDouble(), 1000.0 / fps)
+                val plain = edge(p, 1000.0 / fps)
+                if (fps in listOf(24, 30, 60)) {
+                    // the list says 30 for 29.97 too: the frame must be far from an edge in both grids
+                    val ntsc = edge(p, 1001.0 / fps)
+                    assertTrue("$what: $plain, $ntsc", plain >= 0.2 && ntsc >= 0.2)
+                } else assertTrue("$what: $plain", plain >= 0.45)
+            }
         }
-        // 24 fps too
-        for (p in PerfPictures.positions(95_000, 24)) assertEquals(0.5, (p / (1000.0 / 24)) - Math.floor(p / (1000.0 / 24)), 0.04)
+    }
+
+    @Test fun a_stream_the_manifest_leaves_out_is_not_planned() {
+        val no = Format(137, "https://x/137", "video/mp4", "avc1.640028", width = 1920, height = 1080, fps = 30, bitrate = 4_000_000)
+        assertEquals(listOf("720p H.264"), PerfPictures.plan(listOf(no, fmt(136, "avc1.4d401f", 720))) { true }.map { it.label })
     }
 
     private fun shot(path: String, place: String, stream: String, frame: Int, sharp: Double, ssim: Double, psnr: Double = 38.0, same: Boolean? = true, detail: Double = 9.0, shown: String = "600x338") =
@@ -82,7 +98,8 @@ class PerfPicturesTest {
     @Test fun the_same_picture_is_called_the_same_and_does_not_claim_more_than_a_still_holds() {
         val t = PerfPictures.text(log())!!
         val all = t.section.joinToString("\n")
-        assertTrue(all, all.contains("are the same picture"))
+        assertTrue(all, all.contains("are the same picture in brightness"))
+        assertTrue(all.contains("colour is not compared"))
         assertTrue(all.contains("something a still does not hold"))
         assertTrue(all.contains("Reference: the 1080p H.264 frame"))
         assertTrue(all.contains("itag 136"))
@@ -111,6 +128,28 @@ class PerfPicturesTest {
         val all = t.section.joinToString("\n")
         assertTrue(all, all.contains("as much edge as the TextureView's"))
         assertTrue(all.contains("is not the same picture"))
+    }
+
+    @Test fun flat_stills_have_no_edge_to_compare_and_do_not_turn_the_range_into_dashes() {
+        val flat = PerfPictures.pairSummary(listOf(PicturePair("p", "s", 0, 0.999, 50.0, Double.NaN, 0.1, 2)))!!
+        assertTrue(PerfPictures.pairVerdict(flat), PerfPictures.pairVerdict(flat).contains("no edge to compare"))
+        val mixed = PerfPictures.pairSummary(listOf(
+            PicturePair("p", "s", 0, 0.999, 50.0, Double.NaN, 0.1, 2), PicturePair("p", "s", 1, 0.999, 50.0, 0.99, 0.1, 2), PicturePair("p", "s", 2, 0.999, 50.0, 1.01, 0.1, 2),
+        ))!!
+        assertEquals(0.99, mixed.edgeLowest, 1e-9)
+        assertEquals(1.01, mixed.edgeHighest, 1e-9)
+    }
+
+    @Test fun pairs_that_were_left_out_are_counted_in_the_report() {
+        val l = log()
+        l.pairsLeftOut = 2
+        val all = PerfPictures.text(l)!!.section.joinToString("\n")
+        assertTrue(all, all.contains("2 more pairs were left out"))
+        val none = log()
+        none.pairs.clear()
+        none.pairsLeftOut = 6
+        val text = PerfPictures.text(none)!!.section.joinToString("\n")
+        assertTrue(text, text.contains("6 left out because a still was not the reference's moment"))
     }
 
     @Test fun the_thresholds_are_where_the_text_says() {
@@ -171,8 +210,11 @@ class PerfPicturesTest {
         assertTrue(report, report.contains("Picture comparison (1.14.0)"))
         val stood = report.substringAfter("What stood out:\n").substringBefore("\n\n")
         assertTrue(stood, stood.contains("Pictures:"))
+        // a run of the picture comparison alone measured no scrolling and no video: it must not say that nothing stood out there
+        assertFalse(report, report.contains("Nothing stood out"))
         // without a picture test the report is what it was
         assertFalse(PerfReport.build("head", emptyList(), emptyList(), 0, "").contains("Picture comparison"))
+        assertTrue(PerfReport.build("head", emptyList(), emptyList(), 0, "").contains("No scrolling or video part ran"))
         assertNotNull(t)
     }
 }

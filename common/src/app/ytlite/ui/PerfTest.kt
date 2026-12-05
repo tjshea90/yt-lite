@@ -222,15 +222,18 @@ class PerfTest(private val app: AppState) {
 
     private suspend fun picturePass(path: String) {
         val a = picks.a ?: throw PerfSkip("no 30 fps test video was found")
-        val run = pictureRun ?: PictureRun(app, { id -> openAndWait(id) }, { closeVideo() }, { app.stack.clear(); app.stack.add(page) }, pictureLog).also { pictureRun = it }
+        // the page the video opens over: the app's own first page (the speed test's `page` is only set once its list steps have run)
+        val run = pictureRun ?: PictureRun(app, { id -> openAndWait(id) }, { closeVideo() }, { app.stack.clear(); app.stack.add(homeRoot) }, pictureLog).also { pictureRun = it }
         run.keep = keepPictures
         try {
             run.pass(path, a)
         } finally {
-            // the player's own switches go back at the end of the test (restore), or are set again by the next pass
+            // what a video part that comes after this one expects: the switches as Settings say (the pass forced the sharper picture, no half rate, no even timing), the memory
+            // looked at while the decoder is still there, a cancellation or timeout not replaced by a failure of closing the video
+            runCatching { sample() }
             runCatching { if (app.fullscreen) app.setFull(false) }
-            closeVideo()
-            app.playback.codecFor = null
+            runCatching { closeVideo() }
+            runCatching { playerSwitchesBack() }
         }
     }
 
@@ -844,6 +847,18 @@ class PerfTest(private val app: AppState) {
 
     // ------------------------------------------------------------------------------------------------ the end
 
+    /** the player's own switches as Settings say: the video parts and the picture comparison force others while they run */
+    private fun playerSwitchesBack() {
+        val s = store.settings.value
+        app.player.setAsyncDecode(s.asyncDecode)
+        app.player.setTextureSurface(s.textureSurface)
+        app.player.setHalfRate(s.halfRate)
+        app.player.setEvenTiming(s.evenTiming)
+        app.player.setGlPicture(s.glPicture)
+        app.player.setGlPace(GlPace.AUTO)
+        app.playback.codecFor = null
+    }
+
     /** everything the test changed, put back (also after a failure or the Stop button) */
     private suspend fun restore() {
         // the two things that keep running by themselves first: nothing below may be able to leave them going
@@ -853,16 +868,9 @@ class PerfTest(private val app: AppState) {
         runCatching { closeVideo() }
         runCatching { if (app.fullscreen) app.setFull(false) }
         runCatching { pictureRun?.clean() }
-        runCatching {
-            val s = store.settings.value
-            app.player.setAsyncDecode(s.asyncDecode)
-            app.player.setTextureSurface(s.textureSurface)
-            app.player.setHalfRate(s.halfRate)
-            app.player.setEvenTiming(s.evenTiming)
-            app.player.setGlPicture(s.glPicture)
-            app.player.setGlPace(GlPace.AUTO)
-            app.playback.codecFor = null
-        }
+        // the run's stills and decoded frames (up to about 10 MB of planes) are not kept for the life of the process; the report reads [pictureLog], not the run
+        pictureRun = null
+        runCatching { playerSwitchesBack() }
         runCatching { app.perfBars?.invoke(true) }
         store.quiet = false
         runCatching { platform.keepScreenOn(false) }

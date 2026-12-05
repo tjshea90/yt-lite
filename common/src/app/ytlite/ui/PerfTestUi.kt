@@ -75,7 +75,7 @@ private fun PerfConfirm(app: AppState) {
                 if (t.doPictures) PerfOption(t.keepPictures, { t.keepPictures = it }, tr("Keep the pictures as files"),
                     tr("Saves the first frame of each stream and picture as a PNG in Pictures/YT Lite/Picture test (about 20 files, 15 MB), to look at or to send."))
                 Text(tr("Leave the tablet on its charger and don't touch it until the bar at the top says it is your turn: a touch changes the numbers. The screen stays on, and the video may turn sideways for a moment. Nothing goes into your history or into what the app learned about you, and no setting is changed."))
-                if (t.doSpeed) Text(tr("The very last step of the speed test, after about 9 minutes, asks you to flick the list with your finger for about 45 seconds. It waits 3 minutes for you; if nobody comes it is skipped and the report is complete without it."))
+                if (t.doSpeed) Text(tr("The very last step of the speed test, after all the other parts, asks you to flick the list with your finger for about 45 seconds. It waits 3 minutes for you; if nobody comes it is skipped and the report is complete without it."))
                 if (metered) Text(tr("This connection is metered (mobile data): the test uses a lot of it."), color = MaterialTheme.colorScheme.error)
                 if (lowBattery) Text(tr("The battery is low and not charging: plug the tablet in first."), color = MaterialTheme.colorScheme.error)
                 if (now.text.isNotEmpty()) Text(tr("Now:") + " " + now.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

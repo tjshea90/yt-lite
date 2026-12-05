@@ -247,7 +247,8 @@ object PerfReport {
             if (v.stalls > 0) out += "$label: stopped to buffer ${v.stalls} time(s), ${v.stallMs} ms in all (the network, unless dropped frames are high too)."
         }
         comparison(phases)?.let { out += it }
-        if (out.isEmpty()) out += "Nothing stood out: no scrolling part missed a refresh on 5 % of its frames, no video dropped 2 % of its frames, nothing stopped to buffer."
+        // a run of the picture comparison alone has no scrolling and no video part: nothing was looked at, so nothing is said to have been fine
+        if (out.isEmpty() && phases.isNotEmpty()) out += "Nothing stood out: no scrolling part missed a refresh on 5 % of its frames, no video dropped 2 % of its frames, nothing stopped to buffer."
         out += scrollComparisons(phases)
         return out
     }
@@ -428,8 +429,10 @@ object PerfReport {
     fun build(head: String, phases: List<PerfPhase>, failures: List<String>, peakMb: Int, tail: String, pictures: PictureText? = null): String = buildString {
         append(head.trimEnd()).append("\n\n")
         append("What stood out:\n")
-        verdict(phases).forEach { append("- ").append(it).append('\n') }
+        val stood = verdict(phases)
+        stood.forEach { append("- ").append(it).append('\n') }
         pictures?.summary?.forEach { append("- ").append(it).append('\n') }
+        if (stood.isEmpty() && pictures?.summary.isNullOrEmpty()) append("- No scrolling or video part ran, and the picture comparison has no finding to put here (see its section).\n")
         append('\n')
         phases.forEachIndexed { i, p -> append(phase(i + 1, p)).append('\n') }
         if (pictures != null) {
