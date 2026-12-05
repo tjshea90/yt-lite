@@ -511,6 +511,7 @@ private fun SettingsRows(
         }
         if (app.player.canPickSurface) r.row("player", tr("Sharper video picture") + " surface texture gpu dropped frames stutter lighter compatible") {
             Toggle(tr("Sharper video picture"), tr("On: the graphics chip draws every frame, which looked clearly sharper on the Go tablet this app is tuned for, and the video fades with the page; it costs more battery and processor. Off: the video goes straight to the screen's own hardware, the lightest way, but softer") +
+                (if (app.player.canGlPicture) " " + tr("While \"Own sharp picture (experimental)\" below is on, that one is shown instead of this.") else "") +
                 " " + tr("(from the next video page)"), s.textureSurface) { b -> set { it.copy(textureSurface = b) } }
         }
         if (app.player.canHalfRate && app.player.canPickSurface) r.row("player", tr("60 fps videos") + " frame rate half 30 smooth stutter uneven texture sharper gpu battery") {
