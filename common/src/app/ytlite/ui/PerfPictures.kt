@@ -11,9 +11,9 @@ import kotlin.math.abs
 import kotlin.math.floor
 
 /**
- * Settings → About → Performance test → the picture comparison (1.14.0): the same frames of one video, read back as stills from the screen's own pieces under different
- * settings, and measured. What it can say is about sharpness and likeness of single pictures; what it cannot (smoothness, colour taste, a plain SurfaceView, whatever
- * moves) it says it cannot. The numbers are made by [PictureMetrics] (checked against numpy and PIL); what is measured is [PictureShot] and [PicturePair], collected in a
+ * Settings → About → Performance test → the picture comparison (1.14.0, colour and fine detail 1.14.1): the same frames of one video, read back as stills from the screen's
+ * own pieces under different settings, and measured. What it can say is about sharpness, likeness and mean colour of single pictures; what it cannot (smoothness, which
+ * colour is the right one, a plain SurfaceView, whatever moves) it says it cannot. The numbers are made by [PictureMetrics] (checked against numpy and PIL); what is measured is [PictureShot] and [PicturePair], collected in a
  * [PictureLog]; [PerfPictures.text] tells it. The runner that drives the player is [PerfPictures].
  */
 
@@ -67,6 +67,10 @@ class PictureShot(
     val moment: Double = Double.NaN,
     /** two stills one after the other never became equal: the picture was still changing */
     val unsteady: Boolean = false,
+    /** [PictureMetrics.fineness]: the share of the reference's finest texture (mean |Laplacian|) the still keeps; NaN: no reference, or a reference without texture */
+    val fine: Double = Double.NaN,
+    /** the still's mean red, green and blue minus the reference frame's, in levels of 255 (the reference's moment only); null: no reference, not its moment, or colour not read */
+    val colour: Rgb? = null,
 )
 
 /** the own picture's still against the TextureView's of the same stream, frame and place (same size) */
@@ -80,6 +84,10 @@ class PicturePair(
     val sharpness: Double,
     val meanDiff: Double,
     val maxDiff: Int,
+    /** [PictureMetrics.fineness] of the own picture against the TextureView's: the share of its finest texture the own picture has; NaN when the TextureView's still has none */
+    val fine: Double = Double.NaN,
+    /** the own picture's mean red, green and blue minus the TextureView's, in levels of 255; null when colour was not read */
+    val colour: Rgb? = null,
 )
 
 /** everything the picture comparison learned; [PerfPictures.text] tells it */
@@ -93,6 +101,8 @@ class PictureLog {
     var reference = ""
     /** what each stream that played was: label to a line of facts */
     val streams = LinkedHashMap<String, String>()
+    /** what the stream's file and its decoder said about colour (matrix, range, transfer): label to the line [ColourTags.both] makes */
+    val colours = LinkedHashMap<String, String>()
     /** the size of the stills of each place, per path: "own picture video page" to "600x338, view 600x338, surface 600x338" */
     val views = LinkedHashMap<String, String>()
     val shots = ArrayList<PictureShot>()
@@ -123,6 +133,16 @@ object PerfPictures {
     /** the own picture counts as the same as the TextureView's at this likeness (median over the pairs) and this share of its edge: a first guess, to be set by the first report */
     const val SAME_SSIM = 0.995
     const val SAME_EDGE = 0.02
+
+    /** the own picture keeps as much fine texture as the TextureView's within this share of it (a first guess, like the others) */
+    const val SAME_FINE = 0.03
+
+    /**
+     * two pictures have the same colours when their mean red, green and blue are within this many levels of 255 of each other (the largest of the three; the middle of the
+     * frames of a row). A first guess: another colour matrix (BT.601 against BT.709) moved red and green by 4 to 5 levels in the 1.14.0 stills, two encodes of one video
+     * differ by a few tenths.
+     */
+    const val SAME_COLOUR = 1.0
 
     private fun f(x: Double, n: Int): String = if (x.isNaN()) "-" else String.format(Locale.ROOT, "%.${n}f", x)
     private fun pct(x: Double): String = if (x.isNaN()) "-" else String.format(Locale.ROOT, "%.0f", x * 100) + " %"
