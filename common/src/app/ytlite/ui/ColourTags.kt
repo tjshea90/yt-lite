@@ -64,7 +64,7 @@ object ColourTags {
             // (0x10000 | other primaries 0xFF << 8 | other matrix 0xFF): the decoder says "not one of the listed standards" for both, and the picture is then converted by
             // whatever the graphics path assumes for it
             OTHER_STANDARD -> "other (primaries and matrix both reported as 'other', 0x1FFFF)"
-            else -> if (st >= VENDOR) "vendor standard 0x${Integer.toHexString(st).uppercase()}" else "standard $st"
+            else -> if ((st ?: 0) >= VENDOR) "vendor standard 0x${Integer.toHexString(st ?: 0).uppercase()}" else "standard $st"
         }
         return "$m, ${range(ra)}, ${transferDecoder(tr)}"
     }
