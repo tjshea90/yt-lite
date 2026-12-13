@@ -100,7 +100,7 @@ fun soundFor(set: Settings, s: Stream?, music: Boolean): SoundFx {
 fun SoundDialog(app: AppState, close: () -> Unit) {
     val s by app.store.settings.state.collectAsState()
     fun set(f: (Settings) -> Settings) = app.store.settings.update(f)
-    val can = app.platform.player.canSound
+    val can = app.player.canSound   // the player in use: while the switch player does not forward the sound controls, no dead controls
     val gains = eqGains(s)
     val preset = presetOf(gains)
     androidx.compose.material3.AlertDialog(

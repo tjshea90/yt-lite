@@ -386,7 +386,7 @@ fun PerksScreen(app: AppState) {
             item { Perk(Sym.Timer.outline, tr("Sleep timer"), tr("Pause after a while, at the end of the chapter or of the video; the sound fades out")) }
             if (touch) item { Perk(Sym.Lock.outline, tr("Lock screen"), tr("In full screen, the player's settings: Lock screen. Touches are ignored until you unlock")) }
             item { Perk(Sym.QueueMusic.outline, tr("Queue"), tr("A video's ⋮: Play next or Add to queue. Up next can shuffle, clear or be saved")) }
-            item { Perk(Sym.HighQuality.outline, tr("Best picture"), tr("Up to 4K, as sharp as the video and your screen allow"), go = { app.go(Screen.SettingsPage("player")) }) }
+            item { Perk(Sym.HighQuality.outline, tr("Best picture"), tr("Up to 4K, as sharp as the video and your screen allow"), go = { app.go(Screen.SettingsPage("quality")) }) }
         }
     }
 }

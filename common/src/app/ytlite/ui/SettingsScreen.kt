@@ -308,7 +308,7 @@ private class Rows(val scope: LazyListScope, val cat: String?, val q: String, va
     /** every category shown (the settings page, or a search): each starts with its name */
     private fun enter(c: String) {
         if (cat != null || c == lastCat) return
-        lastCat = c; card = Card(); starts?.put(c, n)
+        lastCat = c; card = Card(); starts?.putIfAbsent(c, n)
         val t = catTitle(c)
         if (tv) head { Group(t) } else { val ic = catIcon(c); head { CatHead(ic, t) } }
     }
@@ -555,8 +555,8 @@ private fun SettingsRows(
             Note(tr("Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another."))
         }
         // ------------------------------------------------------------------ music
-        if (app.platform.player.canSound) {
-            r.row("player", tr("Loudness matching") + " volume loudness normalize") {
+        if (app.player.canSound) {
+            r.row("music", tr("Loudness matching") + " volume loudness normalize") {
                 Toggle(tr("Loudness matching"), tr("Uses the loudness YouTube gives for each video: loud videos and songs are turned down so everything plays at a similar level"), s.soundNorm) { b -> set { it.copy(soundNorm = b) } }
             }
             r.row("music", tr("Equalizer & effects") + " equalizer eq bass sound night stereo balance") {
@@ -572,7 +572,6 @@ private fun SettingsRows(
         }
         r.row("music", tr("Lyrics") + " lyrics lrclib") {
             Column {
-                Toggle(tr("Lyrics from LRCLIB"), tr("When YouTube Music has no timed lyrics for a song, LRCLIB (lrclib.net, a free database of lyrics) is asked, and is sent the song's title, artist and length"), s.lyricsLrclib) { b -> set { it.copy(lyricsLrclib = b) } }
                 Note(tr("Lyrics are looked for on YouTube Music first (only the song's video id is sent), and only when you open the lyrics."))
             }
         }
@@ -592,7 +591,7 @@ private fun SettingsRows(
         r.row("focus", tr("Hide the notification bell")) { Toggle(tr("Hide the notification bell"), tr("No count of new videos at the top"), s.bellOff) { b -> set { it.copy(bellOff = b) } } }
         r.row("focus", tr("Turn off the subscription feed")) { Toggle(tr("Turn off the subscription feed"), tr("Subscriptions shows your channels, not their new videos"), s.subsFeedOff) { b -> set { it.copy(subsFeedOff = b) } } }
         r.row("focus", tr("Only my groups in Subscriptions")) { Toggle(tr("Only my groups in Subscriptions"), tr("With subscription groups: no \"All\" tab, just the groups"), s.subsHideAll) { b -> set { it.copy(subsHideAll = b) } } }
-        r.row("focus", tr("Hide Shorts")) { Toggle(tr("Hide Shorts"), tr("No Shorts tab, no Shorts in lists"), s.hideShorts || s.calm) { b -> set { it.copy(hideShorts = b) } } }
+        r.row("focus", tr("Hide Shorts")) { Toggle(tr("Hide Shorts"), if (s.calm) tr("Calm mode hides them; turn Calm mode off to change this") else tr("No Shorts tab, no Shorts in lists"), s.hideShorts || s.calm, enabled = !s.calm) { b -> set { it.copy(hideShorts = b) } } }
         r.row("focus", tr("Hide related videos")) { Toggle(tr("Hide related videos"), tr("Nothing suggested next to or under a video"), s.hideRelated) { b -> set { it.copy(hideRelated = b) } } }
         // immersive mode: what is left under the video, down to just the player
         r.group("focus", tr("Immersive mode"))
@@ -604,7 +603,7 @@ private fun SettingsRows(
             }
         }
         // with "everything": each part on its own (grey while "nothing" or "only the title" is chosen)
-        for ((k, label) in UNDER_PARTS) r.row("focus", tr(label) + tr("Under the video")) {
+        if (s.underVideo == 0) for ((k, label) in UNDER_PARTS) r.row("focus", tr(label) + tr("Under the video")) {
             Box(Modifier.padding(start = 24.dp).alpha(if (s.underVideo == 0) 1f else 0.4f)) {
                 Toggle(tr(label), "", k !in s.hideUnder, enabled = s.underVideo == 0) { b ->
                     set { it.copy(hideUnder = if (b) it.hideUnder - k else (it.hideUnder + k).distinct()) }
@@ -638,7 +637,7 @@ private fun SettingsRows(
                 Note(tr("Switched on: a part is skipped by itself. Off for a kind of part: a button offers to skip it."))
             }
         }
-        for (c in SponsorBlock.CATS) r.row("integrations", tr(c.label) + " SponsorBlock") {
+        if (s.sponsor) for (c in SponsorBlock.CATS) r.row("integrations", tr(c.label) + " SponsorBlock") {
             Box(Modifier.padding(start = 24.dp).alpha(if (s.sponsor) 1f else 0.4f)) {
                 Toggle(tr(c.label), "", c.key in s.sponsorCats, enabled = s.sponsor) { b ->
                     set { it.copy(sponsorCats = if (b) (it.sponsorCats + c.key).distinct() else it.sponsorCats - c.key) }
@@ -650,7 +649,7 @@ private fun SettingsRows(
         r.row("integrations", "DeArrow clickbait " + tr("Titles people chose instead of clickbait (sponsor.ajay.app). Only 4 characters of a hash are sent, not the video")) {
             Toggle("DeArrow", tr("Titles people chose instead of clickbait (sponsor.ajay.app). Only 4 characters of a hash are sent, not the video"), s.dearrow) { b -> set { it.copy(dearrow = b) } }
         }
-        r.row("integrations", tr("DeArrow thumbnails") + " DeArrow") {
+        if (s.dearrow) r.row("integrations", tr("DeArrow thumbnails") + " DeArrow") {
             Box(Modifier.padding(start = 24.dp).alpha(if (s.dearrow) 1f else 0.4f)) {
                 Toggle(tr("DeArrow thumbnails"), tr("A frame people picked instead of the thumbnail, from dearrow-thumb.ajay.app, which is sent the video's ID"), s.dearrowThumbs, enabled = s.dearrow) { b -> set { it.copy(dearrowThumbs = b) } }
             }

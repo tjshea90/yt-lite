@@ -168,7 +168,7 @@ object Smart {
 }
 
 /** results already made, by video */
-private val smartCache = HashMap<String, Smart.Result>()
+private val smartCache: MutableMap<String, Smart.Result> = lru(12)
 
 /** the video's captions as lines, in the language the captions would show (cached with the transcript's) */
 suspend fun captionLines(app: AppState, s: Stream): List<Vtt.Line>? {

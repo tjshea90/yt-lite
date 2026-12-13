@@ -14,7 +14,6 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URI
-import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 import kotlin.math.min
@@ -49,6 +48,9 @@ internal object CastServer {
         return "$base/u/$k"
     }
 
+    /** like [proxy], for an address named inside a playlist: only http and https */
+    private fun proxyWeb(base: String, url: String) = if (webOnly(url)) proxy(base, url) else ""
+
     /** an address on [base] that serves [text] as [type]; [ext] only makes the address readable */
     fun text(base: String, text: String, type: String, ext: String): String {
         val k = key(text)
@@ -56,10 +58,25 @@ internal object CastServer {
         return "$base/t/$k.$ext"
     }
 
-    fun forget() = items.clear()
+    /** nothing is served any more: the addresses are forgotten and the listener closed (the next cast opens one again) */
+    @Synchronized fun forget() {
+        items.clear(); keys.clear()
+        runCatching { server?.close() }
+        server = null
+    }
 
-    private fun key(s: String): String =
-        MessageDigest.getInstance("SHA-256").digest(("ytlite-cast:" + s).toByteArray()).take(12).joinToString("") { "%02x".format(it) }
+    /** one random 128-bit key per thing served (the same thing, the same key while casting, so a live playlist's lines do not pile up) */
+    private val keys = ConcurrentHashMap<String, String>()
+    private val random = java.security.SecureRandom()
+    private fun key(s: String): String = keys.getOrPut(s) {
+        val b = ByteArray(16).also { random.nextBytes(it) }
+        b.joinToString("") { "%02x".format(it) }
+    }
+
+    /** at most this many connections at a time; more are closed at once */
+    private val slots = java.util.concurrent.Semaphore(8)
+
+    private fun webOnly(u: String) = runCatching { URI(u).scheme?.lowercase() in setOf("http", "https") }.getOrDefault(false)
 
     @Synchronized private fun port(): Int {
         server?.let { if (!it.isClosed) return it.localPort }
@@ -68,7 +85,8 @@ internal object CastServer {
         thread(isDaemon = true, name = "cast-server") {
             while (!s.isClosed) {
                 val c = try { s.accept() } catch (_: IOException) { break }
-                thread(isDaemon = true, name = "cast-serve") { serve(c) }
+                if (!slots.tryAcquire()) { runCatching { c.close() }; continue }
+                thread(isDaemon = true, name = "cast-serve") { try { serve(c) } finally { slots.release() } }
             }
         }
         return s.localPort
@@ -157,7 +175,9 @@ internal object CastServer {
     private fun range(r: String?): Pair<Long, Long?>? {
         val v = r?.removePrefix("bytes=")?.substringBefore(',')?.trim() ?: return null
         val a = v.substringBefore('-').toLongOrNull() ?: return null
-        return a to v.substringAfter('-', "").toLongOrNull()
+        val b = v.substringAfter('-', "").toLongOrNull()
+        if (b != null && b < a) return null      // an end before the start: no range, the whole
+        return a to b
     }
 
     private fun typeOf(name: String) = when (name.substringAfterLast('.', "").lowercase()) {
@@ -261,8 +281,8 @@ internal object CastServer {
         val rewritten = text.lineSequence().joinToString("\n") { l ->
             when {
                 l.isBlank() -> l
-                l.startsWith("#") -> Regex("URI=\"([^\"]+)\"").replace(l) { m -> "URI=\"" + proxy(base, src.resolve(m.groupValues[1]).toString()) + "\"" }
-                else -> proxy(base, src.resolve(l.trim()).toString())
+                l.startsWith("#") -> Regex("URI=\"([^\"]+)\"").replace(l) { m -> "URI=\"" + proxyWeb(base, src.resolve(m.groupValues[1]).toString()) + "\"" }
+                else -> proxyWeb(base, src.resolve(l.trim()).toString())
             }
         }
         val b = rewritten.toByteArray()

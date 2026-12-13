@@ -177,7 +177,8 @@ class MainActivity : ComponentActivity() {
         controller = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
         // the media notification
         if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-        handle(intent)
+        // a recreated activity (system font or display size changed, a restore after a kill) must not open the shared link again
+        if (savedInstanceState == null) handle(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -192,7 +193,14 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_SEND -> i.getStringExtra(Intent.EXTRA_TEXT)
             else -> null
         } ?: return
-        val url = Regex("https?://\\S+").find(text)?.value ?: return
+        // only YouTube's own addresses (the ones the manifest lists) and a bare @handle: any other link shared from another app stays with it
+        val hosts = setOf("youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "music.youtube.com")
+        val words = text.trim().split(Regex("\\s+"))
+        val url = words.firstOrNull { w ->
+            runCatching { Uri.parse(w) }.getOrNull()?.let { (it.scheme == "https" || it.scheme == "http") && it.host?.lowercase() in hosts } == true
+        } ?: words.firstOrNull { it.matches(Regex("@[\\w.-]+")) } ?: return
+        // handled once: a restored activity gets no second go
+        setIntent(Intent())
         state.scope.launch {
             val r = runCatching { YouTube.resolve(url) }.getOrNull() ?: return@launch
             when (r.first) {
@@ -230,8 +238,8 @@ class MainActivity : ComponentActivity() {
     fun setFullscreen(on: Boolean) {
         full = on
         bars(!on && !immersive)
-        // tablets keep whichever way they're held when leaving full screen; phones go back upright
-        val tablet = resources.configuration.smallestScreenWidthDp >= 600
+        // tablets (this 600 px at 170 dpi one is 564 dp wide: hence 540, not 600) keep whichever way they are held when leaving full screen; phones go back upright
+        val tablet = resources.configuration.smallestScreenWidthDp >= 540
         requestedOrientation = when {
             on && fullPortrait -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
             on -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -360,10 +368,10 @@ class MainActivity : ComponentActivity() {
         // a fling that was under way when the app went away never reports its end (Compose pauses its frames meanwhile): the processor is let go here
         CpuHold.scroll(false, applicationContext)
         // the resume point is kept every 15 s while a video plays: bring it up to the second before the files are written
-        Slow.time("saving the library when the app left the screen") {
-            state.playback.saveResume()
-            state.store.flush()
-        }
+        // the point is set in memory here; the files are written on another thread (each is swapped in whole, so a kill in the middle keeps the old one)
+        Slow.time("saving the library when the app left the screen") { state.playback.saveResume() }
+        val store = state.store
+        Thread({ runCatching { store.flush() } }, "flush-on-stop").apply { isDaemon = true; start() }
         // background play is off: pause when the app goes away (but not into picture-in-picture)
         // (music always keeps playing, as a music app does)
         if (!state.store.settings.value.backgroundPlay && !state.pip && !state.playback.music) state.platform.player.pause()

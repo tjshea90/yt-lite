@@ -638,13 +638,15 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
 
     private fun recover(s: Stream, fresh: Boolean) {
         if (recovering?.isActive == true && recoverId == s.id) return
+        recovering?.cancel()
         recoverId = s.id
         val play = exo.playWhenReady
         val pos = exo.currentPosition.takeIf { it > 0 } ?: lastPos
-        recovering = scope.launch {
+        val me = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             var n = 0
             var needFresh = fresh
-            while (stream?.id == s.id && exo.playerError != null) {
+            // at most 14 tries (about 4 minutes with the waits): then the error stays on the screen for the person to act on
+            while (stream?.id == s.id && exo.playerError != null && n < 14) {
                 sync()
                 if (n > 0) {
                     // longer waits, at most 30 s; a network coming back cuts the wait short
@@ -669,9 +671,11 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     if (exo.playerError == null) break
                 }
             }
-            recovering = null
+            if (recovering === coroutineContext[kotlinx.coroutines.Job]) recovering = null
             sync()
         }
+        recovering = me
+        me.start()
     }
 
     private val netCallback = object : ConnectivityManager.NetworkCallback() {
@@ -818,6 +822,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     override fun load(s: Stream, o: PlayOptions) = Slow.time("loading a video into the player") { loadNow(s, o) }
 
     private fun loadNow(s: Stream, o: PlayOptions) {
+        // another video: the recovery of the one before has nothing more to do
+        if (recoverId != s.id) { recovering?.cancel(); recovering = null }
         // the same video again (fresh stream URLs) keeps the language you picked
         val audioLang = exo.trackSelectionParameters.preferredAudioLanguages.firstOrNull()?.takeIf { stream?.id == s.id }
         stream = s
@@ -1060,6 +1066,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     }
 
     override fun stop() {
+        recovering?.cancel(); recovering = null
         exo.stop()
         exo.clearMediaItems()
         gl?.forget()

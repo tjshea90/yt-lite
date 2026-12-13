@@ -42,7 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** transcripts already fetched, by their captions' address (touched from the main thread only: both callers are composition effects) */
-internal val transcripts = HashMap<String, List<Vtt.Line>>()
+internal val transcripts: MutableMap<String, List<Vtt.Line>> = lru(12)
 
 /**
  * The captions at [url] as transcript lines, kept in [transcripts]; null when they cannot be had. The text arrives on IO ([Net.get]) and is cut into

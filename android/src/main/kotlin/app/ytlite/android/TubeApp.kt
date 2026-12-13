@@ -57,6 +57,7 @@ class TubeApp : Application() {
             Cipher.solver?.trim()
             // what was asked for ahead of time (the next video's links and page: up to 12 and 30 of them) is asked again when it is wanted
             Streams.clear(); Infos.clear()
+            Caches.trimAll()
         }
     }
 }
@@ -110,13 +111,23 @@ class AndroidPlatform(private val app: Application) : Platform {
     }
     private val playerLazy = lazy {
         // the own renderer (GlPicture.kt) leaves a marker file while it starts and draws its first picture: still there = the app stopped for good in the graphics driver, so it stays off
+        // a first find switches it off for this run only (a low-memory kill or a swipe away in that moment looks the same as a driver crash); a second one in a row switches the setting off for good
+        var offThisRun = false
         runCatching {
+            val strike = java.io.File(app.filesDir, "glpicture.strike")
             if (GlPicture.crashedBefore(app.filesDir)) {
-                GlPicture.crashNote = "the app stopped while the own renderer was starting or drawing its first picture on the last run"
-                (app as TubeApp).state.store.settings.update { it.copy(glPicture = false) }
-            }
+                if (strike.exists()) {
+                    GlPicture.crashNote = "the app stopped twice in a row while the own renderer was starting or drawing its first picture: switched off in Settings"
+                    (app as TubeApp).state.store.settings.update { it.copy(glPicture = false) }
+                    strike.delete()
+                } else {
+                    GlPicture.crashNote = "the app stopped while the own renderer was starting or drawing its first picture on the last run: off for this run; a second time in a row switches the setting off"
+                    strike.createNewFile()
+                    offThisRun = true
+                }
+            } else strike.delete()
         }
-        runCatching { (app as TubeApp).state.store.settings.value.let { AndroidPlayer.longBuffer = it.longBuffer; AndroidPlayer.glPicture = it.glPicture } }
+        runCatching { (app as TubeApp).state.store.settings.value.let { AndroidPlayer.longBuffer = it.longBuffer; AndroidPlayer.glPicture = it.glPicture && !offThisRun } }
         AndroidPlayer(app).also { it.onScreen(appOnScreen) }
     }
     val androidPlayer by playerLazy

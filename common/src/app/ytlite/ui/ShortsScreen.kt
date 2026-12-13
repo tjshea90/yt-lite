@@ -126,7 +126,16 @@ fun ShortsScreen(app: AppState) {
         streams[id]?.let { return it }
         // a failed fetch comes back as a Result: it must not cancel the screen's other work
         val d = fetching.getOrPut(id) { scope.async { runCatching { YouTube.stream(id) } } }
-        return try { d.await().getOrThrow().also { streams[id] = it } } finally { fetching.remove(id) }
+        return try {
+            d.await().getOrThrow().also {
+                streams[id] = it
+                // only the Short on the screen and its neighbours keep their streams: a long session must not hold hundreds
+                if (streams.size > 8) {
+                    val near = (pager.currentPage - 2..pager.currentPage + 2).mapNotNull { i -> list.getOrNull(i)?.id }.toSet()
+                    streams.keys.filter { k -> k !in near && k != id }.forEach { k -> streams.remove(k) }
+                }
+            }
+        } finally { fetching.remove(id) }
     }
 
     fun ahead(page: Int) {

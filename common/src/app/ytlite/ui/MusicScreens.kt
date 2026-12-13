@@ -308,7 +308,7 @@ fun MusicLibraryScreen(app: AppState) {
                     }
                     IconButton(onClick = { app.playback.playSongs(songs, 0, shuffled = true) }) { Icon(Sym.Shuffle.fill, tr("Shuffle")) }
                     IconButton(onClick = { remix(app, songs) }) { Icon(Sym.Tune.outline, tr("Remix")) }
-                    IconButton(onClick = { app.go(Screen.Playlist(id, pl.title)) }) { Icon(Sym.ChevronRight.outline, tr("Open")) }
+                    IconButton(onClick = { app.go(Screen.Local(id)) }) { Icon(Sym.ChevronRight.outline, tr("Open")) }
                 }
             }
             if (offline.isNotEmpty()) {
@@ -528,8 +528,8 @@ private fun DialTile(app: AppState, s: Song?, recent: List<Song>) {
 
 // ---------------------------------------------------------------------------------------------- album, artist
 
-private val albums = HashMap<String, AlbumPage>()
-private val artists = HashMap<String, ArtistPage>()
+private val albums: MutableMap<String, AlbumPage> = lru(24)
+private val artists: MutableMap<String, ArtistPage> = lru(24)
 
 @Composable
 fun AlbumScreen(app: AppState, id: String, title: String) {
@@ -613,7 +613,7 @@ fun ArtistScreen(app: AppState, id: String, name: String) {
                         if (p.audience.isNotEmpty()) Text(p.audience, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         PlayButtons(
                             enabled = songs.isNotEmpty() || p.shuffleId != null,
-                            play = {},
+                            play = { if (songs.isNotEmpty()) app.playback.playSongs(songs, 0) },
                             shuffle = {
                                 if (songs.isNotEmpty()) app.playback.playSongs(songs, songs.indices.random(), shuffled = true)
                                 else p.shuffleId?.let { sid -> scope.launch { val l = runCatching { Music.mix(sid) }.getOrDefault(emptyList()); app.playback.playSongs(l, 0, shuffled = true) } }
@@ -993,7 +993,7 @@ fun toggleSongLike(app: AppState, s: Song) {
     app.store.likeSong(s.meta(), !liked)
 }
 
-private val toneCache = mutableMapOf<String, Color>()
+private val toneCache: MutableMap<String, Color> = lru(200)
 
 /**
  * The cover's own colour, darkened so white sits on it (Spotify's player and mini player): the cover

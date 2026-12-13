@@ -194,7 +194,7 @@ object Learn {
     }
 
     fun rememberRelated(store: Store, id: String, related: List<Video>) {
-        if (store.quiet) return      // the performance test's videos are not what this person likes
+        if (store.quiet || off(store)) return      // the performance test's videos, and everything while learning or history is off, are not remembered
         store.taste.update { t ->
             val m = (t.related - id) + (id to related.filter { !it.short && !it.live }.take(20).map { it.meta() })
             t.copy(related = if (m.size > 40) m.entries.toList().takeLast(40).associate { it.key to it.value } else m)

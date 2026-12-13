@@ -250,12 +250,12 @@ class Playback(private val app: AppState) {
                 if (abB > 0 && s.playing && s.positionMs >= abB) player.seekTo(abA.coerceAtLeast(0))
                 val now = Sys.nowMs()
                 // every save re-encodes and rewrites the whole library file (history and resume points, up to ~1 MB) on a tablet whose flash and
-                // four small cores are also feeding the player: every 15 s while it plays (it was 5), and at once when it is paused (not for a
+                // four small cores are also feeding the player: every 30 s while it plays (it was 5, then 15), and at once when it is paused (not for a
                 // stall to buffer), when the app leaves the screen ([saveResume]) and when another video opens ([finishCurrent])
                 val active = s.playing || s.buffering
                 val paused = wasActive && !active && !s.ended && s.positionMs > 0
                 wasActive = active
-                if ((s.playing && now - lastSave > 15_000) || paused) {
+                if ((s.playing && now - lastSave > 30_000) || paused) {
                     lastSave = now
                     saveResume()
                 }
