@@ -31,7 +31,8 @@ object LiveDvr {
 
     /** the live master playlist [url] as one on this device whose media lists go back hours; null to play [url] as it is */
     suspend fun master(url: String): String? = runCatching {
-        if (!url.contains("googlevideo.com") && !url.contains("youtube.com/api/manifest")) return null
+        val host = runCatching { java.net.URI(url).host?.lowercase() }.getOrNull() ?: return null
+        if (!host.endsWith(".googlevideo.com") && !(host.endsWith("youtube.com") && "/api/manifest" in url)) return null
         val text = Net.get(url)
         if (!text.startsWith("#EXTM3U")) return null
         val port = port()
@@ -86,7 +87,7 @@ object LiveDvr {
         // the numbers in the addresses must be the playlist's own (YouTube's live lists number from the stream's
         // start); a list that counts from 0 by itself cannot be lengthened this way
         if (seq == null || seq != first) return text
-        val dur = lines.firstOrNull { it.startsWith("#EXTINF:") }?.substringAfter(':')?.substringBefore(',')?.toDoubleOrNull() ?: return text
+        val dur = lines.firstOrNull { it.startsWith("#EXTINF:") }?.substringAfter(':')?.substringBefore(',')?.toDoubleOrNull()?.takeIf { it > 0.1 } ?: return text
         val back = minOf(first, (BACK_MS / (dur * 1000)).toLong())
         if (back <= 0) return text
         val sb = StringBuilder()

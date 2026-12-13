@@ -28,7 +28,7 @@ object Dash {
 
     fun manifest(s: Stream, codecs: List<String>, maxHeight: Int = Int.MAX_VALUE, plays: (Format) -> Boolean = { true }): String {
         val usable = s.video.filter { it.indexRange != null && plays(it) }.ifEmpty { s.video.filter { it.indexRange != null }.sortedBy { it.height }.take(1) }
-        val family = codecs.firstOrNull { c -> usable.any { it.codecFamily == c } }
+        val family = codecs.firstOrNull { c -> usable.any { it.codecFamily == c } } ?: usable.firstOrNull()?.codecFamily
         val video = usable.filter { it.codecFamily == family && it.height <= maxHeight }
             .ifEmpty { usable.filter { it.codecFamily == family }.sortedBy { it.height }.take(1) }
         val audio = s.audio.filter { it.indexRange != null }
@@ -39,7 +39,7 @@ object Dash {
         sb.append("<Period>")
         var set = 0
         for ((mime, list) in video.groupBy { it.mime }) {
-            sb.append("""<AdaptationSet id="${set++}" contentType="video" mimeType="$mime" subsegmentAlignment="true" startWithSAP="1">""")
+            sb.append("""<AdaptationSet id="${set++}" contentType="video" mimeType="${x(mime)}" subsegmentAlignment="true" startWithSAP="1">""")
             for (f in list.sortedBy { it.bitrate }) {
                 sb.append("""<Representation id="${f.itag}" codecs="${x(f.codecs)}" width="${f.width}" height="${f.height}" bandwidth="${f.bitrate}"""")
                 if (f.fps > 0) sb.append(""" frameRate="${f.fps}"""")
@@ -51,13 +51,13 @@ object Dash {
         for ((key, list) in audio.groupBy { it.mime to (it.audioTrack ?: "") }) {
             val (mime, track) = key
             val lang = track.substringBefore('.').takeIf { it.isNotEmpty() }
-            sb.append("""<AdaptationSet id="${set++}" contentType="audio" mimeType="$mime" subsegmentAlignment="true"""")
+            sb.append("""<AdaptationSet id="${set++}" contentType="audio" mimeType="${x(mime)}" subsegmentAlignment="true"""")
             if (lang != null) sb.append(""" lang="${x(lang)}"""")
             if (list.first().audioTrackName != null) sb.append(""" label="${x(list.first().audioTrackName!!)}"""")
             sb.append(">")
             sb.append("""<Role schemeIdUri="urn:mpeg:dash:role:2011" value="${if (list.first().audioDefault) "main" else "dub"}"/>""")
             for (f in list.sortedBy { it.bitrate }) {
-                sb.append("""<Representation id="${f.itag}${if (track.isNotEmpty()) "-$track" else ""}" codecs="${x(f.codecs)}" bandwidth="${f.bitrate}" audioSamplingRate="${f.sampleRate}">""")
+                sb.append("""<Representation id="${f.itag}${if (track.isNotEmpty()) "-" + x(track) else ""}" codecs="${x(f.codecs)}" bandwidth="${f.bitrate}" audioSamplingRate="${f.sampleRate}">""")
                 sb.append("""<AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="${f.channels}"/>""")
                 sb.append(base(f)).append("</Representation>")
             }

@@ -343,13 +343,16 @@ class Offline(private val app: AppState) {
     companion object {
         private const val CHUNK = 10L shl 20
 
+        /** the short side: a portrait video's height is its long side */
+        private fun size(f: Format) = if (f.width > 0) minOf(f.width, f.height) else f.height
+
         /** the highest height up to [maxHeight]; at that height H.264 first (plays everywhere), then VP9, AV1 */
         fun pickVideo(list: List<Format>, maxHeight: Int): Format? {
             val usable = list.filter { it.indexRange != null && it.height > 0 }
-            val fit = usable.filter { it.height <= maxHeight }.ifEmpty { usable.sortedBy { it.height }.take(1) }
-            val top = fit.maxOfOrNull { it.height } ?: return null
+            val fit = usable.filter { size(it) <= maxHeight }.ifEmpty { usable.sortedBy { size(it) }.take(1) }
+            val top = fit.maxOfOrNull { size(it) } ?: return null
             val rank = mapOf("h264" to 0, "vp9" to 1, "av1" to 2)
-            return fit.filter { it.height == top }
+            return fit.filter { size(it) == top }
                 .sortedWith(compareBy<Format>({ rank[it.codecFamily] ?: 3 }, { -it.fps }, { -it.bitrate })).firstOrNull()
         }
 

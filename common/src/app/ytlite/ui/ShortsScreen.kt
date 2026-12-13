@@ -79,6 +79,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -167,16 +168,16 @@ fun ShortsScreen(app: AppState) {
 
     LaunchedEffect(pager) {
         // the page and the Short on it: the first Short arrives after the pager exists
-        snapshotFlow { pager.currentPage to list.getOrNull(pager.currentPage) }.collect { (page, got) ->
-            val v = got ?: return@collect
-            if (current?.id == v.id) return@collect
+        snapshotFlow { pager.currentPage to list.getOrNull(pager.currentPage) }.collectLatest { (page, got) ->
+            val v = got ?: return@collectLatest
+            if (current?.id == v.id) return@collectLatest
             current?.let { learnFrom(it) }
             current = v
             if (page >= list.size - 4) scope.launch { more() }
             ahead(page)
             try {
                 val s = streamOf(v.id)
-                if (current?.id != v.id) return@collect
+                if (current?.id != v.id) return@collectLatest
                 watchStart = Sys.nowMs()
                 val set = app.store.settings.value
                 player.load(s, PlayOptions(maxHeight = heightCap(s, set.quality), quality = set.quality, codec = set.codec, loop = true, volume = app.store.settings.value.volume, title = s.title, artist = s.author, artwork = v.thumb))

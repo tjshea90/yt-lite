@@ -1525,8 +1525,6 @@ private fun BoxScope.JumpRipple(side: Int, secs: Int, at: Offset, tick: Int, w: 
     }
 }
 
-private fun Modifier.clipToBounds() = this.then(Modifier.clipToBounds())
-
 /** three small triangles pointing the way of [dir]; [running]: lit one after another, as YouTube's */
 @Composable
 private fun Arrows(dir: Int, modifier: Modifier, running: Boolean = false) {

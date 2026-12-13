@@ -85,6 +85,11 @@ val NOISE = setOf(
 fun Char.isWordChar(): Boolean = isLetterOrDigit() || category == CharCategory.NON_SPACING_MARK ||
     category == CharCategory.COMBINING_SPACING_MARK || category == CharCategory.ENCLOSING_MARK
 
+private val COUNT_RE = Regex("""(\d(?:[\d.,]|[ \u00a0\u202f](?=\d{3}(?!\d)))*)[\s\u00a0\u202f]*(?:(mil[\s\u00a0\u202f]*M|mil|mi|bi|Mrd|Mio|Tsd|Md|Mn|Mr|rb|jt|тыс|тис|млрд|млн|[KMB])(?=$|[\s\u00a0\u202f\d.,;:!?()\[\]"'/|·•-])|(हज़ार|हज़ार|लाख|करोड़|करोड़|क॰|হাজার|হাটি|লাখ|লাটি|কোটি|হা|লা|কো)(?=$|[\s\u00a0\u202f\d.,;:!?()\[\]"'/|·•-])|([천만억千万萬億亿]+))?""", RegexOption.IGNORE_CASE)
+private val COUNT_SPACE = Regex("[ \u00a0\u202f]")
+private val COUNT_WS = Regex("[\\s\u00a0\u202f]")
+private val COUNT_THOUSANDS = Regex("""\d{1,3}(,\d{3})+""")
+
 /**
  * "1.2M views" / "1,234 views" / "12K" -> a number (0 when it is not one). Korean, Japanese and
  * Chinese counts too: "조회수 4,812만회", "1.3천만", "2억", "12万回", "3.4億".
@@ -94,9 +99,9 @@ fun countOf(s: String?): Long {
     // a unit must end its word (a space, digit or punctuation after it; not \p{L}, which Kotlin/Native's
     // Regex doesn't have, #67): "12 mil" (es), "1,2 Mio." (de), "1.6 লাখ" (bn), but not the M of "12 members".
     // Two letters mean another number in one language: B is a thousand in Turkish (bin), M a billion in Indonesian (miliar)
-    val m = Regex("""(\d(?:[\d.,]|[ \u00a0\u202f](?=\d{3}(?!\d)))*)[\s\u00a0\u202f]*(?:(mil[\s\u00a0\u202f]*M|mil|mi|bi|Mrd|Mio|Tsd|Md|Mn|Mr|rb|jt|тыс|тис|млрд|млн|[KMB])(?=$|[\s\u00a0\u202f\d.,;:!?()\[\]"'/|·•-])|(हज़ार|हज़ार|लाख|करोड़|करोड़|क॰|হাজার|হাটি|লাখ|লাটি|কোটি|হা|লা|কো)(?=$|[\s\u00a0\u202f\d.,;:!?()\[\]"'/|·•-])|([천만억千万萬億亿]+))?""", RegexOption.IGNORE_CASE).find(s) ?: return 0
-    val raw = m.groupValues[1].replace(Regex("[ \u00a0\u202f]"), "").trimEnd('.', ',')
-    var mult = when (m.groupValues[2].lowercase().replace(Regex("[\\s\u00a0\u202f]"), "")) {
+    val m = COUNT_RE.find(s) ?: return 0
+    val raw = m.groupValues[1].replace(COUNT_SPACE, "").trimEnd('.', ',')
+    var mult = when (m.groupValues[2].lowercase().replace(COUNT_WS, "")) {
         "b" -> 1e9
         "m" -> 1e6
         "milm", "mrd", "md", "mr", "bi", "млрд" -> 1e9
@@ -121,7 +126,7 @@ fun countOf(s: String?): Long {
             else raw.replace(",", "").toDoubleOrNull()
         // "4,812만": thousands; "1,2 Mio.": a decimal comma
         ',' in raw ->
-            if (Regex("""\d{1,3}(,\d{3})+""").matches(raw)) raw.replace(",", "").toDoubleOrNull()
+            if (COUNT_THOUSANDS.matches(raw)) raw.replace(",", "").toDoubleOrNull()
             else raw.replace(",", ".").toDoubleOrNull()
         else -> raw.toDoubleOrNull()
     } ?: return 0

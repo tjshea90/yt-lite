@@ -30,6 +30,7 @@ object FrameStats {
         FrameMetrics.UNKNOWN_DELAY_DURATION to "UI thread busy before the frame",
     )
     private const val MS = 1_000_000L
+    private const val OVER33_NS = 33_333_334L   // two frames of a 60 Hz panel is 33.3 ms, not 34
     private const val LATE_NS = 17 * MS            // one frame of a 60 Hz panel (16.7 ms)
     private const val WORST = 5
     private const val HIST_MS = 100                // frames are counted by whole milliseconds up to here (the last bucket: more than 99 ms; see PerfReport.upTo)
@@ -56,7 +57,7 @@ object FrameStats {
             hist[((total + MS - 1) / MS).coerceIn(0L, HIST_MS.toLong()).toInt()]++
             if (total <= LATE_NS) return
             late++
-            if (total > 2 * LATE_NS) { over33++; byStep33[step]++ }
+            if (total > OVER33_NS) { over33++; byStep33[step]++ }
             if (total > 100 * MS) over100++
             if (total > 700 * MS) over700++
             byStep[step]++
