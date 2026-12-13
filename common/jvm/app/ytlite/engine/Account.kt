@@ -74,6 +74,8 @@ object Account {
     @Volatile var kept = true
         private set
     private val lock = Mutex()
+    /** counts sign-outs: a renewal that started before one must not sign the person back in */
+    private val generation = java.util.concurrent.atomic.AtomicLong()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val signedInFlow = MutableStateFlow(false)
 
@@ -178,6 +180,7 @@ object Account {
     fun signOut(revoke: Boolean = true) {
         ensureLoaded()
         val t = tokens
+        generation.incrementAndGet()
         tokens = null
         premiumSeen = false
         signedInFlow.value = false
@@ -303,12 +306,16 @@ object Account {
             // another caller renewed it while this one waited
             if (cur !== first && cur.expSec - now() > 120) return@withLock cur.access
             if (!force && cur.expSec - now() > 120) return@withLock cur.access
+            val gen = generation.get()
             try {
                 val (_, j) = oauth("token", buildJsonObject {
                     put("client_id", cur.clientId); put("client_secret", cur.clientSecret); put("refresh_token", cur.refresh); put("grant_type", "refresh_token")
                 })
                 val access = j.at("access_token").str
-                if (access != null) {
+                if (gen != generation.get()) {
+                    // signed out while the renewal was under way: stays signed out
+                    null
+                } else if (access != null) {
                     store(Tokens(access, j.at("refresh_token").str ?: cur.refresh, now() + (j.at("expires_in").long ?: 3600L), cur.clientId, cur.clientSecret, cur.scope, cur.sinceSec))
                     access
                 } else {
@@ -329,7 +336,9 @@ object Account {
         ensureLoaded()
         if (premiumSeen) return
         premiumSeen = true
-        tokens?.let { kept = vault?.save(encode(it)) ?: false }   // kept across restarts: "auto" plays with the account from the first video on
+        // kept across restarts ("auto" plays with the account from the first video on); the Keystore is never asked on the caller's (maybe main) thread
+        val gen = generation.get()
+        tokens?.let { t -> scope.launch { val ok = keep(encode(t)); if (gen == generation.get()) kept = ok } }
     }
 
     /**
@@ -375,7 +384,7 @@ object Account {
     }
 
     private suspend fun ask(id: String, music: Boolean, ctx: JsonObject?): Seen = try {
-        val d = InnerTube.call("player", buildMap { put("videoId", id); put("contentCheckOk", true); put("racyCheckOk", true); if (ctx != null) put("playbackContext", ctx) }, Clients.TV)
+        val d = InnerTube.call("player", buildMap { put("videoId", id); put("contentCheckOk", true); put("racyCheckOk", true); if (ctx != null) put("playbackContext", ctx) }, Clients.TV, authenticated = true)
         val af = d.at("streamingData.adaptiveFormats").arr
         // what the answer itself says about who asked: a yes/no flag each, nothing about the account
         val flags = d.at("responseContext.serviceTrackingParams").arr.flatMap { sp ->

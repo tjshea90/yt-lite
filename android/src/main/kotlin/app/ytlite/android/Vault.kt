@@ -43,11 +43,20 @@ class Vault(private val file: File) : TokenVault {
 
     override fun save(value: String?): Boolean {
         // forgetting needs no key, so it never waits behind a Keystore call that is stuck
-        if (value == null) { runCatching { file.delete() }; return true }
+        if (value == null) {
+            wiped.incrementAndGet()
+            runCatching { file.delete() }
+            runCatching { File(file.parentFile, file.name + ".tmp").delete() }
+            return true
+        }
         return keep(value)
     }
 
+    /** counts forgettings: a save that started before one must not bring the tokens back */
+    private val wiped = java.util.concurrent.atomic.AtomicInteger()
+
     @Synchronized private fun keep(value: String): Boolean = runCatching {
+        val mark = wiped.get()
         val out = try {
             encrypt(value)
         } catch (e: Exception) {
@@ -57,6 +66,7 @@ class Vault(private val file: File) : TokenVault {
         }
         val tmp = File(file.parentFile, file.name + ".tmp")
         tmp.writeBytes(out)
+        if (mark != wiped.get()) { tmp.delete(); return@runCatching false }
         check(tmp.renameTo(file))
         true
     }.getOrDefault(false)

@@ -44,55 +44,85 @@ class JsonFile<T>(private val file: Path, private val ser: KSerializer<T>, priva
     init {
         // Windows: an antivirus, the search indexer or a second copy of the app can hold the file for a moment.
         // Try again a few times, and never let a save that fails take the app down (it did: issue #47)
-        flow.drop(1).debounce(400).onEach { v ->
-            for (i in 1..5) { if (trySave(v)) break; delay(300L * i) }
+        flow.drop(1).debounce(400).onEach {
+            for (i in 1..5) { if (trySave()) break; delay(300L * i) }
         }.launchIn(scope)
     }
 
-    private fun load(): T? = try {
-        if (fs.exists(file)) storeJson.decodeFromString(ser, fs.read(file) { readUtf8() }) else null
-    } catch (e: Exception) {
-        // keep the unreadable file for the user instead of overwriting it with nothing
-        runCatching { fs.copy(file, (file.toString() + ".broken-" + Sys.nowMs()).toPath()) }
-        null
+    /** the file couldn't be READ (not: it was read and is wrong): nothing is written over it this run */
+    @kotlin.concurrent.Volatile private var unreadable = false
+
+    private fun bak(): Path = (file.toString() + ".bak").toPath()
+
+    /** the text of [p], read again a few times when the device says it can't (a read error is not a corrupt file); null = not there */
+    private fun readText(p: Path): String? {
+        var last: okio.IOException? = null
+        for (i in 1..3) {
+            try { return if (fs.exists(p)) fs.read(p) { readUtf8() } else null } catch (e: okio.IOException) { last = e }
+        }
+        throw last!!
     }
 
-    private fun save(v: T) = writing.run {
+    private fun load(): T? {
+        val text = try { readText(file) } catch (e: okio.IOException) { unreadable = true; return null }
+        if (text != null) {
+            try { return storeJson.decodeFromString(ser, text) } catch (e: Exception) {
+                // keep the unreadable file for the user instead of overwriting it with nothing
+                runCatching { fs.copy(file, (file.toString() + ".broken-" + Sys.nowMs()).toPath()) }
+            }
+        }
+        // the file is missing (a kill between the two renames of a save) or was bad: the copy before it
+        return try { readText(bak())?.let { storeJson.decodeFromString(ser, it) } } catch (e: Exception) { null }
+    }
+
+    /** writes what the flow holds NOW (not what was held when a retry was queued) */
+    private fun save() = writing.run {
+        if (unreadable) throw okio.IOException("not read")
+        val v = flow.value
         file.parent?.let { fs.createDirectories(it) }
         val tmp = (file.toString() + ".tmp").toPath()
         val text = storeJson.encodeToString(ser, v)
         fs.write(tmp) { writeUtf8(text) }
+        // on the disk before the swap: a dead battery then leaves the old file or the new one, not half of one
+        runCatching { fs.openReadWrite(tmp).use { it.flush() } }
+        val b = bak()
+        val had = fs.exists(file)
+        if (had) fs.atomicMove(file, b)
         try {
             fs.atomicMove(tmp, file)
         } catch (e: okio.IOException) {
-            // the swap was refused (the file is open elsewhere): write it in place, which Windows often still allows
-            fs.write(file) { writeUtf8(text) }
+            if (had) runCatching { fs.atomicMove(b, file) }
             runCatching { fs.delete(tmp) }
+            throw e
         }
         onDisk = v
     }
 
     /** false when the file couldn't be written this time (the next change, or the retry, writes it) */
-    private fun trySave(v: T): Boolean = try { save(v); true } catch (e: Exception) { false }
+    private fun trySave(): Boolean = try { save(); true } catch (e: Exception) { false }
 
     fun update(f: (T) -> T) = flow.update(f)
 
     /** writes the file now, unless it already holds this very value */
-    fun flushNow() { val v = flow.value; if (v !== onDisk) trySave(v) }
+    fun flushNow() { if (flow.value !== onDisk) trySave() }
 
-    /** a copy of what's in it, written to [to] (another person's folder, see Store.switchPerson) */
+    /** a copy of what's in it, written to [to] (another person's folder, see Store.switchPerson), through a temporary file */
     fun copyTo(to: Path) {
         val text = storeJson.encodeToString(ser, flow.value)
         to.parent?.let { fs.createDirectories(it) }
-        fs.write(to) { writeUtf8(text) }
+        val tmp = (to.toString() + ".tmp").toPath()
+        fs.write(tmp) { writeUtf8(text) }
+        runCatching { fs.openReadWrite(tmp).use { it.flush() } }
+        fs.atomicMove(tmp, to)
     }
 
-    /** what [from] holds (nothing there: empty) in place of what it held; saved to its own file shortly */
+    /** what [from] holds (nothing there: empty) in place of what it held; saved to its own file shortly. A file that can't be read leaves the current one as it is */
     fun takeFrom(from: Path) {
-        flow.value = try {
+        val v = try {
             if (fs.exists(from)) storeJson.decodeFromString(ser, fs.read(from) { readUtf8() }) else empty
-        } catch (e: Exception) { empty }
-        trySave(flow.value)
+        } catch (e: Exception) { return }
+        flow.value = v
+        trySave()
     }
 }
 

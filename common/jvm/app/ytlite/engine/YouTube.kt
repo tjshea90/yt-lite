@@ -134,7 +134,7 @@ object YouTube {
         val ctx = kotlinx.serialization.json.buildJsonObject {
             put("contentPlaybackContext", kotlinx.serialization.json.buildJsonObject { put("signatureTimestamp", kotlinx.serialization.json.JsonPrimitive(sts)) })
         }
-        val d = InnerTube.call("player", mapOf("videoId" to id, "contentCheckOk" to true, "racyCheckOk" to true, "playbackContext" to ctx), Clients.TV)
+        val d = InnerTube.call("player", mapOf("videoId" to id, "contentCheckOk" to true, "racyCheckOk" to true, "playbackContext" to ctx), Clients.TV, authenticated = accountOn())
         val answeredAt = Sys.nowMs()
         val raw = d.at("streamingData.adaptiveFormats").arr
         if (Account.isSignedIn && raw.any { (it.at("qualityLabel").str ?: "").contains("Premium", true) }) Account.sawPremium()

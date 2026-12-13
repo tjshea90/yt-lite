@@ -26,7 +26,15 @@ object MuxIndex {
                 }
             }
             if (wrote) {
-                if (!tmp.renameTo(f)) { f.delete(); if (!tmp.renameTo(f)) error("rename") }
+                // never delete the video first: keep it as .bak until the indexed copy is in place, put it back if that fails
+                val bak = File(f.path + ".bak")
+                bak.delete()
+                if (!f.renameTo(bak)) error("rename")
+                if (!tmp.renameTo(f)) {
+                    bak.renameTo(f)
+                    error("rename")
+                }
+                bak.delete()
             }
             true
         } catch (e: Exception) {

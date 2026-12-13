@@ -57,6 +57,7 @@ class Offline(private val app: AppState) {
         // saved videos from before the index (MuxIndex) are given one, once each, a little after start
         io.launch {
             kotlinx.coroutines.delay(15_000)
+            runCatching { cleanOrphans() }
             for (s in index.value.items.values.toList()) {
                 if (s.video.file != s.audio.file || s.id in progress) continue
                 val mark = File(dir, "${s.id}/.seekable")
@@ -89,10 +90,14 @@ class Offline(private val app: AppState) {
                 return@withContext false
             }
         }
+        flush()
         app.store.settings.update { it.copy(offlineDir = if (to.canonicalPath == home.canonicalPath) "" else to.absolutePath) }
         true
     }
     val saved: StateFlow<OfflineIndex> get() = index.state
+
+    /** writes the list of saved videos now (a kill right after a download must not orphan the files); call off the main thread when it can be */
+    fun flush() { index.flushNow() }
 
     /** downloads under way: video id → done 0..1 */
     val progress = mutableStateMapOf<String, Float>()
@@ -146,6 +151,7 @@ class Offline(private val app: AppState) {
             try {
                 val got = slots.withPermit { withContext(Dispatchers.IO) { if (audioOnly) downloadSound(v) else download(v, maxHeight, track, caption) } }
                 index.update { it.copy(items = it.items + (v.id to got)) }
+                flush()
                 app.toast(if (caption != null && got.caption == null) tr("The captions couldn't be added, the video was saved without them")
                     else tr("Saved for offline: {t}").replace("{t}", got.title))
             } catch (e: CancellationException) {
@@ -164,6 +170,7 @@ class Offline(private val app: AppState) {
 
     fun remove(id: String) {
         index.update { it.copy(items = it.items - id) }
+        flush()
         io.launch { File(dir, id).deleteRecursively() }
     }
 
@@ -174,7 +181,9 @@ class Offline(private val app: AppState) {
         if (s.live) error(tr("Live streams can't be downloaded"))
         val video = pickVideo(s.video, maxHeight) ?: error(tr("This video can't be downloaded"))
         val audio = pickAudio(s.audio, video, track) ?: error(tr("This video can't be downloaded"))
-        val folder = File(dir, v.id).apply { deleteRecursively(); mkdirs() }
+        // room for the two parts, the joined file and the index copy (about 3 times), and some for the system
+        checkSpace(3 * (video.contentLength + audio.contentLength))
+        val folder = File(dir, v.id).apply { clearButParts(); mkdirs() }
         // the captions, cleaned as the player shows them; without them the video is still saved
         val cap = caption?.let { want ->
             runCatching {
@@ -215,7 +224,8 @@ class Offline(private val app: AppState) {
         val usable = s.audio.filter { it.indexRange != null && !it.drc }
         val main = usable.filter { it.audioDefault }.ifEmpty { usable }
         val audio = (main.filter { it.mime.endsWith("mp4") }.ifEmpty { main }).maxByOrNull { it.bitrate } ?: error(tr("This video can't be downloaded"))
-        val folder = File(dir, v.id).apply { deleteRecursively(); mkdirs() }
+        checkSpace(audio.contentLength)
+        val folder = File(dir, v.id).apply { clearButParts(); mkdirs() }
         val name = "${v.id}/${v.id}.${ext(audio)}"
         val total = audio.contentLength.coerceAtLeast(1)
         val size = fetch(v.id, audio, File(dir, name)) { got -> report(v.id, got.toFloat() / total) }
@@ -242,13 +252,14 @@ class Offline(private val app: AppState) {
      * where it stopped. Returns the size.
      */
     private suspend fun fetch(id: String, f: Format, out: File, progress: (Long) -> Unit): Long {
-        val part = File(out.path + ".part")
-        part.delete()
+        // the part's name carries the itag and the size: a part of another stream is never carried on
+        val part = File(out.path + ".${f.itag}.${f.contentLength}.part")
         var url = f.url
         var len = f.contentLength
-        var have = 0L
+        var have = if (len > 0 && part.isFile && part.length() in 1 until len) part.length() else 0L
+        if (have == 0L) part.delete()
         var renewed = 0
-        FileOutputStream(part).use { sink ->
+        FileOutputStream(part, have > 0).use { sink ->
             while (len <= 0 || have < len) {
                 coroutineContext.ensureActive()
                 val to = if (len > 0) minOf(len - 1, have + CHUNK - 1) else have + CHUNK - 1
@@ -257,7 +268,18 @@ class Offline(private val app: AppState) {
                 if (code == 403 || code == 410) {
                     r.close()
                     if (renewed++ >= 3) error("HTTP $code")
-                    url = YouTube.stream(id).let { s -> (s.video + s.audio).firstOrNull { it.itag == f.itag }?.url } ?: error("HTTP $code")
+                    // the same track (language, dynamic range) as well as the same itag: a dub must not start in the middle of the file
+                    url = YouTube.stream(id).let { s ->
+                        (s.video + s.audio).firstOrNull { it.itag == f.itag && it.audioTrack == f.audioTrack && it.drc == f.drc }?.url
+                    } ?: error("HTTP $code")
+                    continue
+                }
+                if (code == 200 && have > 0) {
+                    // the server ignored the range and sends the whole file: start over rather than append it
+                    r.close()
+                    sink.channel.truncate(0)
+                    have = 0
+                    if (renewed++ >= 3) error("HTTP $code")
                     continue
                 }
                 var got = 0L
@@ -281,8 +303,33 @@ class Offline(private val app: AppState) {
             }
         }
         if (len > 0 && have < len) error(tr("The download stopped early"))
-        if (!part.renameTo(out)) { out.delete(); part.renameTo(out) }
+        if (len > 0 && have > len) error(tr("The download stopped early"))
+        out.delete()
+        if (!part.renameTo(out)) error(tr("The download stopped early"))
         return have
+    }
+
+    /** refuses a download that would not fit: [need] bytes and 200 MB for the system */
+    private fun checkSpace(need: Long) {
+        val free = dir.apply { mkdirs() }.usableSpace
+        if (free > 0 && free < need + (200L shl 20)) error(tr("Not enough free space on this device"))
+    }
+
+    /** empties a video's folder for a new try but keeps the unfinished parts, which [fetch] carries on from */
+    private fun File.clearButParts() {
+        listFiles()?.forEach { if (!it.name.endsWith(".part")) it.deleteRecursively() }
+    }
+
+    /** unfinished parts of downloads that were never carried on, and their empty folders (a kill left them) */
+    private fun cleanOrphans() {
+        val old = System.currentTimeMillis() - 2 * 86_400_000L
+        for (d in dir.listFiles().orEmpty()) {
+            if (!d.isDirectory || d.name in index.value.items || d.name in progress) continue
+            val files = d.listFiles().orEmpty()
+            if (files.isEmpty() || files.all { it.name.endsWith(".part") || it.name.endsWith(".idx") }) {
+                if (files.all { it.lastModified() < old }) d.deleteRecursively()
+            }
+        }
     }
 
     private fun saved(f: Format, size: Long, name: String) = SavedFile(

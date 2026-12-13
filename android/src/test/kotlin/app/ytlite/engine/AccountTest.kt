@@ -166,7 +166,7 @@ class AccountTest {
             server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":{"code":401}}"""))
             server.enqueue(MockResponse().setBody("""{"access_token":"AT2","expires_in":3600}"""))
             server.enqueue(MockResponse().setBody("""{"playabilityStatus":{"status":"OK"}}"""))
-            val d = InnerTube.call("player", mapOf("videoId" to "abc"), Clients.TV)
+            val d = InnerTube.call("player", mapOf("videoId" to "abc"), Clients.TV, authenticated = true)
             assertEquals("OK", d.at("playabilityStatus.status").str)
             val r1 = server.takeRequest()
             val r2 = server.takeRequest()
@@ -182,10 +182,19 @@ class AccountTest {
         }
     }
 
+    @Test fun a_TV_call_not_marked_authenticated_sends_no_token_even_when_signed_in() {
+        runBlocking {
+            seed("AT", "RT1", now() + 3600)
+            server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+            InnerTube.call("player", mapOf("videoId" to "abc"), Clients.TV)
+            assertNull(server.takeRequest().getHeader("Authorization"))
+        }
+    }
+
     @Test fun signed_out_the_TV_client_sends_no_token() {
         runBlocking {
             server.enqueue(MockResponse().setBody("""{"ok":true}"""))
-            InnerTube.call("player", mapOf("videoId" to "abc"), Clients.TV)
+            InnerTube.call("player", mapOf("videoId" to "abc"), Clients.TV, authenticated = true)
             assertNull(server.takeRequest().getHeader("Authorization"))
         }
     }

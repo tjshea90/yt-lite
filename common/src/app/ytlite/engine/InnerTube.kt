@@ -183,7 +183,7 @@ object InnerTube {
         })
     }
 
-    suspend fun call(endpoint: String, body: Map<String, Any?>, client: Client = Clients.WEB): JsonElement {
+    suspend fun call(endpoint: String, body: Map<String, Any?>, client: Client = Clients.WEB, authenticated: Boolean = false): JsonElement {
         val visitor = visitor()
         val payload = buildJsonObject {
             put("context", context(client, visitor))
@@ -196,7 +196,7 @@ object InnerTube {
             }
         }
         // yt-lite: the signed-in account's token goes with the TV client only, and (the client's host being www.youtube.com) only to youtube.com
-        var auth = if (client.name == Clients.TV.name) Account.bearer() else null
+        var auth = if (authenticated && client.name == Clients.TV.name) Account.bearer() else null
         val origin = baseUrl ?: "https://${client.host}"
         var authRetried = false
         // an answer now and then arrives cut off (unreadable JSON): asked once more, then an error the callers
