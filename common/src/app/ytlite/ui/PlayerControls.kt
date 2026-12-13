@@ -418,7 +418,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                         if (abs(to - lastTick) >= 5_000L) { lastTick = to; haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentFrequentTick) }
                     }
                 }
-                .pointerInput(touch, st.durationMs, w, dtap) {
+                .pointerInput(touch, w, dtap) {
                     if (!touch) {
                         // as YouTube's website: a click plays or pauses at once (no wait to see if a second click
                         // follows); a second click soon after undoes it and goes full screen
