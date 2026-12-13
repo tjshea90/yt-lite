@@ -197,7 +197,7 @@ class MainActivity : ComponentActivity() {
         val hosts = setOf("youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "music.youtube.com")
         val words = text.trim().split(Regex("\\s+"))
         val url = words.firstOrNull { w ->
-            runCatching { Uri.parse(w) }.getOrNull()?.let { (it.scheme == "https" || it.scheme == "http") && it.host?.lowercase() in hosts } == true
+            runCatching { android.net.Uri.parse(w) }.getOrNull()?.let { (it.scheme == "https" || it.scheme == "http") && it.host?.lowercase() in hosts } == true
         } ?: words.firstOrNull { it.matches(Regex("@[\\w.-]+")) } ?: return
         // handled once: a restored activity gets no second go
         setIntent(Intent())
