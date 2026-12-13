@@ -205,6 +205,9 @@ class AccountTest {
             assertFalse(Account.premium)
             Account.sawPremium()
             assertTrue(Account.premium)
+            // kept on another thread (the Keystore is never asked on the caller's)
+            val end = System.currentTimeMillis() + 5_000
+            while (vault.data?.contains("\"prem\":true") != true && System.currentTimeMillis() < end) Thread.sleep(20)
             assertTrue(vault.data!!.contains("\"prem\":true"))
             // the app starts again: the sign-in and what it learned come back from the vault
             Account.resetForTest(vault)
