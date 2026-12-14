@@ -395,6 +395,10 @@ private fun SettingsRows(
                 Seg(tr("Text size"), "${sizes.firstOrNull { it.first == s.textScale }?.first ?: 1f}", sizes.map { "${it.first}" to it.second }) { c -> set { it.copy(textScale = c.toFloat()) } }
             }
         }
+        r.row("display", tr("Sort video lists by view count") + " most viewed popular sort order views") {
+            Toggle(tr("Sort video lists by view count"), tr("Search, channel videos, subscriptions and playlists open most viewed first. The same switch as the Most viewed chip over each list. Home keeps its own recommendations"),
+                s.sortViews) { b -> set { it.copy(sortViews = b) } }
+        }
         if (touch) r.row("display", tr("Hide the tabs while scrolling") + tr("The tabs and the top bar slide away as you scroll down")) {
             Toggle(tr("Hide the tabs while scrolling"), tr("The tabs and the top bar slide away as you scroll down"), s.autoHideNav) { b -> set { it.copy(autoHideNav = b) } }
         }

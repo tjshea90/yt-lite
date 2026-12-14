@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.horizontalScroll
 import app.ytlite.data.meta
 import app.ytlite.engine.Channel
+import app.ytlite.engine.sortByViews
+import androidx.compose.runtime.collectAsState
 import app.ytlite.engine.ChannelAbout
 import app.ytlite.engine.ChannelPage
 import app.ytlite.engine.ChannelTab
@@ -74,6 +76,10 @@ import kotlinx.coroutines.launch
 
 /** tabs whose items are listed one per row (playlists and the like) rather than as video cards */
 private val ROW_TABS = setOf("playlists", "courses", "releases", "podcasts", "search")
+/** a list sorted on this device (a channel search, a playlist) reads up to this many items first, so the order covers more than one page */
+private const val LOCAL_SORT_MAX = 300
+/** the tabs YouTube can list most viewed first (their Latest / Popular / Oldest chips) */
+private val VIEW_SORT_TABS = setOf("videos", "shorts", "streams")
 
 /**
  * A channel as on YouTube: banner, name, the start of the description ("...more" opens the rest),
@@ -106,6 +112,7 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
         if (head == null || tab == null) head = c
         return c
     }
+    val byViews = app.store.settings.state.collectAsState().value.sortViews
     val header: @Composable () -> Unit = {
         ChannelHeader(app, id, name, head, onAbout = { about = true })
         if (searching) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -127,7 +134,14 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
             ) {
                 tabs.forEachIndexed { i, t -> Chip(i == open, onClick = { pick(t) }, label = t.title) }
             }
+            if (kind in VIEW_SORT_TABS) Box(Modifier.padding(end = 4.dp)) { MostViewedChip(app) }
             if (head?.searchable == true) IconButton(onClick = { searching = true }) { Icon(Sym.Search.outline, tr("Search this channel")) }
+        }
+        // a search inside the channel: YouTube has no order for it, so the results loaded so far are sorted here
+        if (query != null) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            MostViewedChip(app)
+            if (byViews) Text(tr("Sorted among the results loaded so far"), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 10.dp))
         }
     }
     when (kind) {
@@ -135,13 +149,29 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
         "posts" -> ChannelPosts(app, id, tab, ::load, header)
         else -> {
             val scope = rememberCoroutineScope()
-            val pager = rememberPager(Triple(id, tab, query), {
+            // "Most viewed" on a Videos, Shorts or Live tab: YouTube's own Popular order (the whole channel, page by page);
+            // the tab's first answer is still read for the header and the token, so it costs one more request, not a different one
+            val popular = byViews && query == null && kind in VIEW_SORT_TABS
+            var sortedHere by remember(id, tab, query, popular) { mutableStateOf(false) }
+            val pager = rememberPager(listOf(id, tab, query, popular), {
                 val q = query
-                if (q != null) YouTube.channelSearch(id, q) else load().items
+                if (q != null) YouTube.channelSearch(id, q)
+                else {
+                    val c = load()
+                    val token = if (popular) c.popular else null
+                    sortedHere = popular && token == null
+                    if (token != null) YouTube.browseMore(token) else c.items
+                }
             }, { YouTube.browseMore(it) })
+            val hereSort = byViews && (query != null || sortedHere)
+            val shownItems = if (hereSort) remember(pager, pager.items.size, hereSort) { sortByViews(pager.items.toList()) } else pager.items
+            // sorted here: a few more pages are read at once, so the most viewed of them can come to the top (bounded)
+            LaunchedEffect(pager, hereSort, pager.items.size, pager.loading) {
+                if (hereSort && pager.started && !pager.loading && pager.next != null && pager.items.size < LOCAL_SORT_MAX) pager.loadMore()
+            }
             if (pager.items.isEmpty() && pager.error != null && head == null) Problem(pager.error!!) { scope.launch { pager.load() } }
             else ItemGrid(
-                pager.items, app, loading = pager.loading, onEnd = { pager.loadMore() },
+                shownItems, app, loading = pager.loading, onEnd = { pager.loadMore() },
                 rows = kind in ROW_TABS,
                 header = {
                     Column {
@@ -471,7 +501,12 @@ fun PlaylistScreen(app: AppState, id: String, title: String) {
         head = p
         Page(p.items.items, p.items.next)
     }, { YouTube.browseMore(it) })
-    val videos = pager.items.filterIsInstance<Video>()
+    val byViews = app.store.settings.state.collectAsState().value.sortViews
+    val shownItems = if (byViews) remember(pager, pager.items.size) { sortByViews(pager.items.toList()) } else pager.items
+    LaunchedEffect(pager, byViews, pager.items.size, pager.loading) {
+        if (byViews && pager.started && !pager.loading && pager.next != null && pager.items.size < LOCAL_SORT_MAX) pager.loadMore()
+    }
+    val videos = shownItems.filterIsInstance<Video>()
     if (pager.items.isEmpty() && pager.error != null) {
         Problem(pager.error!!) { scope.launch { pager.load() } }
         return
@@ -496,10 +531,12 @@ fun PlaylistScreen(app: AppState, id: String, title: String) {
                         app.toast(tr("Saved to your playlists"))
                     }
                     PillButton(tr("Share"), Sym.Share.outline, height = 36.dp) { app.share(head?.title ?: title, "https://www.youtube.com/playlist?list=$id") }
+                    // the playlist's own order, or the videos loaded so far most viewed first
+                    MostViewedChip(app)
             }
     }
     SplitList({ header(true) }) { inList ->
-        ItemGrid(pager.items, app, loading = pager.loading, onEnd = { pager.loadMore() }, rows = true,
+        ItemGrid(shownItems, app, loading = pager.loading, onEnd = { pager.loadMore() }, rows = true,
             header = if (inList) ({ header(false) }) else null)
     }
 }

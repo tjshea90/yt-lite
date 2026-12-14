@@ -207,6 +207,8 @@ data class ChannelPage(
     val shelves: Page<Shelf> = Page(emptyList()),
     /** the Posts tab */
     val posts: Page<Post> = Page(emptyList()),
+    /** a Videos, Shorts or Live tab: the token that loads it in YouTube's "Popular" order (most viewed first, the whole channel), null when it has none */
+    val popular: String? = null,
 )
 
 /** One tab of a channel: its name as YouTube shows it, what to ask for it, and what it is ("videos", "posts"...). */

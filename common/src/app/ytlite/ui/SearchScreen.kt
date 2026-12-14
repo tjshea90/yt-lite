@@ -62,7 +62,8 @@ fun SearchScreen(app: AppState, initial: String) {
     val memo = remember { app.lastSearch?.takeIf { initial.isNotEmpty() && it.query == initial } }
     var text by remember { mutableStateOf(initial) }
     var query by remember { mutableStateOf(initial) }
-    var filter by remember { mutableStateOf(memo?.filter ?: SearchOptions()) }
+    // "Most viewed" on (Settings.sortViews): a new search asks YouTube for its view-count order, over all its results
+    var filter by remember { mutableStateOf(memo?.filter ?: SearchOptions(sort = if (app.store.settings.value.sortViews) 3 else 0)) }
     var refine by remember { mutableStateOf(memo?.refine ?: SearchRefine()) }
     var filters by remember { mutableStateOf(false) }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -164,6 +165,15 @@ fun SearchScreen(app: AppState, initial: String) {
                 item {
                     val n = filter.count + refine.count
                     Chip(n > 0, onClick = { filters = true }, label = tr("Filters") + if (n > 0) " ($n)" else "")
+                }
+                // YouTube's own view-count order for this search, and the default for the next ones (the same switch as in every list)
+                item {
+                    val on = filter.sort == 3 && !refine.active
+                    Chip(on, onClick = {
+                        filter = filter.copy(sort = if (on) 0 else 3)
+                        if (!on) refine = refine.copy(sort = 0)
+                        app.store.settings.update { it.copy(sortViews = !on) }
+                    }, label = tr("Most viewed"), icon = Sym.SwapVert.outline)
                 }
                 // Shorts: YouTube's own type for them (9), not "under 4 minutes"; not offered with Shorts hidden
                 val kinds = listOfNotNull(0 to "All", 1 to "Videos", if (app.noShorts) null else 9 to "Shorts", 2 to "Channels", 3 to "Playlists", 4 to "Movies")

@@ -152,6 +152,8 @@ data class Settings(
     /** the playback method picked in the player: "" the usual order, else a client (YouTube.methods) */
     val playMethod: String = "",
     val subsFeedOff: Boolean = false,
+    /** "Most viewed": video lists sorted by view count (search and channel tabs asked of YouTube in that order, the rest sorted here); Home keeps its own ranking */
+    val sortViews: Boolean = false,
     /** the bell at the top (new uploads from subscriptions) is hidden */
     val bellOff: Boolean = false,
     /** when the bell's page was last opened, epoch seconds; uploads after it count as new */

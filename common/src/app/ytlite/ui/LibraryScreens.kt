@@ -1,5 +1,7 @@
 package app.ytlite.ui
 
+import app.ytlite.engine.sortByViews
+
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
@@ -128,9 +130,11 @@ fun SubsScreen(app: AppState) {
         .sortedWith(compareByDescending<Map.Entry<String, app.ytlite.data.Sub>> { latest[it.key] ?: 0L }.thenByDescending { it.value.at }).toList()
     val kinds = SUB_KINDS.filter { it != "Shorts" || !app.noShorts }
     val today = Sys.today()
+    val picked = feed.filter { v -> (only == null || v.channelId == only) && subKind(v, kind, today, watchedIds, lib.pos) &&
+        words.all { w -> w in v.title.lowercase() || w in v.author.lowercase() } }
+    // "Most viewed": the whole feed is loaded (each channel's recent uploads), so this order is complete for it
     ItemGrid(
-        feed.filter { v -> (only == null || v.channelId == only) && subKind(v, kind, today, watchedIds, lib.pos) &&
-            words.all { w -> w in v.title.lowercase() || w in v.author.lowercase() } }, app, loading = loading,
+        if (set.sortViews) remember(picked) { sortByViews(picked) } else picked, app, loading = loading,
         refresh = { load(true) },
         header = {
             Column {
@@ -171,8 +175,10 @@ fun SubsScreen(app: AppState) {
                         modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { app.go(Screen.ManageSubs) }
                             .padding(horizontal = 14.dp, vertical = 10.dp))
                 }
-                if (group == null) LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(kinds) { k -> Chip(kind == k, { kind = k }, tr(k)) }
+                LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // the order first, then what kind (a group's own feed has no kinds, but can still be sorted)
+                    item { MostViewedChip(app) }
+                    if (group == null) items(kinds) { k -> Chip(kind == k, { kind = k }, tr(k)) }
                 }
                 // the picked channel: its name, the way to its page, and back to everyone
                 val pickedSub = only?.let { lib.subs[it] }
@@ -510,7 +516,7 @@ private fun LibRow(icon: ImageVector, label: String, count: String, onClick: () 
 }
 
 /** the ways a list's videos can be put in order; your own order first */
-private val LIST_SORTS = listOf("Your order", "Title", "Channel", "Longest first", "Shortest first")
+private val LIST_SORTS = listOf("Your order", "Title", "Channel", "Longest first", "Shortest first", "Most viewed")
 
 /** Watch later, liked videos or one of your playlists. */
 @Composable
@@ -524,7 +530,8 @@ fun LocalListScreen(app: AppState, key: String) {
     }
     var rename by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf(false) }
-    var sort by remember(key) { mutableStateOf(0) }
+    // "Most viewed" switched on for every list: a saved list opens in that order too (its counts are the ones seen when it was saved)
+    var sort by remember(key) { mutableStateOf(if (app.store.settings.value.sortViews) LIST_SORTS.indexOf("Most viewed") else 0) }
     var query by remember(key) { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
@@ -546,6 +553,7 @@ fun LocalListScreen(app: AppState, key: String) {
                 "Channel" -> l.sortedBy { it.author.lowercase() }
                 "Longest first" -> l.sortedByDescending { it.lengthSec }
                 "Shortest first" -> l.sortedBy { if (it.lengthSec > 0) it.lengthSec else Int.MAX_VALUE }
+                "Most viewed" -> sortByViews(l)
                 else -> l
             }
         }

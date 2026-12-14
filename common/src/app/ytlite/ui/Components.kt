@@ -1296,3 +1296,14 @@ fun Modifier.warmOnPress(app: AppState, v: Video): Modifier {
     }
 }
 
+
+/**
+ * "Most viewed": one switch for every video list (Settings.sortViews), shown over each list that can be sorted.
+ * A tap turns it on or off everywhere at once, so once chosen, search, channels, subscriptions and playlists all
+ * open most viewed first; Home keeps its own ranking.
+ */
+@Composable
+fun MostViewedChip(app: AppState) {
+    val on = app.store.settings.state.collectAsState().value.sortViews
+    Chip(on, onClick = { app.store.settings.update { it.copy(sortViews = !on) } }, label = tr("Most viewed"), icon = Sym.SwapVert.outline)
+}
