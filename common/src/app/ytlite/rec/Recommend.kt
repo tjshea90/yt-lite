@@ -4,6 +4,10 @@ import app.ytlite.patch.Patchable
 import app.ytlite.data.Meta
 import app.ytlite.data.Store
 import app.ytlite.data.Taste
+import app.ytlite.data.Shown
+import app.ytlite.data.Library
+import app.ytlite.engine.SearchOptions
+import app.ytlite.engine.SearchRefine
 import app.ytlite.data.storeJson
 import kotlinx.serialization.Serializable
 import app.ytlite.data.meta
@@ -23,6 +27,8 @@ import kotlin.math.pow
 import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.sqrt
+import kotlin.math.tanh
+import kotlin.math.ln
 import kotlin.random.Random
 
 // The recommendation engine. It runs entirely on this device: it learns from what you watch,
@@ -240,11 +246,11 @@ object Profiles {
         val next = stored ?: Taste()
         val lib = store.lib.value
         store.profiles.update {
-            it - name + (from to cur.copy(seen = emptyMap(), hiddenVideos = emptyList(), hiddenChannels = emptyList(),
+            it - name + (from to cur.copy(seen = emptyMap(), shown = emptyMap(), hiddenVideos = emptyList(), hiddenChannels = emptyList(),
                 hist = lib.hist, pos = lib.pos, ownHist = true))
         }
         store.taste.update {
-            next.copy(seen = cur.seen, hiddenVideos = cur.hiddenVideos, hiddenChannels = cur.hiddenChannels,
+            next.copy(seen = cur.seen, shown = cur.shown, hiddenVideos = cur.hiddenVideos, hiddenChannels = cur.hiddenChannels,
                 hist = emptyList(), pos = emptyMap(), ownHist = false)
         }
         // its history comes in: a new profile starts with none; one put away before profiles had their own keeps today's
@@ -335,6 +341,74 @@ class Feed(private val store: Store) {
     }
 
     fun cached(): List<Video> = cache.values.flatMap { it.second }.sortedByDescending { it.publishedAt }
+}
+
+/**
+ * What Home already showed you, kept in the taste file so it survives a restart: each showing adds one, and the count
+ * halves every 36 hours, so a video skipped today can come back in a few days. Bounded to the newest [KEEP].
+ */
+object Shows {
+    const val HALF_LIFE = 36 * 3600.0
+    const val KEEP = 800
+
+    fun count(s: Shown?, nowSec: Long): Double =
+        if (s == null) 0.0 else s.n * 0.5.pow((nowSec - s.at).coerceAtLeast(0) / HALF_LIFE)
+
+    fun add(map: Map<String, Shown>, ids: Collection<String>, nowSec: Long): Map<String, Shown> {
+        val out = HashMap(map)
+        for (id in ids.toSet()) out[id] = Shown(count(out[id], nowSec) + 1.0, nowSec)
+        if (out.size <= KEEP) return out
+        return out.entries.sortedByDescending { it.value.at }.take(KEEP).associate { it.key to it.value }
+    }
+}
+
+/**
+ * How popular a video is for its kind, -0.4..1: its views on a log scale (10 thousand is 0, 10 million is 1), or, while
+ * it is under two months old, how fast it gathers them (a thousand a day is 0, about 300 thousand a day is 1), whichever
+ * is higher, so a new upload doing well counts as much as an old hit. 0 when the card doesn't say.
+ */
+object Pop {
+    fun score(v: Video, nowSec: Long): Double {
+        val views = SearchRefine.views(v) ?: return 0.0
+        if (views <= 0) return -0.4
+        val pop = ((log10(views.toDouble()) - 4) / 3).coerceIn(-0.4, 1.0)
+        val up = SearchRefine.uploaded(v, nowSec) ?: return pop
+        val days = (nowSec - up) / 86400.0
+        if (days >= 60) return pop
+        val vel = ((log10(views / days.coerceAtLeast(0.5)) - 3) / 2.5).coerceIn(-0.3, 1.0)
+        return maxOf(pop, vel)
+    }
+}
+
+/**
+ * The kinds of video you watch, by length: under 4 minutes, 4-20, 20-60, over an hour, and live. Each share is weighed
+ * by how much of the video you watched, so long videos you abandon count for little. Null with under 20 in the history.
+ */
+object Kinds {
+    fun band(len: Int, live: Boolean): Int = when {
+        live -> 4
+        len <= 0 -> -1
+        len < 240 -> 0
+        len < 1200 -> 1
+        len < 3600 -> 2
+        else -> 3
+    }
+
+    fun shares(hist: List<Meta>, pos: Map<String, List<Long>>): DoubleArray? {
+        if (hist.size < 20) return null
+        val w = DoubleArray(5)
+        for (m in hist.take(200)) {
+            val b = band(m.len, m.live)
+            if (b < 0) continue
+            val p = pos[m.id]
+            val f = if (p != null && (p.getOrNull(1) ?: 0) > 0) (p[0].toDouble() / p[1]).coerceIn(0.1, 1.0) else 0.5
+            w[b] += f
+        }
+        val sum = w.sum()
+        if (sum <= 0) return null
+        for (i in w.indices) w[i] /= sum
+        return w
+    }
 }
 
 private data class Cand(val v: Video, val src: String, val tag: String? = null)

@@ -72,7 +72,16 @@ data class Taste(
     val hist: List<Meta> = emptyList(),
     val pos: Map<String, List<Long>> = emptyMap(),
     val ownHist: Boolean = false,
+    /**
+     * Videos Home handed out and you didn't open: how many times (fading by half every 36 hours) and when last, so a
+     * restart or a pull to refresh brings different videos. The most recent 800 are kept. See rec.Shows.
+     */
+    val shown: Map<String, Shown> = emptyMap(),
 )
+
+/** [n] times shown on Home (already faded to [at]), last at [at] epoch seconds */
+@Serializable
+data class Shown(val n: Double = 0.0, val at: Long = 0)
 
 /** the picture's look: each -100..100, 0 as the video is; sharpness 0..100 */
 @Serializable
