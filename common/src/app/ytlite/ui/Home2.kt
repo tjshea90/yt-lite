@@ -136,7 +136,7 @@ val HOME_PARTS = listOf(
 private fun homePartOf(key: String): String? {
     val tag = key.substringAfter(':', "")
     return when (key.substringBefore(':')) {
-        "sub" -> "subs"; "rel" -> "related"; "chan" -> "channels"
+        "sub", "subpop" -> "subs"; "rel" -> "related"; "chan" -> "channels"
         "kw", "pop" -> if (tag.isNotEmpty()) "picked" else null
         else -> null
     }
@@ -145,6 +145,7 @@ private fun homePartOf(key: String): String? {
 @Composable
 private fun shelfTitle(src: String, tag: String?): String = when (src) {
     "sub" -> tr("New from your subscriptions")
+    "subpop" -> tr("Popular on your channels")
     "rel" -> tr("More like what you watched")
     "chan" -> tr("Channels you might like")
     else -> if (tag.isNullOrEmpty()) tr("For you") else tr("Picked for “{t}”").replace("{t}", tr(tag))
