@@ -348,13 +348,19 @@ class Feed(private val store: Store) {
 object Shows {
     const val HALF_LIFE = 36 * 3600.0
     const val KEEP = 800
+    /** a video shown again within this is not counted again (opening the app twice in a row isn't two showings) */
+    const val ONCE_PER = 2 * 3600L
 
     fun count(s: Shown?, nowSec: Long): Double =
         if (s == null) 0.0 else s.n * 0.5.pow((nowSec - s.at).coerceAtLeast(0) / HALF_LIFE)
 
     fun add(map: Map<String, Shown>, ids: Collection<String>, nowSec: Long): Map<String, Shown> {
         val out = HashMap(map)
-        for (id in ids.toSet()) out[id] = Shown(count(out[id], nowSec) + 1.0, nowSec)
+        for (id in ids.toSet()) {
+            val old = out[id]
+            if (old != null && nowSec - old.at in 0 until ONCE_PER) continue
+            out[id] = Shown(count(old, nowSec) + 1.0, nowSec)
+        }
         if (out.size <= KEEP) return out
         return out.entries.sortedByDescending { it.value.at }.take(KEEP).associate { it.key to it.value }
     }
@@ -379,7 +385,7 @@ object Pop {
 }
 
 /**
- * The kinds of video you watch, by length: under 4 minutes, 4-20, 20-60, over an hour, and live. Each share is weighed
+ * The kinds of video you watch (Shorts left out), by length: under 4 minutes, 4-20, 20-60, over an hour, and live. Each share is weighed
  * by how much of the video you watched, so long videos you abandon count for little. Null with under 20 in the history.
  */
 object Kinds {
@@ -396,6 +402,7 @@ object Kinds {
         if (hist.size < 20) return null
         val w = DoubleArray(5)
         for (m in hist.take(200)) {
+            if (!m.live && m.len in 1..SHORT_MAX) continue      // Shorts have their own tab and ranking
             val b = band(m.len, m.live)
             if (b < 0) continue
             val p = pos[m.id]
@@ -419,6 +426,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
      * Each showing lowers it, four (still unfaded) and it's left out, so a refresh brings different videos.
      */
     private val impressions = Sys.concurrentMap<String, Int>()
+    /** [list]: the first screenful of a fresh Home (what is actually seen), not the pages loaded below it */
     private fun shown(list: List<Video>) {
         for (v in list) impressions[v.id] = (impressions[v.id] ?: 0) + 1
         val set = store.settings.value
@@ -438,7 +446,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
         cache: MutableMap<String, Pair<Long, List<Cand>>>, key: String, ttl: Long, fetch: suspend () -> List<Cand>,
     ): List<Cand> {
         cache[key]?.let { (t, v) -> if (now() - t < ttl) return v }
-        val items = try { fetch() } catch (e: Exception) { cache[key]?.second ?: emptyList() }
+        val items = try { fetch() } catch (e: Exception) { return cache[key]?.second ?: emptyList() }   // a failure isn't kept
         cache[key] = now() to items
         if (cache.size > 120) cache.entries.minByOrNull { it.value.first }?.let { cache.remove(it.key) }
         return items
@@ -500,24 +508,30 @@ class Recommender(private val store: Store, private val feed: Feed) {
         val liked = drawn + now
         // each word is searched either as YouTube ranks it or by view count (this year, this month or ever, and in the
         // length you watch most when one stands out), chosen anew each refresh: popular videos of the kinds you like
+        // The choice holds for the hour (and the channels below for six), so opening the app again uses the cached
+        // searches; a pull to refresh (clearCache) moves to the next choice.
         val kinds = Kinds.shares(lib.hist, lib.pos)
-        val longest = kinds?.let { k -> (0..2).maxByOrNull { k[it] }?.takeIf { k[it] >= 0.45 } }
-        val kwPools = liked.map { kw ->
+        // a length band for the view-count search only for 4-20 or 20-60 minutes: "under 4 minutes" would be mostly Shorts
+        val longest = kinds?.let { k -> (1..2).maxByOrNull { k[it] }?.takeIf { k[it] >= 0.45 } }
+        val hour = now() / 3600
+        val plans = liked.map { kw ->
+            val r = Random(kw.hashCode() * 31L + hour + refreshes * 7919L)
+            if (r.nextDouble() < 0.5) Triple(kw, -1, 0)
+            else Triple(kw, listOf(5, 5, 4, 0)[r.nextInt(4)], if (longest != null && r.nextBoolean()) intArrayOf(1, 3, 2)[longest] else 0)
+        }
+        val kwPools = plans.map { (kw, date, dur) ->
             async {
-                if (rnd.nextDouble() < 0.5) pool("kw:$kw", 3600) { search(kw, "kw", kw, false) }
-                else {
-                    val date = listOf(5, 5, 4, 0)[rnd.nextInt(4)]
-                    val dur = if (longest != null && rnd.nextBoolean()) intArrayOf(1, 3, 2)[longest] else 0
-                    pool("kwv:$kw:$date:$dur", 3600) { searchPopular(kw, kw, date, dur) }
-                }
+                if (date < 0) pool("kw:$kw", 3600) { search(kw, "kw", kw, false) }
+                else pool("kwv:$kw:$date:$dur", 3600) { searchPopular(kw, kw, date, dur) }
             }
         }
         // the most popular uploads of two subscribed channels, drawn by how much you like them
-        val subIds = lib.subs.keys.filter { it !in t.hiddenChannels }.toMutableList()
+        val subIds = lib.subs.keys.filter { it !in t.hiddenChannels }.sorted().toMutableList()
+        val subRnd = Random(now() / (6 * 3600) + refreshes * 7919L)
         val subPicks = ArrayList<String>()
         while (subPicks.size < 2 && subIds.isNotEmpty()) {
             fun w(cid: String) = sqrt((1.0 + (t.ch[cid] ?: 0.0)).coerceAtLeast(0.3))
-            var r = rnd.nextDouble() * subIds.sumOf { w(it) }
+            var r = subRnd.nextDouble() * subIds.sumOf { w(it) }
             val i = subIds.indexOfFirst { r -= w(it); r <= 0 }.let { if (it < 0) subIds.size - 1 else it }
             subPicks += subIds.removeAt(i)
         }
@@ -545,8 +559,10 @@ class Recommender(private val store: Store, private val feed: Feed) {
             val seeds = (liked + (if (any) topics.shuffled(rnd) else emptyList())).distinct().take(4)
             cands += seeds.map { q -> async { pool("seed:$q", 3600) { search(q, "pop", q, false) } } }.awaitAll().flatten()
         }
+        if (sources.size > 4000) sources.clear()
         for (c in cands) if (c.v.id !in sources) sources[c.v.id] = c.src to (c.tag ?: "")
-        rank(cands, n, skip, t, lib.hist.associate { it.id to it }, shorts = false).also { shown(it) }
+        rank(cands, n, skip, t, lib.hist.associate { it.id to it }, shorts = false)
+            .also { if (skip.isEmpty()) shown(it.take(SEEN_FIRST)) }
     }
 
     /** where Home's videos came from (subscriptions, related, a liked word...), for the 2.0 home's rows */
@@ -561,7 +577,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
         val liked = store.taste.value.kw.keys.map { it.lowercase() }.toSet()
         val fresh = topics.filter { it.lowercase() !in liked }.shuffled(rnd).take(6)
         val cands = fresh.map { q -> async { pool("disc:$q", 3600) { search(q, "pop", q, false) } } }.awaitAll().flatten()
-        rank(cands, n, skip, Taste(), store.lib.value.hist.associate { it.id to it }, shorts = false)
+        rank(cands, n, skip, Taste(), store.lib.value.hist.associate { it.id to it }, shorts = false, personal = false)
     }
 
     /**
@@ -586,7 +602,9 @@ class Recommender(private val store: Store, private val feed: Feed) {
         rank(cands.filter { it.v.id !in seen }, n, skip, t, emptyMap(), shorts = true)
     }
 
-    private fun rank(items: List<Cand>, n: Int, skip: Set<String>, t: Taste, hist: Map<String, Meta>, shorts: Boolean): List<Video> {
+    private fun rank(
+        items: List<Cand>, n: Int, skip: Set<String>, t: Taste, hist: Map<String, Meta>, shorts: Boolean, personal: Boolean = true,
+    ): List<Video> {
         val lib = store.lib.value
         val hiddenV = t.hiddenVideos.toSet() + lib.dislikes + skip
         val hiddenC = t.hiddenChannels.toSet()
@@ -597,7 +615,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
         val nowSec = now()
         // what Home showed before counts in Discover too, so it reads the stored counts rather than [t] (empty there)
         val shownT = store.taste.value
-        val kinds = if (shorts) null else Kinds.shares(lib.hist, lib.pos)
+        val kinds = if (shorts || !personal) null else Kinds.shares(lib.hist, lib.pos)
         // the words you favour at this time of the week
         val nowKw = t.kwTime[Learn.bucket()].orEmpty()
         // enough watched to know: popular videos with nothing to do with you sink (subscriptions never)
@@ -617,9 +635,11 @@ class Recommender(private val store: Store, private val feed: Feed) {
                 if (v.id in hist && p == null) continue
                 // opened and left early: a little lower, it can come back
                 if (p != null && (p.getOrNull(1) ?: 0) > 0 && p[0] > p[1] * 0.15) lower += 0.2
+                // a subscription's upload of the last three days sinks a little but stays: it's news you asked for
                 val n = timesShown(shownT, v.id, nowSec)
-                if (n >= 3.95) continue
-                lower += 0.35 * n
+                val newSub = c.src == "sub" && v.publishedAt > 0 && nowSec - v.publishedAt < 3 * 86400
+                if (n >= 3.95 && !newSub) continue
+                lower += if (newSub) 0.15 * n.coerceAtMost(4.0) else 0.35 * n
             }
             // momentum, but a binge of one channel (5 of the last 10) gets tired instead
             val rc = recent[v.channelId] ?: 0
@@ -689,7 +709,13 @@ class Recommender(private val store: Store, private val feed: Feed) {
 
     private fun gumbel(): Double = -ln(-ln(rnd.nextDouble().coerceIn(1e-12, 1 - 1e-12)))
 
-    private companion object { const val TEMPERATURE = 0.35 }
+    private companion object {
+        const val TEMPERATURE = 0.35
+        /** the cards a fresh Home shows before any scrolling on the tablet (the featured ones and the first rows) */
+        const val SEEN_FIRST = 12
+    }
 
-    fun clearCache() = pools.clear()
+    /** pulls to refresh this session: each moves the hourly choices of searches and channels on */
+    @Volatile private var refreshes = 0
+    fun clearCache() { refreshes++; pools.clear() }
 }

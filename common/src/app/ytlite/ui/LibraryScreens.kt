@@ -530,8 +530,8 @@ fun LocalListScreen(app: AppState, key: String) {
     }
     var rename by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf(false) }
-    // "Most viewed" switched on for every list: a saved list opens in that order too (its counts are the ones seen when it was saved)
-    var sort by remember(key) { mutableStateOf(if (app.store.settings.value.sortViews) LIST_SORTS.indexOf("Most viewed") else 0) }
+    // your own lists keep your order (and drag to reorder); "Most viewed" is in their sort menu
+    var sort by remember(key) { mutableStateOf(0) }
     var query by remember(key) { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }

@@ -163,12 +163,14 @@ fun SearchScreen(app: AppState, initial: String) {
             LazyRow(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 // the kind of result, then the rest of YouTube's filters in a panel
                 item {
-                    val n = filter.count + refine.count
+                    // the view-count order has its own chip beside this one, so it isn't counted here
+                    val n = filter.count - (if (filter.sort == 3) 1 else 0) + refine.count
                     Chip(n > 0, onClick = { filters = true }, label = tr("Filters") + if (n > 0) " ($n)" else "")
                 }
                 // YouTube's own view-count order for this search, and the default for the next ones (the same switch as in every list)
                 item {
-                    val on = filter.sort == 3 && !refine.active
+                    // a views range from Filters can stay; only another order turns it off
+                    val on = filter.sort == 3 && refine.sort == 0
                     Chip(on, onClick = {
                         filter = filter.copy(sort = if (on) 0 else 3)
                         if (!on) refine = refine.copy(sort = 0)
@@ -187,7 +189,11 @@ fun SearchScreen(app: AppState, initial: String) {
                 else Icon(Sym.GridView.outline, tr("Show as a grid"))
             }
         }
-        if (filters) SearchFilters(filter, { filter = it }, refine, { refine = it }) { filters = false }
+        if (filters) SearchFilters(filter, { f ->
+            // choosing the order in Filters sets the default for the next searches too, as the chip does
+            if ((f.sort == 3) != (filter.sort == 3)) app.store.settings.update { it.copy(sortViews = f.sort == 3) }
+            filter = f
+        }, refine, { refine = it }) { filters = false }
         val pager = remember(query to filter) {
             memo?.pager?.takeIf { memo.query == query && memo.filter == filter } ?: Pager({ YouTube.search(query, filter) }, { YouTube.searchMore(it) })
         }

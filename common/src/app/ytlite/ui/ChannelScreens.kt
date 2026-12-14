@@ -506,7 +506,8 @@ fun PlaylistScreen(app: AppState, id: String, title: String) {
     LaunchedEffect(pager, byViews, pager.items.size, pager.loading) {
         if (byViews && pager.started && !pager.loading && pager.next != null && pager.items.size < LOCAL_SORT_MAX) pager.loadMore()
     }
-    val videos = shownItems.filterIsInstance<Video>()
+    // in the playlist's own order (saving, playing all), whatever order the list is shown in
+    val videos = pager.items.filterIsInstance<Video>()
     if (pager.items.isEmpty() && pager.error != null) {
         Problem(pager.error!!) { scope.launch { pager.load() } }
         return
