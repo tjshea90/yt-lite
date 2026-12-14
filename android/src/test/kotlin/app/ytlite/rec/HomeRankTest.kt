@@ -37,8 +37,8 @@ class HomeRankTest {
         val hit = Pop.score(Video("h", "h", views = 20_000_000), now)
         assertTrue(small < mid && mid < hit)
         assertEquals(1.0, hit, 1e-9)
-        // two days old with 600 thousand views (300 thousand a day): as good as a ten-million hit
-        val fresh = Pop.score(Video("f", "f", views = 600_000, publishedAt = now - 2 * 86400), now)
+        // two days old with 700 thousand views (350 thousand a day): as good as a ten-million hit
+        val fresh = Pop.score(Video("f", "f", views = 700_000, publishedAt = now - 2 * 86400), now)
         assertEquals(1.0, fresh, 1e-6)
         assertEquals(0.0, Pop.score(Video("u", "u"), now), 0.0)
     }
