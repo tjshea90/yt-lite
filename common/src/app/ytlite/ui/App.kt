@@ -2,7 +2,6 @@ package app.ytlite.ui
 
 import app.ytlite.engine.YouTube
 import androidx.compose.foundation.border
-import app.ytlite.engine.Sys
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -112,9 +111,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.ImageLoader
-import coil3.compose.setSingletonImageLoaderFactory
-import coil3.disk.DiskCache
 import coil3.request.allowRgb565
 import coil3.request.crossfade
 
@@ -134,17 +130,6 @@ fun App(app: AppState) {
     YouTube.accountMode = settings.accountPlay
     LaunchedEffect(Unit) { YouTube.force = settings.playMethod }
     PlayerExtrasEffects(app)
-    setSingletonImageLoaderFactory { ctx ->
-        app.platform.tuneImages(ImageLoader.Builder(ctx))
-            .components { Sys.imageNetwork(this) }
-            .diskCache { DiskCache.Builder().directory(app.platform.cacheDir / "images").maxSizeBytes((if (app.platform.weak) 64L else 150L) shl 20).build() }
-            // a small TV stick: a smaller picture memory and no fades, so scrolling a row doesn't stall
-            .memoryCache { coil3.memory.MemoryCache.Builder().maxSizePercent(ctx, if (app.platform.weak) 0.12 else 0.25).build() }
-            .crossfade(!app.platform.weak)
-            // a thumbnail has no transparency: 2 bytes a pixel instead of 4 where memory is short (half the cache, half the upload to the GPU)
-            .allowRgb565(app.platform.weak)
-            .build()
-    }
     TubeTheme(settings.dark, app.platform::wallpaperColors, app.platform.font, look = if (TV) 0 else when (settings.look) { 0 -> 0; 4 -> 4; else -> 3 }, night = settings.nightTheme) {
         val tv = TV
         // every haptic in the app goes through here: off by the setting, else the platform's own motor

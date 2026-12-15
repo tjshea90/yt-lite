@@ -613,16 +613,21 @@ class Pager<T>(private val first: suspend () -> Page<T>, private val more: suspe
     var loading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     var started = false
+    private var fails = 0
 
     suspend fun load() {
         if (loading) return
         loading = true; error = null
+        var done = false
         try {
             val p = first()
-            items.clear(); items.addAll(p.items); next = p.next
+            items.clear(); items.addAll(p.items); next = p.next; fails = 0
+            done = true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            error = e.message ?: tr("Something went wrong")
-        } finally { loading = false; started = true }
+            error = e.message ?: tr("Something went wrong"); done = true
+        } finally { loading = false; started = done }   // a cancelled first load is asked again when the screen returns
     }
 
     suspend fun loadMore() {
@@ -634,8 +639,11 @@ class Pager<T>(private val first: suspend () -> Page<T>, private val more: suspe
             val have = items.map(::idOf).toHashSet()
             items.addAll(p.items.filter { idOf(it) !in have })
             next = p.next.takeIf { it != t && p.items.isNotEmpty() }
+            fails = 0
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            next = null
+            if (++fails >= 3) next = null   // a failed page is asked again at the next scroll, three times at most
         } finally { loading = false }
     }
 }

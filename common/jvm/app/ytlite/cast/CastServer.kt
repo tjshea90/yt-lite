@@ -116,8 +116,9 @@ internal object CastServer {
                 handle(method, path, headers, out)
                 out.flush()
             }
-        } catch (_: IOException) {
-            // the TV closed the connection (a seek, another quality): nothing to do
+        } catch (_: Exception) {
+            // the TV closed the connection (a seek, another quality), or sent what could not be read (a bad address, an empty reply):
+            // this connection ends, the TV asks again, and the app goes on
         }
     }
 

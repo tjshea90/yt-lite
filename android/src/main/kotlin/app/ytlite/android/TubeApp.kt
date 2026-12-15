@@ -38,7 +38,8 @@ import okio.Path
 import okio.Path.Companion.toOkioPath
 import kotlin.math.roundToInt
 
-class TubeApp : Application() {
+class TubeApp : Application(), coil3.SingletonImageLoader.Factory {
+    @Volatile private var loaderMade = false
     lateinit var platform: AndroidPlatform
         private set
     val state: AppState by lazy { AppState(platform, Store(platform.dataDir)) }
@@ -46,15 +47,30 @@ class TubeApp : Application() {
     override fun onCreate() {
         super.onCreate()
         platform = AndroidPlatform(this)
+        CrashTrail.install(this)
         // the one HTTP client (building it reads the system's certificate store) is made here, beside the start-up, not by whoever asks first on the main thread
         Thread({ runCatching { Net.client } }, "net-warm").apply { isDaemon = true }.start()
+    }
+
+    /** the picture loader, tuned for this device; Coil asks for it on first use (never made just to be cleared: see onTrimMemory) */
+    override fun newImageLoader(context: coil3.PlatformContext): coil3.ImageLoader {
+        loaderMade = true
+        return platform.tuneImages(coil3.ImageLoader.Builder(context))
+            .components { app.ytlite.engine.Sys.imageNetwork(this) }
+            .diskCache { coil3.disk.DiskCache.Builder().directory(platform.cacheDir / "images").maxSizeBytes((if (platform.weak) 64L else 150L) shl 20).build() }
+            // a small TV stick: a smaller picture memory and no fades, so scrolling a row doesn't stall
+            .memoryCache { coil3.memory.MemoryCache.Builder().maxSizePercent(context, if (platform.weak) 0.12 else 0.25).build() }
+            .crossfade(!platform.weak)
+            // a thumbnail has no transparency: 2 bytes a pixel instead of 4 where memory is short
+            .allowRgb565(platform.weak)
+            .build()
     }
 
     /** 2 GB tablet: hand memory back as soon as the system asks (decoded images are the biggest thing that can be dropped) */
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
-            runCatching { coil3.SingletonImageLoader.get(this).memoryCache?.clear() }
+            if (loaderMade) runCatching { coil3.SingletonImageLoader.get(this).memoryCache?.clear() }
             Cipher.solver?.trim()
             // what was asked for ahead of time (the next video's links and page: up to 12 and 30 of them) is asked again when it is wanted
             Streams.clear(); Infos.clear()
@@ -348,6 +364,7 @@ class AndroidPlatform(private val app: Application) : Platform {
         if (playerLazy.isInitialized()) sb.append(androidPlayer.stats())
         sb.append(FrameStats.report())
         sb.append(Slow.report())
+        sb.append(CrashTrail.report(app))
         val decoders = android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos.filter { !it.isEncoder }
         for ((label, type) in listOf("H.264" to "video/avc", "VP9" to "video/x-vnd.on2.vp9", "AV1" to "video/av01", "HEVC" to "video/hevc")) {
             val of = decoders.filter { c -> c.supportedTypes.any { it.equals(type, true) } }

@@ -166,7 +166,7 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
         val key = src + ":" + (if (src == "kw" || src == "pop" || src == "q") tag ?: "" else "")
         if (key !in labels) labels[key] = shelfTitle(src, tag)
     }
-    val shelves = remember(firstBatch.size, firstBatch.firstOrNull()?.id, off) {
+    val shelves = remember(firstBatch, off) {
         val groups = LinkedHashMap<String, MutableList<Video>>()
         for (v in firstBatch) {
             val (src, tag) = app.rec.sourceOf(v.id) ?: continue
@@ -386,7 +386,7 @@ private fun Pick(app: AppState, v: Video, i: Int, count: Int) {
             .pressable(shape) { app.watch(v) },
     ) {
         Img(v.thumb, Modifier.fillMaxSize())
-        if (!phone) Img(v.thumbHigh, Modifier.fillMaxSize())
+        if (!phone && !app.platform.weak) Img(v.thumbHigh, Modifier.fillMaxSize())
         Box(Modifier.matchParentSize().background(
             if (phone) Brush.verticalGradient(0.3f to Color.Transparent, 1f to Color(0xE6000000))
             else Brush.horizontalGradient(0f to Color(0xE6000000), 0.55f to Color(0x66000000), 1f to Color.Transparent),

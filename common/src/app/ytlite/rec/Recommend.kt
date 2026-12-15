@@ -438,7 +438,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
         maxOf((impressions[id] ?: 0).toDouble(), Shows.count(t.shown[id], nowSec))
     /** pools kept for hours and through a refresh: the Popular lists of subscribed channels change slowly */
     private val slowPools = Sys.concurrentMap<String, Pair<Long, List<Cand>>>()
-    private val rnd = Random(Sys.nowMs())
+    private val rnd = Random.Default   // one generator shared by concurrent calls: the default one is safe for that
 
     private suspend fun pool(key: String, ttl: Long, fetch: suspend () -> List<Cand>): List<Cand> = pool(pools, key, ttl, fetch)
 

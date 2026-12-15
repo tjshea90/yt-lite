@@ -86,7 +86,7 @@ fun SearchScreen(app: AppState, initial: String) {
         keyboard?.hide()
         focusManager.clearFocus(force = true)
         // a pasted link opens what it points to
-        if (t.startsWith("http") || t.startsWith("@") || t.contains("youtu")) {
+        if (t.startsWith("http") || t.startsWith("@") || t.contains("youtube.com") || t.contains("youtu.be")) {
             scope.launch {
                 val r = runCatching { YouTube.resolve(t) }.getOrNull()
                 when (r?.first) {
@@ -143,14 +143,14 @@ fun SearchScreen(app: AppState, initial: String) {
                         TextButton(onClick = { app.store.settings.update { it.copy(recentSearches = emptyList()) } }) { Text(tr("Clear all")) }
                     }
                 }
-                items(recent, key = { "r$it" }) { s ->
+                items(recent.distinct(), key = { "r$it" }) { s ->
                     Row(Modifier.fillMaxWidth().clickable { text = s; submit(s) }.padding(start = 20.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Sym.History.outline, null)
                         Text(s, Modifier.weight(1f).padding(start = 16.dp, top = 12.dp, bottom = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         IconButton(onClick = { forget(s) }) { Icon(Sym.Close.outline, tr("Remove")) }
                     }
                 }
-                items(suggestions.filter { s -> recent.none { it.equals(s, true) } }, key = { "s$it" }) { s ->
+                items(suggestions.filter { s -> recent.none { it.equals(s, true) } }.distinct(), key = { "s$it" }) { s ->
                     Row(Modifier.fillMaxWidth().clickable { text = s; submit(s) }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Sym.Search.outline, null)
                         Text(s, Modifier.padding(start = 16.dp))

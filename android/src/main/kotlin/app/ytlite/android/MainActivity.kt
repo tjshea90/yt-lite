@@ -238,6 +238,8 @@ class MainActivity : ComponentActivity() {
     fun setFullscreen(on: Boolean) {
         full = on
         bars(!on && !immersive)
+        // the tilt sensor only while a full-screen lock is set (it is what lets go of the lock)
+        if (on && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) && tilt.canDetectOrientation()) tilt.enable() else tilt.disable()
         // tablets (this 600 px at 170 dpi one is 564 dp wide: hence 540, not 600) keep whichever way they are held when leaving full screen; phones go back upright
         val tablet = resources.configuration.smallestScreenWidthDp >= 540
         requestedOrientation = when {
@@ -292,7 +294,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         ComposeA11y.reapply() // a screen reader may have been switched on in Android's settings meanwhile
-        if (tilt.canDetectOrientation()) tilt.enable()
+        if (full && tilt.canDetectOrientation()) tilt.enable()
         // back from the all files access setting: moving there is tried either way, and says if it can't write
         // (the activity also resumes once before the setting covers it: only after it was left)
         if (Build.VERSION.SDK_INT >= 30 && accessLeft) pendingAccess?.let { (path, done) -> pendingAccess = null; accessLeft = false; done(path) }

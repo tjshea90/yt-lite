@@ -1,5 +1,7 @@
 package app.ytlite.ui
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBarsPadding
 import app.ytlite.engine.Dislikes
@@ -170,7 +172,7 @@ fun WatchScreen(app: AppState) {
                     val shown = side.takeIf { s -> tabs.any { it.first == s } } ?: tabs.first().first
                     Column(Modifier.width(sideWidth).padding(top = 8.dp, end = 8.dp).riseIn(v.id)) {
                         if (tabs.size > 1) {
-                            Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 for ((k, label) in tabs) Chip(shown == k, onClick = { side = k }, label = label)
                             }
                         }
@@ -324,7 +326,7 @@ private fun PlayerBox(
                 else Button(onClick = { pb.retry() }, modifier = Modifier.padding(top = 12.dp)) { Text(tr("Try again")) }
             }
             pb.loading || st.videoId != v?.id -> {
-                if (v != null && !app.store.settings.value.hideThumbs) Img(v.thumbHigh, Modifier.fillMaxSize())
+                if (v != null && !app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.fillMaxSize())
                 CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
             }
             else -> VideoArea(app, Modifier.fillMaxSize(), sideGestures = sideGestures, controls = controls)

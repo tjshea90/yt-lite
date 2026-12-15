@@ -1,6 +1,9 @@
 package app.ytlite.engine
 
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -46,20 +49,29 @@ object Net {
         if (url.startsWith("file:")) return@withContext java.io.File(java.net.URI(url)).readText()
         val b = Request.Builder().url(url)
         headers.forEach { (k, v) -> b.header(k, v) }
-        client.newCall(b.build()).execute().use { r ->
-            val body = r.body?.string() ?: ""
-            if (!r.isSuccessful) throw HttpError(r.code, "HTTP ${r.code}")
-            body
-        }
+        val call = client.newCall(b.build())
+        // a cancelled coroutine (a timeout, a screen left) cancels the call: execute() then throws at once instead of downloading on
+        val guard = launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { call.cancel() } }
+        try {
+            call.execute().use { r ->
+                val body = r.body?.string() ?: ""
+                if (!r.isSuccessful) throw HttpError(r.code, "HTTP ${r.code}")
+                body
+            }
+        } finally { guard.cancel() }
     }
 
     suspend fun post(url: String, body: String, headers: Map<String, String> = emptyMap()): String = withContext(Dispatchers.IO) {
         val b = Request.Builder().url(url).post(body.toRequestBody(JSON))
         headers.forEach { (k, v) -> b.header(k, v) }
-        client.newCall(b.build()).execute().use { r ->
-            val text = r.body?.string() ?: ""
-            if (!r.isSuccessful) throw HttpError(r.code, "HTTP ${r.code}")
-            text
-        }
+        val call = client.newCall(b.build())
+        val guard = launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { call.cancel() } }
+        try {
+            call.execute().use { r ->
+                val text = r.body?.string() ?: ""
+                if (!r.isSuccessful) throw HttpError(r.code, "HTTP ${r.code}")
+                text
+            }
+        } finally { guard.cancel() }
     }
 }
