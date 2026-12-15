@@ -3,6 +3,7 @@ package app.ytlite.engine
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -58,6 +59,9 @@ object Net {
                 if (!r.isSuccessful) throw HttpError(r.code, "HTTP ${r.code}")
                 body
             }
+        } catch (e: java.io.IOException) {
+            // call.cancel() makes execute() throw IOException("Canceled"): a cancelled coroutine must stay a cancellation, not a failed request
+            ensureActive(); throw e
         } finally { guard.cancel() }
     }
 
@@ -72,6 +76,9 @@ object Net {
                 if (!r.isSuccessful) throw HttpError(r.code, "HTTP ${r.code}")
                 text
             }
+        } catch (e: java.io.IOException) {
+            // call.cancel() makes execute() throw IOException("Canceled"): a cancelled coroutine must stay a cancellation, not a failed request
+            ensureActive(); throw e
         } finally { guard.cancel() }
     }
 }

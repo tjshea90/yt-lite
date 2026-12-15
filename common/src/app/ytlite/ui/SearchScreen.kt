@@ -115,7 +115,9 @@ fun SearchScreen(app: AppState, initial: String) {
     LaunchedEffect(text) {
         if (text == query || text.isBlank()) { suggestions = emptyList(); return@LaunchedEffect }
         delay(200)
-        suggestions = runCatching { YouTube.suggestions(text) }.getOrDefault(emptyList())
+        val got = try { YouTube.suggestions(text) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() }
+        // Search pressed while the answer was coming: it must not bring the list back over the results
+        if (text.trim() != query) suggestions = got
     }
     LaunchedEffect(Unit) { if (initial.isEmpty()) runCatching { focus.requestFocus() } }
 
@@ -269,8 +271,9 @@ private suspend fun firstPage(query: String, filter: SearchOptions): app.ytlite.
         val v = views.await()
         val r = relevance.await()
         when {
-            v.isSuccess -> SearchRank.popularRelevant(query, v.getOrThrow(), r)
-            r != null -> SearchRank.popularRelevant(query, app.ytlite.engine.Page(emptyList(), r.next), r)   // view-count order failed
+            // the merge tokenizes every title: off the main thread (this runs on the caller's, YouTube.search returns there)
+            v.isSuccess -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SearchRank.popularRelevant(query, v.getOrThrow(), r) }
+            r != null -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SearchRank.popularRelevant(query, app.ytlite.engine.Page(emptyList(), r.next), r) }   // view-count order failed
             else -> throw v.exceptionOrNull()!!
         }
     }
