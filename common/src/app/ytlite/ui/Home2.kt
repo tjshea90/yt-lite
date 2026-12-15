@@ -137,7 +137,7 @@ private fun homePartOf(key: String): String? {
     val tag = key.substringAfter(':', "")
     return when (key.substringBefore(':')) {
         "sub", "subpop" -> "subs"; "rel" -> "related"; "chan" -> "channels"
-        "kw", "pop" -> if (tag.isNotEmpty()) "picked" else null
+        "kw", "pop", "q" -> if (tag.isNotEmpty()) "picked" else null
         else -> null
     }
 }
@@ -146,6 +146,7 @@ private fun homePartOf(key: String): String? {
 private fun shelfTitle(src: String, tag: String?): String = when (src) {
     "sub" -> tr("New from your subscriptions")
     "subpop" -> tr("Popular on your channels")
+    "q" -> if (tag.isNullOrEmpty()) tr("For you") else tr("Because you searched “{t}”").replace("{t}", tag)
     "rel" -> tr("More like what you watched")
     "chan" -> tr("Channels you might like")
     else -> if (tag.isNullOrEmpty()) tr("For you") else tr("Picked for “{t}”").replace("{t}", tr(tag))
@@ -162,14 +163,14 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
     val labels = HashMap<String, String>()
     for (v in firstBatch) {
         val (src, tag) = app.rec.sourceOf(v.id) ?: continue
-        val key = src + ":" + (if (src == "kw" || src == "pop") tag ?: "" else "")
+        val key = src + ":" + (if (src == "kw" || src == "pop" || src == "q") tag ?: "" else "")
         if (key !in labels) labels[key] = shelfTitle(src, tag)
     }
     val shelves = remember(firstBatch.size, firstBatch.firstOrNull()?.id, off) {
         val groups = LinkedHashMap<String, MutableList<Video>>()
         for (v in firstBatch) {
             val (src, tag) = app.rec.sourceOf(v.id) ?: continue
-            val key = src + ":" + (if (src == "kw" || src == "pop") tag ?: "" else "")
+            val key = src + ":" + (if (src == "kw" || src == "pop" || src == "q") tag ?: "" else "")
             groups.getOrPut(key) { ArrayList() } += v
         }
         groups.filter { it.value.size >= 4 && homePartOf(it.key) !in off }.entries.take(6).map { Shelf(it.key, "", it.value.take(12)) }

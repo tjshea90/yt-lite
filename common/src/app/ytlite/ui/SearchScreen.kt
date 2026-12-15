@@ -1,6 +1,7 @@
 package app.ytlite.ui
 
 import app.ytlite.rec.Learn
+import app.ytlite.rec.SearchRank
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,6 +50,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.FlowRow
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -195,7 +198,7 @@ fun SearchScreen(app: AppState, initial: String) {
             filter = f
         }, refine, { refine = it }) { filters = false }
         val pager = remember(query to filter) {
-            memo?.pager?.takeIf { memo.query == query && memo.filter == filter } ?: Pager({ YouTube.search(query, filter) }, { YouTube.searchMore(it) })
+            memo?.pager?.takeIf { memo.query == query && memo.filter == filter } ?: Pager({ firstPage(query, filter) }, { YouTube.searchMore(it) })
         }
         LaunchedEffect(pager) { if (!pager.started) pager.load() }
         val gridState = remember(pager) {
@@ -246,6 +249,20 @@ fun SearchScreen(app: AppState, initial: String) {
         }
         }
         if (bottom) SearchBox(Modifier.imePadding())
+    }
+}
+
+/**
+ * The first page of a search. "Most viewed" (sort 3) for videos asks YouTube twice at once, by view count and by
+ * relevance, and keeps the popular videos that are on topic first (SearchRank.popularRelevant): YouTube's own
+ * view-count order alone brings very popular videos that only brush the search. Later pages go on in view-count order.
+ */
+private suspend fun firstPage(query: String, filter: SearchOptions): app.ytlite.engine.Page<app.ytlite.engine.Item> {
+    if (filter.sort != 3 || filter.type !in setOf(0, 1, 9)) return YouTube.search(query, filter)
+    return coroutineScope {
+        val views = async { YouTube.search(query, filter) }
+        val relevance = async { runCatching { YouTube.search(query, filter.copy(sort = 0)) }.getOrNull() }
+        SearchRank.popularRelevant(query, views.await(), relevance.await())
     }
 }
 

@@ -453,10 +453,16 @@ class Recommender(private val store: Store, private val feed: Feed) {
     }
 
     /** a search sorted by view count (videos only), [date] as SearchOptions: what's most watched for a word you like */
-    private suspend fun searchPopular(q: String, tag: String?, date: Int, duration: Int): List<Cand> =
+    private suspend fun searchPopular(q: String, tag: String?, date: Int, duration: Int, src: String = "kw"): List<Cand> =
         YouTube.search(q, SearchOptions(type = 1, sort = 3, date = date, duration = duration)).items
             .filterIsInstance<Video>().filter { !it.short && it.lengthSec !in 1..SHORT_MAX }
-            .map { Cand(it, "kw", tag) }
+            .map { Cand(it, src, tag) }
+
+    /** your recent searches, when Home may use them (not with learning or history off, nor in a private moment) */
+    private fun recentSearches(): List<String> {
+        val s = store.settings.value
+        return if (store.quiet || s.learnOff || s.historyOff) emptyList() else s.recentSearches.take(10)
+    }
 
     /** a subscribed channel's most popular uploads (its Videos tab, Popular), or nothing when the channel has no such chip */
     private suspend fun channelPopular(cid: String): List<Cand> {
@@ -536,6 +542,20 @@ class Recommender(private val store: Store, private val feed: Feed) {
             subPicks += subIds.removeAt(i)
         }
         val subPop = subPicks.map { cid -> async { pool(slowPools, "subpop:$cid", 6 * 3600) { channelPopular(cid) } } }
+        // two of your last four searches, searched again as the whole phrase, either as YouTube ranks it or by view
+        // count this year; the view-count ones keep only videos with most of the search's words in the title
+        val qRnd = Random(hour * 13 + refreshes * 7919L + 1)
+        val qPlans = recentSearches().take(4).shuffled(qRnd).take(2).map { it to qRnd.nextBoolean() }
+        val qPools = qPlans.map { (phrase, byViews) ->
+            async {
+                val tag = phrase.lowercase()
+                if (!byViews) pool("q:$tag", 3600) { search(phrase, "q", tag, false) }
+                else pool("qv:$tag", 3600) {
+                    val words = SearchRank.words(phrase)
+                    searchPopular(phrase, tag, 5, 0, "q").filter { SearchRank.match(words, it.v) >= 0.5 }
+                }
+            }
+        }
         // channels you like but aren't subscribed to
         val likedCh = t.ch.entries.sortedByDescending { it.value }.filter { it.value > 1.5 && it.key !in lib.subs }.map { it.key }.take(4)
         val chPools = likedCh.map { cid -> async { pool("ch:$cid", 3600) { feed.channel(cid, 3600).filter { !it.short }.map { Cand(it, "chan") } } } }
@@ -552,7 +572,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
         }.sortedByDescending { it.value.size }.take(3).map { it.key }
         val nearPools = neighbours.map { cid -> async { pool("near:$cid", 3600) { feed.channel(cid, 3600).filter { !it.short }.take(6).map { Cand(it, "near") } } } }
         cands += kwPools.awaitAll().flatten() + chPools.awaitAll().flatten() + nearPools.awaitAll().flatten() +
-            subPop.awaitAll().flatten()
+            subPop.awaitAll().flatten() + qPools.awaitAll().flatten()
         if (cands.size < 30) {
             // a profile of its own stays on its words; the main one may wander into any topic
             val any = Profiles.active(store).isEmpty() || liked.isEmpty()
@@ -611,7 +631,9 @@ class Recommender(private val store: Store, private val feed: Feed) {
         // in a profile of its own, a subscription counts only as much as the profile likes its channel
         val subBonus = if (Profiles.active(store).isEmpty()) 0.6 else 0.0
         val bonus = mapOf("sub" to subBonus, "subpop" to subBonus * 0.6, "rel" to 0.5, "reel" to 0.5, "chan" to 0.4,
-            "near" to 0.35, "kw" to 0.25, "pop" to 0.0)
+            "near" to 0.35, "q" to 0.35, "kw" to 0.25, "pop" to 0.0)
+        // what you searched for lately, newest first, weighed a little less each step back (Home only)
+        val searches = if (personal && !shorts) recentSearches().map { SearchRank.words(it) }.filter { it.isNotEmpty() } else emptyList()
         val nowSec = now()
         // what Home showed before counts in Discover too, so it reads the stored counts rather than [t] (empty there)
         val shownT = store.taste.value
@@ -649,6 +671,18 @@ class Recommender(private val store: Store, private val feed: Feed) {
             val n = (toks.size + ws.size).coerceAtLeast(1).toDouble()
             // tags count fully, the title's words half
             val kw = (toks.sumOf { t.kw[it] ?: 0.0 } + 0.5 * ws.sumOf { t.kw[it] ?: 0.0 }) / sqrt(n)
+            // how well it matches one of your recent searches (the best one, newer searches count more)
+            val have = if (searches.isEmpty()) emptySet() else SearchRank.wordsOf(v)
+            var sm = 0.0
+            for ((i, q) in searches.withIndex()) sm = maxOf(sm, SearchRank.match(q, have) * (1.0 - 0.05 * i))
+            // how relevant it is to you, 0..1: where it came from (your subscriptions, related to what you watched),
+            // your liked words in its own title (not the word a search was made with), its channel, your searches.
+            // Popularity counts in full only for relevant videos, so popular videos off your topics can't crowd them out.
+            val titleKw = (Learn.tokens(v.title).sumOf { t.kw[it] ?: 0.0 } + 0.5 * ws.sumOf { t.kw[it] ?: 0.0 }) / sqrt(n)
+            val srcRel = when (c.src) { "sub", "subpop" -> 0.8; "rel", "reel" -> 0.7; "chan", "near" -> 0.5; else -> 0.0 }
+            val relevant = maxOf(srcRel, tanh(titleKw.coerceAtLeast(0.0) / 1.5), tanh((t.ch[v.channelId] ?: 0.0).coerceAtLeast(0.0) / 3), sm)
+            val pop = Pop.score(v, nowSec)
+            val popTerm = 0.9 * pop * (if (personal && pop > 0) 0.35 + 0.65 * relevant else 1.0)
             // the kind of video (by length) you watch most gets a lift, a kind you never watch sinks a little
             val kind = kinds?.let { k -> Kinds.band(v.lengthSec, v.live).takeIf { it >= 0 }?.let { 0.8 * (k[it] - 0.2) } } ?: 0.0
             val ctx = (toks + ws).sumOf { nowKw[it] ?: 0.0 } / sqrt(n)
@@ -659,7 +693,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
             // channel and words are squashed (tanh) so one favourite channel can't fill the page; popularity weighs
             // about as much as either (see Pop), so popular videos of the kinds you like come first
             val s = 1.6 * tanh((t.ch[v.channelId] ?: 0.0) / 3) + 1.5 * tanh(kw / 2.5) + 0.3 * ctx.coerceIn(-2.0, 3.0) +
-                (bonus[c.src] ?: 0.0) + 0.9 * Pop.score(v, nowSec) + kind + (if (fresh) 0.25 else 0.0) - lower
+                (bonus[c.src] ?: 0.0) + popTerm + 0.7 * sm + kind + (if (fresh) 0.25 else 0.0) - lower
             val old = best[v.id]
             // the same video from several pools: keep the best score plus a little for each extra pool
             best[v.id] = if (old == null) s to c else (maxOf(old.first, s) + 0.15) to (if (s > old.first) c else old.second)

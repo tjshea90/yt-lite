@@ -22,6 +22,15 @@ jobs:
         run: ./gradlew --no-daemon :android:testDebugUnitTest :android:assembleRelease
       - name: APK size report
         run: ls -l android/build/outputs/apk/release/*.apk
+      - name: TEMP lint and new strings (removed before release)
+        run: |
+          ./gradlew --no-daemon :android:lintRelease | tail -5
+          grep -o 'errors\|[0-9]* errors, [0-9]* warnings[^<]*' android/build/reports/lint-results-release.txt 2>/dev/null | tail -2 || true
+          tail -3 android/build/reports/lint-results-release.txt 2>/dev/null || true
+          for s in "Sort video lists by view count" "Most viewed" "Popular on your channels" "Sorted among the results loaded so far" "Because you searched"; do
+            unzip -p android/build/outputs/apk/release/*.apk 'classes*.dex' | grep -a -c "$s" | sed "s/^/$s: /"
+          done
+          find android/build/test-results -name '*.xml' | xargs grep -h -o 'tests="[0-9]*" skipped="[0-9]*" failures="[0-9]*"' | awk -F'"' '{t+=$2; s+=$4; f+=$6} END {print "tests", t, "skipped", s, "failures", f}'
       - uses: actions/upload-artifact@v4
         with:
           name: yt-lite-release-apk
