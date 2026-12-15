@@ -710,6 +710,7 @@ private fun Comments(app: AppState, token: String, info: Details? = app.playback
     val sorts = info?.takeIf { it.commentsToken == token }?.commentSorts ?: emptyList()
     var sorted by remember(token) { mutableStateOf(token) }
     val pager = rememberPager(sorted, { YouTube.comments(sorted) }, { YouTube.comments(it) })
+    val retryScope = rememberCoroutineScope()
     // a TV hands in the list's state: its remote scrolls it with up and down (TvWatch)
     LazyColumn(Modifier.fillMaxSize(), state = list ?: androidx.compose.foundation.lazy.rememberLazyListState()) {
         if (sorts.size > 1) item("sorts") {
@@ -721,7 +722,10 @@ private fun Comments(app: AppState, token: String, info: Details? = app.playback
             }
         }
         if (pager.items.isEmpty() && pager.loading) items(6) { BoneComment() }
-        if (pager.items.isEmpty() && pager.started && !pager.loading) item { Empty(tr("No comments")) }
+        if (pager.items.isEmpty() && pager.started && !pager.loading) item {
+            val err = pager.error
+            if (err != null) Problem(err) { retryScope.launch { pager.load() } } else Empty(tr("No comments"))
+        }
         items(pager.items, key = { "c" + it.id }) { CommentView(app, it) }
         if (pager.next != null) item("more") {
             // reaching the end asks for the next page

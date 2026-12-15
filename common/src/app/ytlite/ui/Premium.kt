@@ -227,11 +227,14 @@ private fun watchedToEnd(pos: List<Long>?): Boolean {
  * newest uploads of your subscriptions from the last three days that you haven't watched; no live
  * streams, no Shorts, no members-only videos, nothing watched to the end.
  */
-private suspend fun smartWanted(app: AppState): List<Video> {
+private class SmartWant(val videos: List<Video>, /** the feed was asked for and came back empty (offline): "not wanted" then says nothing */ val feedMissing: Boolean)
+
+private suspend fun smartWanted(app: AppState): SmartWant {
     val lib = app.store.lib.value
     val n = app.store.settings.value.smartCount.coerceIn(1, 50)
     val watched = lib.hist.mapTo(HashSet()) { it.id }
     val out = LinkedHashMap<String, Video>()
+    var feedMissing = false
     for (m in lib.wl) {
         if (out.size >= n) break
         val v = m.video()
@@ -240,14 +243,15 @@ private suspend fun smartWanted(app: AppState): List<Video> {
     }
     if (out.size < n && lib.subs.isNotEmpty() && !app.store.settings.value.subsFeedOff) {
         val since = Sys.nowMs() / 1000 - 3 * 86400
-        val feed = runCatching { app.feed.all() }.getOrDefault(app.feed.cached())
+        val feed = runCatching { app.feed.all() }.getOrElse { app.feed.cached() }
+        feedMissing = feed.isEmpty()
         for (v in feed) {
             if (out.size >= n) break
             if (v.live || v.short || v.members || v.id in watched || v.publishedAt < since) continue
             if (v.id !in out) out[v.id] = v
         }
     }
-    return out.values.toList()
+    return SmartWant(out.values.toList(), feedMissing)
 }
 
 /**
@@ -258,11 +262,13 @@ private suspend fun smartWanted(app: AppState): List<Video> {
 suspend fun smartPass(app: AppState) {
     val s = app.store.settings.value
     if (!s.smartDownloads || !app.platform.canDownload || app.platform.metered()) return
-    val want = smartWanted(app)
+    val wanted = smartWanted(app)
+    val want = wanted.videos
     val wantIds = want.mapTo(HashSet()) { it.id }
     val mine = s.smartIds.toMutableList()
     // the ones no longer wanted go, unless they are still coming down
-    for (id in mine.toList()) {
+    // (nothing is taken away while the feed could not be had: every video would look "not wanted")
+    if (!wanted.feedMissing) for (id in mine.toList()) {
         if (id in wantIds || app.offline.downloading(id)) continue
         if (app.offline.has(id)) app.offline.remove(id)
         mine.remove(id)

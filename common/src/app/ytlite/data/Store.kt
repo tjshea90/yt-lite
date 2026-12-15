@@ -37,6 +37,9 @@ class JsonFile<T>(private val file: Path, private val ser: KSerializer<T>, priva
     private val writing = SysLock()
     /** what was last read from the file or written to it: a flush with nothing new to say writes nothing (it ran for all six files on every Home press, on the main thread) */
     @kotlin.concurrent.Volatile private var onDisk: T? = null
+    /** the file couldn't be READ (not: it was read and is wrong): nothing is written over it this run */
+    @kotlin.concurrent.Volatile private var unreadable = false
+    // (declared above flow: load() sets it, and an initializer below would reset it)
     private val flow = MutableStateFlow(load()?.also { onDisk = it } ?: empty)
     val state: StateFlow<T> get() = flow
     val value: T get() = flow.value
@@ -48,9 +51,6 @@ class JsonFile<T>(private val file: Path, private val ser: KSerializer<T>, priva
             for (i in 1..5) { if (trySave()) break; delay(300L * i) }
         }.launchIn(scope)
     }
-
-    /** the file couldn't be READ (not: it was read and is wrong): nothing is written over it this run */
-    @kotlin.concurrent.Volatile private var unreadable = false
 
     private fun bak(): Path = (file.toString() + ".bak").toPath()
 
@@ -267,7 +267,7 @@ class Store(dir: Path) {
 
     fun renameGroup(old: String, name: String) {
         val n = name.trim().take(60)
-        if (n.isEmpty() || n == old) return
+        if (n.isEmpty() || n == old || lib.value.groups.any { it.name == n }) return
         lib.update { l -> if (l.groups.any { it.name == n }) l else l.copy(groups = l.groups.map { if (it.name == old) it.copy(name = n) else it }) }
         if (settings.value.subsGroup == old) settings.update { it.copy(subsGroup = n) }
     }

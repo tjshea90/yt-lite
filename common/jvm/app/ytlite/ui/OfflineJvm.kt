@@ -158,7 +158,12 @@ class Offline(private val app: AppState) {
                 withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { File(dir, v.id).deleteRecursively() }
                 throw e
             } catch (e: Exception) {
-                withContext(Dispatchers.IO) { File(dir, v.id).deleteRecursively() }
+                // a dropped connection keeps the unfinished stream files (their names carry itag and size): a try again carries on from them;
+                // with little room left, or a video cancelled by you (above), everything goes
+                withContext(Dispatchers.IO) {
+                    val f = File(dir, v.id)
+                    if (dir.usableSpace > (300L shl 20)) f.clearButParts() else f.deleteRecursively()
+                }
                 app.toast(tr("Couldn't download: {e}").replace("{e}", e.message ?: e.toString()))
             } finally {
                 progress.remove(v.id); pending.remove(v.id); jobs.remove(v.id)

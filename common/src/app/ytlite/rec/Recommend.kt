@@ -189,8 +189,12 @@ object Learn {
     }
 
     /** Explicit signals from buttons. */
-    fun nudgeChannel(store: Store, channelId: String, name: String, by: Double) = store.taste.update { t ->
-        t.copy(ch = t.ch + (channelId to ((t.ch[channelId] ?: 0.0) + by).coerceIn(-CAP, CAP)), names = t.names + (channelId to name))
+    fun nudgeChannel(store: Store, channelId: String, name: String, by: Double) {
+        // like Learn.learn: nothing is remembered while learning or history is off (the likes list itself still works)
+        if (store.quiet || off(store) || channelId.isEmpty()) return
+        store.taste.update { t ->
+            t.copy(ch = t.ch + (channelId to ((t.ch[channelId] ?: 0.0) + by).coerceIn(-CAP, CAP)), names = t.names + (channelId to name))
+        }
     }
 
     fun pickTopics(store: Store, topics: List<String>) = store.taste.update { t ->

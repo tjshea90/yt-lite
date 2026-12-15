@@ -376,7 +376,7 @@ class MainActivity : ComponentActivity() {
         Thread({ runCatching { store.flush() } }, "flush-on-stop").apply { isDaemon = true; start() }
         // background play is off: pause when the app goes away (but not into picture-in-picture)
         // (music always keeps playing, as a music app does)
-        if (!state.store.settings.value.backgroundPlay && !state.pip && !state.playback.music) state.platform.player.pause()
+        if (!state.store.settings.value.backgroundPlay && !state.pip && !state.playback.music) { state.playback.cancelUpNext(); state.platform.player.pause() }
     }
 
     override fun onDestroy() {

@@ -319,7 +319,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         val w = if (vs.width > 0) vs.width else surface.width
         val h = if (vs.height > 0) vs.height else surface.height
         if (w <= 0 || h <= 0) return false
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val bmp = runCatching { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) }.getOrNull() ?: return false
         val ok = runCatching {
             when (surface) {
                 is SurfaceView -> surface.holder.surface.isValid && suspendCancellableCoroutine { c ->

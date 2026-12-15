@@ -85,6 +85,15 @@ fun SearchScreen(app: AppState, initial: String) {
         // otherwise stays tied to the old box, and nothing typed from the second search on arrived
         keyboard?.hide()
         focusManager.clearFocus(force = true)
+        // a normal search: the stack entry, and the light signals for Home (not with history off)
+        fun runSearch() {
+            query = t
+            if (app.stack.lastOrNull() is Screen.Search) app.stack[app.stack.size - 1] = Screen.Search(t)   // (not if you have left while a link was looked up)
+            if (!app.store.noHistory) Learn.searched(app.store, t)
+            if (!app.store.noHistory) app.store.settings.update { s ->
+                s.copy(recentSearches = (listOf(t) + s.recentSearches.filter { !it.equals(t, true) }).take(30))
+            }
+        }
         // a pasted link opens what it points to
         if (t.startsWith("http") || t.startsWith("@") || t.contains("youtube.com") || t.contains("youtu.be")) {
             scope.launch {
@@ -93,18 +102,12 @@ fun SearchScreen(app: AppState, initial: String) {
                     "video" -> app.watch(Video(r.second, ""))
                     "playlist" -> app.go(Screen.Playlist(r.second))
                     "channel" -> app.go(Screen.Channel(r.second))
-                    else -> { query = t }
+                    else -> runSearch()   // looked like a link but is not one: an ordinary search
                 }
             }
             return
         }
-        query = t
-        app.stack[app.stack.size - 1] = Screen.Search(t)
-        // what you search for is a light signal for Home (not with history off)
-        if (!app.store.noHistory) Learn.searched(app.store, t)
-        if (!app.store.noHistory) app.store.settings.update { s ->
-            s.copy(recentSearches = (listOf(t) + s.recentSearches.filter { !it.equals(t, true) }).take(30))
-        }
+        runSearch()
     }
 
     fun forget(q: String) = app.store.settings.update { s -> s.copy(recentSearches = s.recentSearches - q) }

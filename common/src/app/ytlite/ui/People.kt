@@ -4,6 +4,7 @@ package app.ytlite.ui
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.focus.FocusRequester
@@ -172,7 +173,8 @@ internal fun WhoIsWatching(app: AppState, people: People) {
     ) {
         Text(tr("Who's watching?"), fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(40.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+        // scrolls: three or more tiles are wider than a 565 dp screen
+        Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
             for (e in names) {
                 val id = Store.personId(e)
                 WhoTile(personLabel(app, e).take(1).uppercase(), personLabel(app, e), people.pins[id] != null,

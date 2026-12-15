@@ -269,7 +269,7 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
     // the comments come with the watch page's details, asked for when the button is pressed
     var comments by remember { mutableStateOf(false) }
     var info by remember(v.id) { mutableStateOf<Details?>(null) }
-    LaunchedEffect(comments, active) { if ((comments || active) && info == null) info = runCatching { YouTube.details(v.id) }.getOrNull() ?: Details() }
+    LaunchedEffect(comments, active) { if ((comments || active) && info == null) info = (try { YouTube.details(v.id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }) ?: Details() }
     // a phone: a Short standing up fills the screen edge to edge, as YouTube's (a little of its top and
     // bottom cut off); one lying down stays whole in the middle
     val phone = LocalCompact.current

@@ -998,7 +998,7 @@ fun LearnedScreen(app: AppState) {
         onDismissRequest = { confirm = false },
         title = { Text(tr("Forget everything YT Lite learned?")) },
         text = { Text(tr("Your subscriptions, history and playlists stay.")) },
-        confirmButton = { TextButton(onClick = { Learn.reset(app.store); app.rec.clearCache(); confirm = false }) { Text(tr("Start over")) } },
+        confirmButton = { TextButton(onClick = { Learn.reset(app.store); app.rec.clearCache(); clearHome(); confirm = false }) { Text(tr("Start over")) } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text(tr("Cancel")) } },
     )
 }

@@ -77,4 +77,13 @@ class JsonFileTest {
         f.flushNow()
         assertFalse(fs.exists(dir / "settings.json"))
     }
+
+    @Test fun a_file_that_could_not_be_read_is_never_written_over() {
+        // a directory where the file should be: reading it fails with an IOException (not a bad file)
+        fs.createDirectories(dir / "settings.json")
+        val f = file()
+        f.update { it.copy(longBuffer = true) }
+        f.flushNow()
+        assertTrue("still what it was", fs.metadataOrNull(dir / "settings.json")?.isDirectory == true)
+    }
 }
