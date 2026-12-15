@@ -260,9 +260,16 @@ fun SearchScreen(app: AppState, initial: String) {
 private suspend fun firstPage(query: String, filter: SearchOptions): app.ytlite.engine.Page<app.ytlite.engine.Item> {
     if (filter.sort != 3 || filter.type !in setOf(0, 1, 9)) return YouTube.search(query, filter)
     return coroutineScope {
-        val views = async { YouTube.search(query, filter) }
-        val relevance = async { runCatching { YouTube.search(query, filter.copy(sort = 0)) }.getOrNull() }
-        SearchRank.popularRelevant(query, views.await(), relevance.await())
+        val views = async { runCatching { YouTube.search(query, filter) } }
+        // the relevance page only helps: it gets 4 seconds, and the results come without it after that
+        val relevance = async { kotlinx.coroutines.withTimeoutOrNull(4000) { runCatching { YouTube.search(query, filter.copy(sort = 0)) }.getOrNull() } }
+        val v = views.await()
+        val r = relevance.await()
+        when {
+            v.isSuccess -> SearchRank.popularRelevant(query, v.getOrThrow(), r)
+            r != null -> SearchRank.popularRelevant(query, app.ytlite.engine.Page(emptyList(), r.next), r)   // view-count order failed
+            else -> throw v.exceptionOrNull()!!
+        }
     }
 }
 

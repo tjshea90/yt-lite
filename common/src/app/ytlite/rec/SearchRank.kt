@@ -16,9 +16,14 @@ object SearchRank {
     fun words(query: String): Set<String> =
         Learn.words(query).toSet().ifEmpty { Learn.letterRuns(query.lowercase()).filter { it.length >= 2 }.toSet() }
 
-    /** a word of the title is the search's word, or the same word with an ending (car / cars, cook / cooking) */
-    private fun same(a: String, b: String): Boolean =
-        a == b || (minOf(a.length, b.length) >= 3 && (a.startsWith(b) || b.startsWith(a)) && kotlin.math.abs(a.length - b.length) <= 3)
+    private val ENDINGS = setOf("s", "es", "ing", "ed", "er", "ers")
+
+    /** a word of the title is the search's word, or the same word with an ending (car / cars, cook / cooking; not car / card) */
+    private fun same(a: String, b: String): Boolean {
+        if (a == b) return true
+        val (short, long) = if (a.length <= b.length) a to b else b to a
+        return short.length >= 3 && long.startsWith(short) && long.substring(short.length) in ENDINGS
+    }
 
     /** the words of a video's title and channel name, to [match] against several searches */
     fun wordsOf(v: Video): Set<String> = Learn.letterRuns((v.title + " " + v.author).lowercase()).filter { it.length >= 2 }.toHashSet()
@@ -37,7 +42,7 @@ object SearchRank {
      * results ([byRelevance], the first page), each video scored by how relevant it is (the share of the search's
      * words in its title or channel, or a high place in YouTube's own relevance order, which also knows synonyms and
      * descriptions). Relevant ones (half or more) come first, by views with a lift for a closer match; the rest after
-     * them, by views. Channels and playlists follow the videos. The next page continues YouTube's view-count order.
+     * them, by views. Channels and playlists keep their places. The next page continues YouTube's view-count order.
      */
     fun popularRelevant(query: String, byViews: Page<Item>, byRelevance: Page<Item>?): Page<Item> {
         val q = words(query)
@@ -45,15 +50,25 @@ object SearchRank {
         byRelevance?.items?.filterIsInstance<Video>()?.forEachIndexed { i, v -> relPlace.putIfAbsent(v.id, i) }
         val all = LinkedHashMap<String, Item>()
         for (it in byViews.items + byRelevance?.items.orEmpty()) all.putIfAbsent(it.id, it)
-        data class Scored(val item: Item, val group: Int, val score: Double, val order: Int)
-        val scored = all.values.mapIndexed { i, it ->
-            if (it !is Video) return@mapIndexed Scored(it, 2, 0.0, i)
-            val place = relPlace[it.id]?.let { p -> (1.0 - p / 40.0).coerceAtLeast(0.0) * 0.9 } ?: 0.0
-            val r = maxOf(match(q, it), place)
-            val views = SearchRefine.views(it) ?: 0L
-            Scored(it, if (r >= 0.5) 0 else 1, log10(1.0 + views) + 1.2 * r, i)
+        data class Scored(val item: Video, val group: Int, val score: Double, val order: Int)
+        val merged = all.values.toList()
+        val scored = merged.withIndex().filter { it.value is Video }.map { (i, it) ->
+            val v = it as Video
+            val m = match(q, v)
+            // YouTube's own first picks count as relevant even without the words (synonyms, the description); further
+            // down its list a place alone can't make a video relevant (shelves like "People also watched" sit there)
+            val place = relPlace[v.id]?.let { p -> (1.0 - p / 40.0).coerceAtLeast(0.0) * 0.9 }?.let { pl ->
+                if (m > 0 || (relPlace[v.id] ?: 99) < 5) pl else minOf(pl, 0.45)
+            } ?: 0.0
+            val r = maxOf(m, place)
+            val views = SearchRefine.views(v) ?: 0L
+            Scored(v, if (r >= 0.5) 0 else 1, log10(1.0 + views) + 1.2 * r, i)
         }
-        val sorted = scored.sortedWith(compareBy<Scored>({ it.group }, { -it.score }, { it.order })).map { it.item }
-        return Page(sorted, byViews.next)
+        val videos = scored.sortedWith(compareBy<Scored>({ it.group }, { -it.score }, { it.order })).map { it.item }
+        // channels and playlists keep their places among the results (a channel searched by name stays near the top)
+        val out = ArrayList<Item>(merged.size)
+        val vi = videos.iterator()
+        for (it in merged) out += if (it is Video) vi.next() else it
+        return Page(out, byViews.next)
     }
 }

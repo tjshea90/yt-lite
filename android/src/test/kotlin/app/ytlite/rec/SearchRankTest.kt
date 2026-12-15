@@ -16,6 +16,8 @@ class SearchRankTest {
         assertEquals(1.0, SearchRank.match(q, Video("a", "Electric car review", author = "Auto")), 1e-9)
         assertEquals(0.5, SearchRank.match(q, Video("b", "Cars of the year")), 1e-9)
         assertEquals(0.0, SearchRank.match(q, Video("c", "Funny cats")), 0.0)
+        assertEquals(0.0, SearchRank.match(setOf("car"), Video("d", "Card tricks")), 0.0)
+        assertEquals(1.0, SearchRank.match(setOf("cook"), Video("e", "Cooking for one")), 1e-9)
         // only everyday words: they count after all
         assertEquals(setOf("how", "to"), SearchRank.words("how to"))
     }
@@ -35,6 +37,16 @@ class SearchRankTest {
         assertEquals(listOf("ev1", "ev3", "ev2", "viral", "ch"), out.items.map { it.id })
         assertEquals("NEXT", out.next)
         assertTrue(out.items.distinctBy { it.id }.size == out.items.size)
+    }
+
+    @Test fun a_channel_keeps_its_place_and_a_late_relevance_place_alone_is_not_relevant() {
+        val byViews = Page<Item>(listOf(Channel("ch", "Chess Club"), Video("hit", "Top 10 goals", views = 50_000_000),
+            Video("c1", "Chess openings for beginners", views = 100_000)))
+        val rel = Page<Item>(List(10) { Video("r$it", "Chess openings part $it", views = 1_000L * (it + 1)) } +
+            Video("late", "Funny dog video", views = 90_000_000))
+        val ids = SearchRank.popularRelevant("chess openings", byViews, rel).items.map { it.id }
+        assertEquals("ch", ids.first())
+        assertTrue(ids.indexOf("late") > ids.indexOf("r0") && ids.indexOf("hit") > ids.indexOf("c1"))
     }
 
     @Test fun without_a_relevance_page_the_view_count_page_is_still_sorted_by_match() {
