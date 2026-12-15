@@ -2,6 +2,8 @@ package app.ytlite.android
 
 import app.ytlite.engine.Account
 import coil3.request.allowHardware
+import coil3.request.allowRgb565
+import coil3.request.crossfade
 import android.os.Build
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
