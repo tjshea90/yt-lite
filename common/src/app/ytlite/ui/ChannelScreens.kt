@@ -58,7 +58,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.horizontalScroll
 import app.ytlite.data.meta
 import app.ytlite.engine.Channel
-import app.ytlite.engine.sortByViews
+import app.ytlite.engine.sortByViewsFirst
 import androidx.compose.runtime.collectAsState
 import app.ytlite.engine.ChannelAbout
 import app.ytlite.engine.ChannelPage
@@ -164,7 +164,7 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
                 }
             }, { YouTube.browseMore(it) })
             val hereSort = byViews && (query != null || sortedHere)
-            val shownItems = if (hereSort) remember(pager, pager.items.size, hereSort) { sortByViews(pager.items.toList()) } else pager.items
+            val shownItems = if (hereSort) remember(pager, pager.items.size, hereSort) { sortByViewsFirst(pager.items.toList(), LOCAL_SORT_MAX) } else pager.items
             // sorted here: a few more pages are read at once, so the most viewed of them can come to the top (bounded)
             LaunchedEffect(pager, hereSort, pager.items.size, pager.loading) {
                 if (hereSort && pager.started && !pager.loading && pager.next != null && pager.items.size < LOCAL_SORT_MAX) pager.loadMore()
@@ -502,7 +502,7 @@ fun PlaylistScreen(app: AppState, id: String, title: String) {
         Page(p.items.items, p.items.next)
     }, { YouTube.browseMore(it) })
     val byViews = app.store.settings.state.collectAsState().value.sortViews
-    val shownItems = if (byViews) remember(pager, pager.items.size) { sortByViews(pager.items.toList()) } else pager.items
+    val shownItems = if (byViews) remember(pager, pager.items.size) { sortByViewsFirst(pager.items.toList(), LOCAL_SORT_MAX) } else pager.items
     LaunchedEffect(pager, byViews, pager.items.size, pager.loading) {
         if (byViews && pager.started && !pager.loading && pager.next != null && pager.items.size < LOCAL_SORT_MAX) pager.loadMore()
     }

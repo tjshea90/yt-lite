@@ -27,6 +27,9 @@ import app.ytlite.engine.Item
 import app.ytlite.engine.Video
 import app.ytlite.engine.YouTube
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import app.ytlite.engine.sortByViewsFirst
 
 /**
  * YouTube's own topic pages, the ones its app opens from the tabs at the top (Music, Live) and from
@@ -49,13 +52,22 @@ val TOP_TOPICS = listOf("Live")
 /** the screens the phone's top tabs switch between, all under Home in the bottom bar */
 fun Screen.underHome(): Boolean = this == Screen.Home || this == Screen.Subs || (this is Screen.Topic && key in TOP_TOPICS)
 
+private const val TOPIC_SORT_MAX = 150
+
 @Composable
 fun TopicScreen(app: AppState, key: String) {
     val id = TOPICS[key] ?: return
     val scope = rememberCoroutineScope()
     val pager = rememberPager("topic:$key", { YouTube.channel(id, null as String?).items }, { YouTube.browseMore(it) })
     val noShorts = app.noShorts
-    val items: List<Item> = pager.items.filter { !(noShorts && it is Video && it.short) && !(it is Video && it.members) }
+    val loaded: List<Item> = pager.items.filter { !(noShorts && it is Video && it.short) && !(it is Video && it.members) }
+    // M28: "Most viewed" here too (the one switch every list shares): the topic's pages loaded so far, most viewed first;
+    // a few pages are read at once so the top of the list means something (at most TOPIC_SORT_MAX videos are sorted)
+    val byViews = app.store.settings.state.collectAsState().value.sortViews
+    val items = if (byViews) remember(loaded) { sortByViewsFirst(loaded, TOPIC_SORT_MAX) } else loaded
+    LaunchedEffect(pager, byViews, pager.items.size, pager.loading) {
+        if (byViews && pager.started && !pager.loading && pager.next != null && pager.items.size < TOPIC_SORT_MAX) pager.loadMore()
+    }
     // a topic opened from "More" has a title above it; the top tabs already say which one is open
     val titled = key !in TOP_TOPICS || TV
     when {
@@ -68,7 +80,12 @@ fun TopicScreen(app: AppState, key: String) {
         }
         else -> ItemGrid(
             items, app, loading = pager.loading, onEnd = { pager.loadMore() },
-            header = { if (titled) SectionTitle(tr(key)) },
+            header = {
+                Column {
+                    if (titled) SectionTitle(tr(key))
+                    Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { MostViewedChip(app) }
+                }
+            },
         )
     }
 }

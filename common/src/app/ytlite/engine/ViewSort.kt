@@ -35,3 +35,10 @@ fun <T : Item> sortByViews(items: List<T>): List<T> {
     return keyed.sortedWith(compareBy<Pair<Triple<T, Int, Int>, Long>>({ it.first.third }, { -it.second }, { it.first.second }))
         .map { it.first.first }
 }
+
+/**
+ * M28: [sortByViews] over the first [cap] items only, the rest after them as they came: past the cap, a page loaded
+ * at the end of the list stays at the end instead of being sorted in above what is on the screen.
+ */
+fun <T : Item> sortByViewsFirst(items: List<T>, cap: Int): List<T> =
+    if (items.size <= cap) sortByViews(items) else sortByViews(items.take(cap)) + items.drop(cap)
