@@ -621,6 +621,8 @@ private fun SettingsRows(
         for ((k, label) in HOME_PARTS) {
             // the greeting is only on phones and tablets; a TV's Home has only the subscriptions' and the topics' rows (TvBrowse.kt)
             if (k == "greeting" && !TOUCH) continue
+            // a phone or small tablet gets the one-column feed (Home2.kt), which has only the Shorts row of these: the other switches would do nothing
+            if (compact && TOUCH && k != "shorts") continue
             if (TV && k != "subs" && k != "picked") continue
             r.row("home", tr(label) + " home shelf row") {
                 Toggle(tr(label), tr("Shown on Home"), k !in s.homeHidden) { b ->

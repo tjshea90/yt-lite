@@ -146,7 +146,7 @@ class AndroidPlatform(private val app: Application) : Platform {
                 }
             } else strike.delete()
         }
-        runCatching { (app as TubeApp).state.store.settings.value.let { AndroidPlayer.longBuffer = it.longBuffer; AndroidPlayer.glPicture = it.glPicture && !offThisRun } }
+        runCatching { (app as TubeApp).state.store.settings.value.let { AndroidPlayer.longBuffer = it.longBuffer; AndroidPlayer.glPicture = it.glPicture && !offThisRun; AndroidPlayer.glOffThisRun = offThisRun } }
         AndroidPlayer(app).also { it.onScreen(appOnScreen) }
     }
     val androidPlayer by playerLazy

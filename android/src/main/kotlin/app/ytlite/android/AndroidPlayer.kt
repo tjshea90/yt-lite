@@ -103,6 +103,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         @Volatile var textureSurface = false
         /** Settings → Sharp video picture (on by default since 1.15.0): the video drawn by our own renderer ([GlPicture]) onto a SurfaceView; set before the player is first made */
         @Volatile var glPicture = true
+        /** the last run stopped in the graphics driver while the own renderer started: off for THIS run whatever the setting says (Settings re-sends it at start); switching the setting off clears it */
+        @Volatile var glOffThisRun = false
     }
 
     override fun setReadAhead(long: Boolean) { longBuffer = long }
@@ -114,6 +116,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     override val canGlPicture get() = canPickSurface
     override fun setGlPicture(on: Boolean) {
         glPicture = on
+        if (!on) glOffThisRun = false
         // switching it off and on again is the way to try again after a failure; the views alive keep what they have until they go
         if (!on) { glBroken = false; glReason = ""; if (glViews.isEmpty()) releaseGl() }
     }
@@ -134,7 +137,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
 
     private fun ensureGl(): GlPicture? {
         // asked first: a renderer that is still alive (a view went a moment ago, its idle timer has not run) must not make the next view an own-renderer one once the setting is off
-        if (glBroken || !glPicture || !canGlPicture) return null
+        if (glBroken || glOffThisRun || !glPicture || !canGlPicture) return null
         gl?.let { return it }
         return GlPicture(ctx.filesDir) { r, why -> if (r === gl) glFailed(why) }.also { gl = it; glMade++; glBase = statCounters?.also { c -> c.ensureUpdated() }?.renderedOutputBufferCount ?: 0; it.start() }
     }
