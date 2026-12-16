@@ -484,12 +484,13 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         .setSeekBackIncrementMs(10_000)
         .setSeekForwardIncrementMs(10_000)
         // yt-lite (2 GB tablet): a short read-ahead in a small fixed budget (upstream: 1 to 5 minutes, up to 400 MB of the app's heap).
-        // 15 s to 45 s, at most 24 MB (Settings → Read further ahead: up to 3 minutes and 48 MB), never more than a sixth of the heap.
+        // 15 s to 45 s, at most 24 MB and a sixth of the heap (Settings → Read further ahead: up to 3 minutes and 48 MB, at most a quarter of the
+        // heap, so the setting does something on a 128 MB heap: about 32 MB there instead of the same 21 MB as without it).
         .setLoadControl(
             DefaultLoadControl.Builder()
                 .setBufferDurationsMs(15_000, if (longBuffer) 180_000 else 45_000, 1_500, 3_000)
                 .setBackBuffer(5_000, true)
-                .setTargetBufferBytes(minOf((if (longBuffer) 48 else 24) * 1024 * 1024L, heap / 6).toInt())
+                .setTargetBufferBytes((if (longBuffer) minOf(48 * 1024 * 1024L, heap / 4) else minOf(24 * 1024 * 1024L, heap / 6)).toInt())
                 .setPrioritizeTimeOverSizeThresholds(false)
                 .build(),
         )

@@ -376,7 +376,10 @@ class MainActivity : ComponentActivity() {
         Thread({ runCatching { store.flush() } }, "flush-on-stop").apply { isDaemon = true; start() }
         // background play is off: pause when the app goes away (but not into picture-in-picture)
         // (music always keeps playing, as a music app does)
-        if (!state.store.settings.value.backgroundPlay && !state.pip && !state.playback.music) { state.playback.cancelUpNext(); state.platform.player.pause() }
+        // a Short always pauses when the app goes away, whatever Background play says: Shorts loop, so one left playing
+        // would go round and round with nobody watching (and Shorts never go to picture-in-picture)
+        val shorts = state.current == Screen.Shorts && state.player.state.value.videoId != state.playback.video?.id
+        if (shorts || (!state.store.settings.value.backgroundPlay && !state.pip && !state.playback.music)) { state.playback.cancelUpNext(); state.platform.player.pause() }
     }
 
     override fun onDestroy() {
