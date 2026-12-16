@@ -1114,6 +1114,8 @@ fun Modifier.arrive(key: Any, order: Int, seen: MutableSet<Any>): Modifier {
     }
     return graphicsLayer {
         alpha = a.value
+        // M29: the card fades straight onto the screen instead of into a buffer of its own each frame
+        if (a.value < 1f) compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
         translationY = (1f - a.value) * 16.dp.toPx()
         val s = 0.985f + 0.015f * a.value
         scaleX = s; scaleY = s

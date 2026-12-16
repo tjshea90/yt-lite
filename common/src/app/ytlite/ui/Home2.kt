@@ -112,7 +112,11 @@ private const val PICK_MS = 7000L
 fun Modifier.riseIn(key: Any): Modifier {
     val p = remember(key) { Animatable(0f) }
     LaunchedEffect(key) { p.animateTo(1f, tween(480, easing = Motion.out)) }
-    return graphicsLayer { alpha = p.value; translationY = (1f - p.value) * 36.dp.toPx() }
+    return graphicsLayer {
+        alpha = p.value; translationY = (1f - p.value) * 36.dp.toPx()
+        // (M29) straight onto the screen while it fades, with no buffer of its own
+        if (p.value < 1f) compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+    }
 }
 
 private data class Shelf(val key: String, val title: String, val videos: List<Video>)

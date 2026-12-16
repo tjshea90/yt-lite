@@ -116,22 +116,34 @@ fun SubsScreen(app: AppState) {
         }
         return
     }
-    val base = items.filter { (!it.short || !app.noShorts) && it.channelId in shown }
-    // a group: its own short feed (unwatched, the last 7 days, every channel's newest first, at most 20)
-    val feed = if (group != null) groupFeed(base, lib.hist.mapTo(HashSet()) { it.id }, app.store.settings.value.groupDays) else base
     // the row of pictures in the order YouTube keeps it: who uploaded last first; a dot for an unwatched upload of the last 3 days
     val watchedIds = remember(lib.hist) { lib.hist.mapTo(HashSet()) { it.id } }
+    val noShorts = app.noShorts
+    val groupDays = set.groupDays
+    // M29: the feed is filtered only when what it reads changes, not on every save of a resume point (each 30 s while a video plays)
+    val feed = remember(items, shown, group, noShorts, watchedIds, groupDays) {
+        val base = items.filter { (!it.short || !noShorts) && it.channelId in shown }
+        // a group: its own short feed (unwatched, the last 7 days, every channel's newest first, at most 20)
+        if (group != null) groupFeed(base, watchedIds, groupDays) else base
+    }
     val latest = remember(items) { items.groupBy { it.channelId }.mapValues { (_, l) -> l.maxOf { it.publishedAt } } }
     val fresh = remember(items, watchedIds) {
         val since = Sys.nowMs() / 1000 - 3 * 86400
         items.filter { it.publishedAt > since && it.id !in watchedIds }.mapTo(HashSet()) { it.channelId }
     }
-    val strip = lib.subs.entries.filter { it.key in shown }
-        .sortedWith(compareByDescending<Map.Entry<String, app.ytlite.data.Sub>> { latest[it.key] ?: 0L }.thenByDescending { it.value.at }).toList()
+    val strip = remember(lib.subs, shown, latest) {
+        lib.subs.entries.filter { it.key in shown }
+            .sortedWith(compareByDescending<Map.Entry<String, app.ytlite.data.Sub>> { latest[it.key] ?: 0L }.thenByDescending { it.value.at }).toList()
+    }
     val kinds = SUB_KINDS.filter { it != "Shorts" || !app.noShorts }
     val today = Sys.today()
-    val picked = feed.filter { v -> (only == null || v.channelId == only) && subKind(v, kind, today, watchedIds, lib.pos) &&
-        words.all { w -> w in v.title.lowercase() || w in v.author.lowercase() } }
+    // the resume points only matter to "Continue watching"; each title is lowercased once; the day of an upload is worked out with the clock read once
+    val posKey = if (kind == "Continue watching") lib.pos else null
+    val picked = remember(feed, only, kind, query, today, watchedIds, posKey) {
+        val off = if (kind == "Today") localOffset() else null
+        feed.filter { v -> (only == null || v.channelId == only) && subKind(v, kind, today, watchedIds, lib.pos, off) &&
+            (words.isEmpty() || (v.title.lowercase() + "\n" + v.author.lowercase()).let { t -> words.all { it in t } }) }
+    }
     // "Most viewed": the whole feed is loaded (each channel's recent uploads), so this order is complete for it
     ItemGrid(
         if (set.sortViews) remember(picked) { sortByViews(picked) } else picked, app, loading = loading,
@@ -196,8 +208,8 @@ fun SubsScreen(app: AppState) {
 private val SUB_KINDS = listOf("All", "Today", "Unwatched", "Continue watching", "Videos", "Shorts", "Live")
 
 /** whether [v] belongs under the chip [kind]: uploaded [today], not watched, half watched, or of a kind */
-private fun subKind(v: Video, kind: String, today: String, watched: Set<String>, pos: Map<String, List<Long>>): Boolean = when (kind) {
-    "Today" -> v.publishedAt > 0 && dayOf(v.publishedAt) == today
+private fun subKind(v: Video, kind: String, today: String, watched: Set<String>, pos: Map<String, List<Long>>, off: Long? = null): Boolean = when (kind) {
+    "Today" -> v.publishedAt > 0 && (if (off != null) dayOf(v.publishedAt, off) else dayOf(v.publishedAt)) == today
     "Unwatched" -> v.id !in watched
     "Continue watching" -> pos[v.id]?.let { p -> val t = p.getOrNull(0) ?: 0L; val len = p.getOrNull(1) ?: 0L; t > 10 && (len == 0L || t < len - 15) } ?: false
     "Videos" -> !v.short && !v.live

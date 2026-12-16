@@ -294,6 +294,9 @@ class Store(dir: Path) {
                 if (p.size > 5000) p.entries.sortedByDescending { it.value.getOrNull(2) ?: 0 }.take(4500).associate { it.key to it.value } else p
             }
             val old = l.hist.firstOrNull { it.id == v.id }
+            // M29: the video playing is already first in the history after its first save: the history is left as it is (the
+            // same list), not rebuilt every 30 s; screens that group or filter it (History, Subscriptions) then skip that work
+            if (old != null && old === l.hist.first() && (old.title.isNotEmpty() || v.title.isEmpty())) return@update l.copy(pos = pos)
             val m = v.meta(now()).let { if (old != null && it.title.isEmpty()) old.copy(at = now()) else it }
             l.copy(pos = pos, hist = (listOf(m) + l.hist.filter { it.id != v.id }).take(3000))
         }

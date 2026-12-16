@@ -446,6 +446,9 @@ private fun Shell(app: AppState) {
                       }
                       val rest = 1f - shown.value
                       alpha = shown.value
+                      // M29: the fade is drawn straight onto the screen, not first into a page-sized buffer (what an alpha below 1
+                      // costs by default): on the tablet's GPU that buffer filled every frame of the 400 ms fade
+                      if (shown.value < 1f) compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
                       when (move) {
                           // the music player rises from the mini player, as a sheet
                           1 -> if (cur is Screen.NowPlaying) translationY = rest * 72.dp.toPx() else translationX += rest * 40.dp.toPx()
