@@ -57,6 +57,13 @@ fun LinkedText(
     onTextLayout: (TextLayoutResult) -> Unit = {},
 ) {
     val color = MaterialTheme.colorScheme.primary
+    // M29: the links are found (two regex scans) and the text built once per text, not on every recomposition
+    val time = androidx.compose.runtime.rememberUpdatedState(onTime)
+    val s = androidx.compose.runtime.remember(text, links, color, onTime != null) { linked(text, app, links, color, if (onTime != null) { sec: Int -> time.value?.invoke(sec); Unit } else null) }
+    Text(s, modifier, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis, onTextLayout = onTextLayout)
+}
+
+private fun linked(text: String, app: AppState, links: List<TextLink>, color: androidx.compose.ui.graphics.Color, onTime: ((Int) -> Unit)?): androidx.compose.ui.text.AnnotatedString {
     val spans = ArrayList<Triple<Int, Int, () -> Unit>>()
     fun free(a: Int, b: Int) = spans.none { a < it.second && it.first < b }
     for (l in links) if (l.start < l.end && l.end <= text.length && free(l.start, l.end)) spans += Triple(l.start, l.end) { app.openLink(l.url) }
@@ -72,12 +79,11 @@ fun LinkedText(
         val sec = secondsOf(m.value)
         spans += Triple(m.range.first, m.range.last + 1) { onTime(sec) }
     }
-    val s = buildAnnotatedString {
+    return buildAnnotatedString {
         append(text)
         val look = TextLinkStyles(SpanStyle(color = color))
         for ((a, b, act) in spans) addLink(LinkAnnotation.Clickable("link", look) { act() }, a, b)
     }
-    Text(s, modifier, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis, onTextLayout = onTextLayout)
 }
 
 /**

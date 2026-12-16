@@ -729,7 +729,7 @@ private fun Comments(app: AppState, token: String, info: Details? = app.playback
             val err = pager.error
             if (err != null) Problem(err) { retryScope.launch { pager.load() } } else Empty(tr("No comments"))
         }
-        items(pager.items, key = { "c" + it.id }) { CommentView(app, it) }
+        items(pager.items, key = { "c" + it.id }, contentType = { "comment" }) { CommentView(app, it) }
         if (pager.next != null) item("more") {
             // reaching the end asks for the next page
             LaunchedEffect(pager.items.size) { pager.loadMore() }
@@ -811,7 +811,8 @@ private fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.d
     if (shown.count { it is Video } >= 3) item(key = "rsort") {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) { MostViewedChip(app) }
     }
-    items(if (byViews) sortByViews(shown) else shown, key = { "r" + it.id }) {
+    // (contentType: a row's composition is reused for the next row of its kind as the list scrolls)
+    items(if (byViews) sortByViews(shown) else shown, key = { "r" + it.id }, contentType = { if (it is Video) "video" else "other" }) {
         when (it) {
             is Video -> if (big) VideoCard(it, app) else VideoRow(it, app, thumbWidth = thumb)
             is Playlist -> PlaylistRow(it, app)

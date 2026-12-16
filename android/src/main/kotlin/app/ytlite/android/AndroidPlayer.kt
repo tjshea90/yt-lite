@@ -282,7 +282,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     override val state: StateFlow<PlayerState> = st
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    private val dataSource = DefaultDataSource.Factory(ctx, OkHttpDataSource.Factory(Net.client))
+    // M29: the player's copy of the one client (same connections, same caption cleaning) gives up on a read that stalls after 10 s instead
+    // of 30: a connection that stops sending mid-video is dropped and the piece asked again while the 15-45 s read-ahead still lasts
+    private val dataSource = DefaultDataSource.Factory(ctx, OkHttpDataSource.Factory(Net.client.newBuilder().readTimeout(10, java.util.concurrent.TimeUnit.SECONDS).build()))
 
     /**
      * The memory this app may use. The read-ahead lives there: ExoPlayer's usual ~130 MB of video is more than a

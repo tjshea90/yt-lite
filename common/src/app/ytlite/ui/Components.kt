@@ -158,7 +158,13 @@ fun Video.badge(): String {
     return when {
         live -> tr("LIVE")
         short -> tr("SHORTS")
-        else -> duration(app.ytlite.rec.Lengths.of(this))
+        // M29: a card without its own length reads just its entry, through a derived state: an answer for another channel
+        // (each one fills the shared map) no longer redraws every card that is waiting for its length
+        else -> duration(if (lengthSec > 0) lengthSec else {
+            val id = id
+            val known = remember(id) { androidx.compose.runtime.derivedStateOf { app.ytlite.rec.Lengths.known[id] ?: 0 } }
+            known.value
+        })
     }
 }
 
@@ -427,7 +433,7 @@ fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     val bleed = phone && TOUCH
     Column(Modifier.fillMaxWidth().padding(horizontal = if (phone && !bleed) 12.dp else 0.dp)
         .warmOnPress(app, v).pressable(RoundedCornerShape(if (bleed) 0.dp else 18.dp), onLongClick = { menu.value = true }) { app.watch(v, queue) }.padding(bottom = if (bleed) 20.dp else if (phone) 22.dp else 32.dp)
-        .let { m -> if (app.store.settings.value.dimWatched && app.current == Screen.Subs && app.store.lib.state.value.hist.any { it.id == v.id }) m.alpha(0.45f) else m }) {
+        .let { m -> if (app.store.settings.value.dimWatched && app.current == Screen.Subs && v.id in watchedIds(app.store.lib.state.value.hist)) m.alpha(0.45f) else m }) {
         if (!app.store.settings.value.hideThumbs) Thumb(v, app, brand, Modifier.fillMaxWidth(), rounded = if (bleed) 0 else 16)
         Row(Modifier.padding(top = if (phone) 10.dp else 12.dp, start = if (bleed) 12.dp else 0.dp, end = if (bleed) 4.dp else 0.dp)) {
             if (v.channelId.isNotEmpty()) {
@@ -1317,4 +1323,11 @@ fun Modifier.warmOnPress(app: AppState, v: Video): Modifier {
 fun MostViewedChip(app: AppState) {
     val on = app.store.settings.state.collectAsState().value.sortViews
     Chip(on, onClick = { app.store.settings.update { it.copy(sortViews = !on) } }, label = tr("Most viewed"), icon = Sym.SwapVert.outline)
+}
+
+/** M29: the ids in the history as a set, made once per history (Fade watched videos asked each card to scan up to 3000 entries) */
+private object WatchedIds { var of: List<app.ytlite.data.Meta>? = null; var ids: Set<String> = emptySet() }
+internal fun watchedIds(hist: List<app.ytlite.data.Meta>): Set<String> {
+    if (WatchedIds.of !== hist) { WatchedIds.ids = hist.mapTo(HashSet()) { it.id }; WatchedIds.of = hist }
+    return WatchedIds.ids
 }
