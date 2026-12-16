@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -826,51 +827,54 @@ fun Skeleton(rows: Boolean = false, wide: Boolean = false) {
     }
 }
 
-/** a grey stand-in with a light sweeping across it, for what is still loading (see [Skeleton]) */
+/** the one clock the stand-ins of a loading page share (one animation, not one per grey box) */
 @Composable
-fun Modifier.bone(shape: Shape = RoundedCornerShape(6.dp)): Modifier {
-    val sweep by rememberInfiniteTransition().animateFloat(
-        0f, 1f, infiniteRepeatable(tween(1500, easing = LinearEasing), RepeatMode.Restart),
-    )
+fun rememberSweep(): State<Float> = rememberInfiniteTransition().animateFloat(
+    0f, 1f, infiniteRepeatable(tween(1500, easing = LinearEasing), RepeatMode.Restart),
+)
+
+/** a grey stand-in with a light sweeping across it, for what is still loading (see [Skeleton]); [sweep] is read only when drawing */
+@Composable
+fun Modifier.bone(sweep: State<Float>, shape: Shape = RoundedCornerShape(6.dp)): Modifier {
     val grey = MaterialTheme.colorScheme.surfaceContainer
     val light = MaterialTheme.colorScheme.surfaceContainerHighest
     return this.clip(shape).background(grey).drawBehind {
         val w = size.width
-        val x = -0.5f * w + sweep * 2f * w
+        val x = -0.5f * w + sweep.value * 2f * w
         drawRect(Brush.horizontalGradient(listOf(Color.Transparent, light, Color.Transparent), startX = x - w * 0.3f, endX = x + w * 0.3f))
     }
 }
 
 /** a video still loading: a full-width card ([big], phones) or a row with a picture on the left */
 @Composable
-fun BoneVideo(big: Boolean, thumb: Dp = 168.dp) {
+fun BoneVideo(big: Boolean, thumb: Dp = 168.dp, sweep: State<Float> = rememberSweep()) {
     if (big) Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).bone(RoundedCornerShape(0.dp)))
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).bone(sweep, RoundedCornerShape(0.dp)))
         Row(Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp)) {
-            Box(Modifier.size(36.dp).bone(CircleShape))
+            Box(Modifier.size(36.dp).bone(sweep, CircleShape))
             Column(Modifier.weight(1f).padding(start = 12.dp, top = 2.dp)) {
-                Box(Modifier.fillMaxWidth(0.9f).height(16.dp).bone())
-                Box(Modifier.padding(top = 8.dp).fillMaxWidth(0.6f).height(12.dp).bone())
+                Box(Modifier.fillMaxWidth(0.9f).height(16.dp).bone(sweep))
+                Box(Modifier.padding(top = 8.dp).fillMaxWidth(0.6f).height(12.dp).bone(sweep))
             }
         }
     } else Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-        Box(Modifier.width(thumb).aspectRatio(16f / 9f).bone(RoundedCornerShape(12.dp)))
+        Box(Modifier.width(thumb).aspectRatio(16f / 9f).bone(sweep, RoundedCornerShape(12.dp)))
         Column(Modifier.weight(1f).padding(start = 12.dp, top = 2.dp)) {
-            Box(Modifier.fillMaxWidth(0.9f).height(14.dp).bone())
-            Box(Modifier.padding(top = 8.dp).fillMaxWidth(0.5f).height(11.dp).bone())
+            Box(Modifier.fillMaxWidth(0.9f).height(14.dp).bone(sweep))
+            Box(Modifier.padding(top = 8.dp).fillMaxWidth(0.5f).height(11.dp).bone(sweep))
         }
     }
 }
 
 /** a comment still loading */
 @Composable
-fun BoneComment() {
+fun BoneComment(sweep: State<Float> = rememberSweep()) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
-        Box(Modifier.size(32.dp).bone(CircleShape))
+        Box(Modifier.size(32.dp).bone(sweep, CircleShape))
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
-            Box(Modifier.fillMaxWidth(0.35f).height(11.dp).bone())
-            Box(Modifier.padding(top = 8.dp).fillMaxWidth(0.95f).height(13.dp).bone())
-            Box(Modifier.padding(top = 6.dp).fillMaxWidth(0.7f).height(13.dp).bone())
+            Box(Modifier.fillMaxWidth(0.35f).height(11.dp).bone(sweep))
+            Box(Modifier.padding(top = 8.dp).fillMaxWidth(0.95f).height(13.dp).bone(sweep))
+            Box(Modifier.padding(top = 6.dp).fillMaxWidth(0.7f).height(13.dp).bone(sweep))
         }
     }
 }

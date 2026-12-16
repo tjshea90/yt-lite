@@ -23,7 +23,7 @@ fun urlEncode(s: String): String = buildString {
     for (b in s.encodeToByteArray()) {
         val c = (b.toInt() and 0xff)
         when {
-            c in 'a'.code..'z'.code || c in 'A'.code..'Z'.code || c in '0'.code..'9'.code || c in "-_.*".map { it.code } -> append(c.toChar())
+            c in 'a'.code..'z'.code || c in 'A'.code..'Z'.code || c in '0'.code..'9'.code || "-_.*".indexOf(c.toChar()) >= 0 -> append(c.toChar())
             c == ' '.code -> append('+')
             else -> append('%').append(c.toString(16).uppercase().padStart(2, '0'))
         }

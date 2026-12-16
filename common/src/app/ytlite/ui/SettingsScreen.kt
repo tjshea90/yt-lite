@@ -580,9 +580,7 @@ private fun SettingsRows(
             }
         }
         r.row("music", tr("Clear music history") + " recent") {
-            SItem(tr("Clear music history"), tr("Recently played songs, searches and opened albums")) {
-                app.store.music.update { it.copy(recent = emptyList(), searches = emptyList(), opened = emptyList()) }; app.toast(tr("Done"))
-            }
+            SItem(tr("Clear music history"), tr("Recently played songs, searches and opened albums")) { dialog = "clearMusic" }
         }
         // ------------------------------------------------------------------ focus
         r.row("focus", tr("Calm mode") + tr("No view counts, no Shorts, nothing plays by itself")) { Toggle(tr("Calm mode"), tr("No view counts, no Shorts, nothing plays by itself"), s.calm) { b -> set { it.copy(calm = b) } } }
@@ -693,6 +691,15 @@ private fun SettingsRows(
     }
     when (dialog) {
         "account" -> AccountDialog(app) { dialog = null }
+        "clearMusic" -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text(tr("Clear music history?")) },
+            text = { Text(tr("Recently played songs, searches and opened albums. This can't be undone.")) },
+            confirmButton = { TextButton(onClick = {
+                app.store.music.update { it.copy(recent = emptyList(), searches = emptyList(), opened = emptyList()) }; app.toast(tr("Done")); dialog = null
+            }) { Text(tr("Clear")) } },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text(tr("Cancel")) } },
+        )
         "clear" -> AlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text(tr("Clear all watch history?")) },

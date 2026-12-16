@@ -489,7 +489,6 @@ private fun YouPage(app: AppState, lib: app.ytlite.data.Library, downloads: Stri
         // the rest as a plain list, as YouTube's
         item {
             if (app.platform.canDownload) YouRow(Sym.DownloadForOffline.outline, tr("Downloads"), downloads) { app.go(Screen.Downloads) }
-            YouRow(Sym.Psychology.outline, tr("What YT Lite learned about you")) { app.go(Screen.Learned) }
             YouRow(Sym.Bolt.outline, tr("Your benefits"), tr("No ads, background play, downloads and more")) { app.go(Screen.Perks) }
         }
     }

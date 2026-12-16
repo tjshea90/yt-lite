@@ -27,15 +27,16 @@ data class SearchRefine(
         if (sort == 0) return out
         // an unknown count or date goes last
         val key: (Video) -> Long? = if (sort == 1) ::views else { v -> uploaded(v, nowSec) }
-        return out.sortedWith { a, b ->
-            val x = key(a); val y = key(b)
+        // each key is worked out once (the date of an "x days ago" card is a text search), not at every comparison
+        return out.map { it to key(it) }.sortedWith { a, b ->
+            val x = a.second; val y = b.second
             when {
                 x == null && y == null -> 0
                 x == null -> 1
                 y == null -> -1
                 else -> x.compareTo(y)
             }
-        }
+        }.map { it.first }
     }
 
     companion object {

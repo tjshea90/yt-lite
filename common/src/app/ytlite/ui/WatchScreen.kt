@@ -724,7 +724,7 @@ private fun Comments(app: AppState, token: String, info: Details? = app.playback
                 }
             }
         }
-        if (pager.items.isEmpty() && pager.loading) items(6) { BoneComment() }
+        if (pager.items.isEmpty() && pager.loading) item(key = "bones") { val sw = rememberSweep(); Column { repeat(6) { BoneComment(sw) } } }
         if (pager.items.isEmpty() && pager.started && !pager.loading) item {
             val err = pager.error
             if (err != null) Problem(err) { retryScope.launch { pager.load() } } else Empty(tr("No comments"))
@@ -808,7 +808,7 @@ private fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.d
         }
     }
     if (app.store.settings.value.hideRelated) return
-    val d = pb.details ?: run { items(4) { BoneVideo(big, thumb) }; return }
+    val d = pb.details ?: run { item(key = "bones") { val sw = rememberSweep(); Column { repeat(4) { BoneVideo(big, thumb, sw) } } }; return }
     val hidden = app.store.taste.value.hiddenChannels.toSet()
     val shown = d.related.filter { !(app.noShorts && it is Video && it.short) && !(it is Video && it.channelId in hidden) }.distinctBy { it.id }
     // the Most viewed switch over the related videos: only the order shown changes, what plays next stays YouTube's pick

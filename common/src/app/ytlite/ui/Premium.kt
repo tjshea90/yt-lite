@@ -315,7 +315,7 @@ fun SmartDownloadsCard(app: AppState, modifier: Modifier = Modifier) {
             Box(Modifier.size(40.dp).clip(CircleShape).background(c.surfaceContainerHigh), contentAlignment = Alignment.Center) { Icon(Sym.Downloading.outline, null, Modifier.size(22.dp)) }
             Column(Modifier.weight(1f).padding(start = 14.dp)) {
                 Text(tr("Smart downloads"), style = MaterialTheme.typography.titleMedium)
-                Text(tr("Keeps Watch later and new videos from your subscriptions ready to watch without internet. Not on mobile data."),
+                Text(tr("Keeps Watch later and new videos from your subscriptions ready to watch without internet. Not on mobile data. Turning it off removes what it saved."),
                     style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
             }
             Switch(s.smartDownloads, { on ->

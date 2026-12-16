@@ -211,10 +211,12 @@ object Learn {
     }
 
     fun notInterested(store: Store, v: Video, channel: Boolean) = store.taste.update { t ->
+        // hiding always works; the channel's score is only changed while learning is on (the same rule as nudgeChannel)
+        val learn = !(store.quiet || off(store))
         if (channel) t.copy(hiddenChannels = (t.hiddenChannels + v.channelId).distinct().takeLast(500),
-            ch = t.ch + (v.channelId to -CAP))
+            ch = if (learn) t.ch + (v.channelId to -CAP) else t.ch)
         else t.copy(hiddenVideos = (t.hiddenVideos + v.id).distinct().takeLast(2000),
-            ch = if (v.channelId.isEmpty()) t.ch else t.ch + (v.channelId to ((t.ch[v.channelId] ?: 0.0) - 1.5).coerceIn(-CAP, CAP)))
+            ch = if (v.channelId.isEmpty() || !learn) t.ch else t.ch + (v.channelId to ((t.ch[v.channelId] ?: 0.0) - 1.5).coerceIn(-CAP, CAP)))
     }
 
     /** Undo of [notInterested]: the video (or channel) as [before] had it; what was learned since stays */
