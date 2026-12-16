@@ -964,7 +964,8 @@ private fun LyricsCard(app: AppState, s: Song, tone: Color, open: () -> Unit) {
     val f = remember(s.id, lyricsCached, lrclibOn) { lyricsCache[lyricsKey(app, s)] }
     if (f == null || f.lines.isEmpty()) return
     val st by app.player.state.collectAsState()
-    val clock = rememberSongClock(st.positionMs, st.playing, st.speed, enabled = f.synced)
+    // M29: the card only picks the line that is sung (no fill sweeping across it): four readings a second, not one per frame
+    val clock = rememberSongClock(st.positionMs, st.playing, st.speed, enabled = f.synced, smooth = false)
     val cur by remember(f) { androidx.compose.runtime.derivedStateOf { if (!f.synced) -1 else clock().let { t -> f.lines.indexOfLast { it.ms <= t + 150 } } } }
     val from = (cur - 1).coerceAtLeast(0).coerceAtMost((f.lines.size - 6).coerceAtLeast(0))
     val face = androidx.compose.ui.graphics.lerp(tone, Color.White, 0.1f)

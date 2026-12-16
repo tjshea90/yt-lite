@@ -548,27 +548,33 @@ fun LocalListScreen(app: AppState, key: String) {
     var menu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     var clean by remember { mutableStateOf(false) }
-    val all = items.map { it.video() }
+    // M29: mapped, filtered and sorted only when the list, the search or the order changes (not on each save of a resume
+    // point, every 30 s while a video plays); the title sorts compare without making a lowercase copy per comparison
+    val all = remember(items) { items.map { it.video() } }
     // watched to the end (as the resume point counts it): what "Remove watched videos" takes away
-    val watched = all.filter { v ->
-        val p = lib.pos[v.id] ?: return@filter false
-        val t = p.getOrNull(0) ?: 0
-        val len = p.getOrNull(1) ?: 0
-        len > 0 && t > len - 15 && t >= len / 2
+    val watched = remember(all, lib.pos) {
+        all.filter { v ->
+            val p = lib.pos[v.id] ?: return@filter false
+            val t = p.getOrNull(0) ?: 0
+            val len = p.getOrNull(1) ?: 0
+            len > 0 && t > len - 15 && t >= len / 2
+        }
     }
     val q = query.trim()
-    val videos = all
-        .filter { q.isEmpty() || it.title.contains(q, ignoreCase = true) || it.author.contains(q, ignoreCase = true) }
-        .let { l ->
-            when (LIST_SORTS[sort]) {
-                "Title" -> l.sortedBy { it.title.lowercase() }
-                "Channel" -> l.sortedBy { it.author.lowercase() }
-                "Longest first" -> l.sortedByDescending { it.lengthSec }
-                "Shortest first" -> l.sortedBy { if (it.lengthSec > 0) it.lengthSec else Int.MAX_VALUE }
-                "Most viewed" -> sortByViews(l)
-                else -> l
+    val videos = remember(all, q, sort) {
+        all
+            .filter { q.isEmpty() || it.title.contains(q, ignoreCase = true) || it.author.contains(q, ignoreCase = true) }
+            .let { l ->
+                when (LIST_SORTS[sort]) {
+                    "Title" -> l.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+                    "Channel" -> l.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.author })
+                    "Longest first" -> l.sortedByDescending { it.lengthSec }
+                    "Shortest first" -> l.sortedBy { if (it.lengthSec > 0) it.lengthSec else Int.MAX_VALUE }
+                    "Most viewed" -> sortByViews(l)
+                    else -> l
+                }
             }
-        }
+    }
     // moving by hand only makes sense in your own order with the whole list showing
     val movable = pl != null && sort == 0 && q.isEmpty()
     val total = all.sumOf { it.lengthSec.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()

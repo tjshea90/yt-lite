@@ -805,14 +805,28 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         }
     }
 
+    // M29: what sync() reads from the tracks, worked out again only when the player has new tracks (a new Tracks object: another
+    // video, or another selection), not on each tick of the clock twice a second, also with the screen off in the background
+    private var tracksRead: androidx.media3.common.Tracks? = null
+    private var trackHeights: List<Int> = emptyList()
+    private var trackLanguages: List<Pair<String, String>> = emptyList()
+    private var trackPlayingLang: String? = null
+
     private fun sync() {
-        val heights = exo.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
-            .flatMap { g -> (0 until g.length).map { g.getTrackFormat(it).height } }.filter { it > 0 }.distinct().sorted()
+        val tracks = exo.currentTracks
+        if (tracks !== tracksRead) {
+            tracksRead = tracks
+            trackHeights = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+                .flatMap { g -> (0 until g.length).map { g.getTrackFormat(it).height } }.filter { it > 0 }.distinct().sorted()
+            // one adaptation set per container and language (see Dash): one entry per language
+            val audio = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.length > 0 }
+            trackLanguages = audio.mapNotNull { g -> g.getTrackFormat(0).let { f -> f.language?.let { l -> l to (f.label ?: l) } } }.distinctBy { it.first }
+            trackPlayingLang = audio.firstOrNull { it.isSelected }?.getTrackFormat(0)?.language
+        }
+        val heights = trackHeights
+        val languages = trackLanguages
+        val playingLang = trackPlayingLang
         val pinned = exo.trackSelectionParameters.minVideoHeight.takeIf { it > 0 && it != Int.MAX_VALUE } ?: 0
-        // one adaptation set per container and language (see Dash): one entry per language
-        val audio = exo.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.length > 0 }
-        val languages = audio.mapNotNull { g -> g.getTrackFormat(0).let { f -> f.language?.let { l -> l to (f.label ?: l) } } }.distinctBy { it.first }
-        val playingLang = audio.firstOrNull { it.isSelected }?.getTrackFormat(0)?.language
         st.update {
             it.copy(
                 videoId = stream?.id,

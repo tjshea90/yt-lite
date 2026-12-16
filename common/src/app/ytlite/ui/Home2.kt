@@ -232,7 +232,9 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
  */
 @Composable
 private fun YtFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: suspend () -> Unit, header: @Composable () -> Unit, refresh: (suspend () -> Unit)?) {
-    val videos = items.filterIsInstance<Video>().filter { !it.short }.distinctBy { it.id }
+    // M29: the same list (instance) until the feed itself changes: every card gets it as its queue, so a new list on each
+    // recomposition (the spinner at the end coming and going, a page added) recomposed every card on the screen mid-fling
+    val videos by remember(items) { androidx.compose.runtime.derivedStateOf { items.filterIsInstance<Video>().filter { !it.short }.distinctBy { it.id } } }
     val shorts = "shorts" !in app.store.settings.state.collectAsState().value.homeHidden
     val list = rememberLazyListState()
     PerfTrack(list)     // the performance test scrolls the list in front (PerfScroll.kt)

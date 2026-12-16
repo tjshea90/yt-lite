@@ -1,5 +1,7 @@
 package app.ytlite.ui
 
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.material3.ModalBottomSheet
 import app.ytlite.engine.Details
 import app.ytlite.engine.Sys
@@ -251,10 +253,30 @@ private fun Modifier.wheelPages(pager: PagerState, scope: CoroutineScope): Modif
     }
 }
 
+/** what a Short's page draws of the player's state (see ShortPage) */
+private data class ShortView(val videoId: String?, val playing: Boolean, val buffering: Boolean)
+
+/** the thin bar along the bottom of the Short playing: the one part of its page that follows the position */
+@Composable
+private fun ShortBar(player: VideoPlayer, modifier: Modifier) {
+    val st by player.state.collectAsState()
+    if (st.durationMs <= 0) return
+    Track(
+        value = (st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f), color = Red,
+        onDrag = {}, onDone = { f -> player.seekTo((f * st.durationMs).toLong()) },
+        modifier = modifier,
+        label = tr("Seek bar"), state = tr("{a} of {b}").replace("{a}", durationMs(st.positionMs)).replace("{b}", durationMs(st.durationMs)),
+    )
+}
+
 @Composable
 private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
     val player = app.player
-    val st by player.state.collectAsState()
+    // M29: a page reads only what it draws (which Short, playing, buffering); the position, which changes twice a second,
+    // is read by the bar alone (ShortBar), so the three pages kept around the one on screen no longer recompose with each tick
+    val st by remember(player) {
+        player.state.map { ShortView(it.videoId, it.playing, it.buffering) }.distinctUntilChanged()
+    }.collectAsState(player.state.value.let { ShortView(it.videoId, it.playing, it.buffering) })
     val lib by app.store.lib.state.collectAsState()
     val full = s?.asVideo() ?: v
     val liked = lib.likes.any { it.id == v.id }
@@ -412,14 +434,7 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                 }
             }
             // a thin bar along the very bottom for how far it has played; it thickens under a finger
-            if (mine && st.durationMs > 0) {
-                Track(
-                    value = (st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f), color = Red,
-                    onDrag = {}, onDone = { f -> player.seekTo((f * st.durationMs).toLong()) },
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().offset(y = 10.dp),
-                    label = tr("Seek bar"), state = tr("{a} of {b}").replace("{a}", durationMs(st.positionMs)).replace("{b}", durationMs(st.durationMs)),
-                )
-            }
+            if (mine) ShortBar(player, Modifier.align(Alignment.BottomCenter).fillMaxWidth().offset(y = 10.dp))
         }
     }
     if (comments) ModalBottomSheet(onDismissRequest = { comments = false }) {
