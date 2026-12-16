@@ -648,6 +648,11 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         val me = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             var n = 0
             var needFresh = fresh
+            // M28: links YouTube refused (403 and the like): the same links again only fail again, so each try asks for
+            // fresh ones, and a client whose fresh links were refused too is passed over on the next ask
+            fun refused() = exo.playerError?.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+            val avoid = mutableSetOf<String>()
+            if (fresh && refused()) avoid += s.client
             // at most 14 tries (about 4 minutes with the waits): then the error stays on the screen for the person to act on
             while (stream?.id == s.id && exo.playerError != null && n < 14) {
                 sync()
@@ -657,8 +662,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 }
                 n++
                 if (stream?.id != s.id || exo.playerError == null) break
-                if (needFresh || n % 3 == 0) {
-                    val got = runCatching { YouTube.stream(s.id) }.getOrNull()
+                if (needFresh || n % 3 == 0 || refused()) {
+                    val got = runCatching { YouTube.stream(s.id, avoid) }.getOrNull()
                     if (got != null && stream?.id == s.id) {
                         refreshedId = s.id; refreshedAt = android.os.SystemClock.elapsedRealtime()
                         load(got, opts.copy(startMs = pos))
@@ -667,6 +672,11 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                         // the answer of this try before the next one
                         kotlinx.coroutines.withTimeoutOrNull(20_000L) { while (exo.playerError == null && !exo.isPlaying) delay(300) }
                         if (exo.playerError == null) break
+                        if (refused()) {
+                            avoid += got.client
+                            // every way this device plays was refused: the error and its Try again stay on the screen
+                            if (avoid.size >= YouTube.methods.size) break
+                        }
                     }
                 } else {
                     exo.prepare(); exo.playWhenReady = play
@@ -767,7 +777,11 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             override fun onLoadError(t: AnalyticsListener.EventTime, info: LoadEventInfo, data: MediaLoadData, error: IOException, wasCanceled: Boolean) {
                 // side-loaded subtitles load as a plain file (track type unknown): tell them by the address
                 val c = loadedCaption ?: return
-                if (loadedTranslate == null || info.dataSpec.uri.toString() != YouTube.captionUrl(c, loadedTranslate)) return
+                if (info.dataSpec.uri.toString() != YouTube.captionUrl(c, loadedTranslate)) return
+                // M28: captions off, and the unseen standby track (loaded ready for the CC button) failed, often a
+                // machine translation YouTube refused (429): drop it, so a track nobody looks at cannot stop the video
+                if (caption == null) { dropStandbyCaption(); return }
+                if (loadedTranslate == null) return
                 caption?.let { setCaptions(it, null) }
             }
         })
@@ -947,6 +961,18 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         // another track: side-loaded subtitles are part of the media item, so rebuild it where we are
         loadedCaption = c
         loadedTranslate = translateTo
+        val pos = exo.currentPosition
+        val playing = exo.playWhenReady
+        exo.setMediaItem(item(s), pos)
+        exo.prepare()
+        exo.playWhenReady = playing
+        sync()
+    }
+
+    private fun dropStandbyCaption() {
+        val s = stream ?: return
+        loadedCaption = null
+        loadedTranslate = null
         val pos = exo.currentPosition
         val playing = exo.playWhenReady
         exo.setMediaItem(item(s), pos)

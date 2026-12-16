@@ -68,7 +68,12 @@ object YouTube {
     /** the ways this device can play a video, for the player's menu */
     val methods: List<String> get() = listOfNotNull("VISIONOS", "IOS_PRODUCER", "ANDROID_VR", "KIDS", if (Cipher.available) "TV" else null)
 
-    suspend fun stream(id: String): Stream {
+    /**
+     * [avoid]: player clients whose links YouTube just refused for this video (M28): the player's recovery asks
+     * the others first, so a client whose links keep failing is not asked again and again behind a spinner.
+     * When every other client fails too, the usual order is tried once more.
+     */
+    suspend fun stream(id: String, avoid: Set<String> = emptySet()): Stream {
         when (force) {
             "VISIONOS" -> return player(id, Clients.VISIONOS)
             "IOS_PRODUCER" -> return player(id, Clients.IOS_PRODUCER)
@@ -76,16 +81,20 @@ object YouTube {
             "KIDS" -> return player(id, Clients.KIDS)
             "TV" -> if (Cipher.available) return tv(id)
         }
+        if (avoid.isNotEmpty()) {
+            try { return liveOr(id, device(id, avoid)) } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e }
+        }
         return liveOr(id, device(id))
     }
 
     /** From this device. Tries each player client until one gives playable URLs. */
-    private suspend fun device(id: String): Stream {
+    private suspend fun device(id: String, avoid: Set<String> = emptySet()): Stream {
+        val tvOk = Clients.TV.name !in avoid
         // signed in with Premium (or "always"): the account's own player first, the TV client with its token: no start ad, and
         // the formats Premium gets. Any trouble and the usual clients below take over.
         // asked off the caller's thread: the player asks from the main thread, and the first answer reads the vault (the Keystore)
         val viaAccount = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { accountFirst() }
-        if (viaAccount) {
+        if (viaAccount && tvOk) {
             // not waiting long for the solver: cold, it is read in the background and this video goes the usual way (see Cipher.readyWithin)
             try { return tv(id, patient = false) } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
         }
@@ -95,6 +104,7 @@ object YouTube {
             // Android VR's streams stop about a minute in: it waits until Kids and the TV client have had their turn
             val (cutShort, whole) = Clients.PLAYERS.partition { it.name == "ANDROID_VR" }
             for (c in whole) {
+                if (c.name in avoid) continue
                 try {
                     return player(id, c)
                 } catch (e: YtError) {
@@ -105,13 +115,14 @@ object YouTube {
             }
             // the token-free clients said "not available" (made for kids, some labels) or are walled:
             // YouTube Kids serves the ones made for kids as they are, the TV client (links unlocked) the rest
-            if (attempt == 0 && first?.kind != YtError.Kind.AGE) {
+            if (attempt == 0 && first?.kind != YtError.Kind.AGE && Clients.KIDS.name !in avoid) {
                 try { return player(id, Clients.KIDS) } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e }
             }
-            if (attempt == 0 && (first?.kind != YtError.Kind.AGE || accountOn()) && Cipher.available) {
+            if (attempt == 0 && tvOk && (first?.kind != YtError.Kind.AGE || accountOn()) && Cipher.available) {
                 try { return tv(id) } catch (e: YtError) { if (e.kind == YtError.Kind.NETWORK) throw e } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
             }
             for (c in cutShort) {
+                if (c.name in avoid) continue
                 try { return player(id, c) } catch (e: YtError) {
                     if (first == null || first.kind == YtError.Kind.LOGIN) first = e
                     if (e.kind == YtError.Kind.NETWORK) throw e
@@ -138,8 +149,11 @@ object YouTube {
         val answeredAt = Sys.nowMs()
         val raw = d.at("streamingData.adaptiveFormats").arr
         if (Account.isSignedIn && raw.any { (it.at("qualityLabel").str ?: "").contains("Premium", true) }) Account.sawPremium()
-        val urls = Cipher.urls(raw)
-        val s = parse(id, d, Clients.TV) { i -> urls[i] }
+        // M28: off the caller's thread (the player asks from the main thread): the answer is hundreds of kilobytes
+        val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val urls = Cipher.urls(raw)
+            parse(id, d, Clients.TV) { i -> urls[i] }
+        }
         if (s.video.isEmpty() || s.audio.isEmpty()) throw YtError("No playable streams", YtError.Kind.UNAVAILABLE)
         // YouTube holds the links back behind the start ad it placed (up to 0.8 of its skip offset), but they
         // often open sooner: ask for one byte every half second instead of waiting it all out

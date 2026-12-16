@@ -179,7 +179,9 @@ object Cipher {
             var u = l.base
             if (l.sig != null) u += "&" + l.sp + "=" + enc(answers["sig:" + l.sig] ?: continue)
             val n = query(u.substringAfter('?', ""))["n"]
-            if (n != null) u = withParam(u, "n", answers["n:$n"] ?: continue)
+            // M28: an answer equal to the challenge, or the solver's "enhanced_except_..." error text, means the
+            // solver failed on it: such a link is throttled or refused, so it is left out like an unanswered one
+            if (n != null) u = withParam(u, "n", answers["n:$n"]?.takeIf { it != n && !it.startsWith("enhanced_except") } ?: continue)
             out[l.i] = u
         }
         return out

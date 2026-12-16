@@ -208,7 +208,11 @@ object InnerTube {
             } catch (e: HttpError) {
                 // the token was refused (ran out early, or was revoked): one fresh one, then the same request again
                 if (e.code == 401 && auth != null && !authRetried) { authRetried = true; auth = Account.bearer(force = true); continue }
-                throw YtError("YouTube answered ${e.code}", YtError.Kind.NETWORK)
+                // M28: a refusal (400, 403, 404...) is about this request or this client, not about the connection:
+                // the player then tries its next client instead of giving up on the whole chain; a server error,
+                // a timeout (408) and a rate limit (429) stay connection trouble
+                val conn = e.code >= 500 || e.code == 408 || e.code == 429
+                throw YtError("YouTube answered ${e.code}", if (conn) YtError.Kind.NETWORK else YtError.Kind.OTHER)
             } catch (e: okio.IOException) {
                 throw YtError("No connection to YouTube", YtError.Kind.NETWORK)
             }
