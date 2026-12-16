@@ -128,21 +128,35 @@ fun HomeScreen(app: AppState) {
         HomeCache.items.clear()
         HomeCache.items.addAll(fresh.distinctBy { it.id })
     }
+    // a fresh Home asked for (pulled down, a chip tapped again, Discover or a profile switched) while another load was still running:
+    // that one's result then goes straight on the screen, or is thrown away and loaded again when the mode or profile changed meanwhile
+    var asked by remember { mutableStateOf(false) }
     /** auto: the load the screen starts by itself (on opening, or after 30 minutes away), not one the user asked for */
     suspend fun load(more: Boolean, auto: Boolean = false) {
-        if (loading) return
+        if (loading) { if (!more && !auto) asked = true; return }
         loading = true; error = null
+        if (!more && !auto) asked = false
+        val discover = app.discover
+        val profile = app.store.settings.value.profile
+        var again = false
         try {
             val skip = if (more) HomeCache.items.map { it.id }.toSet() else emptySet()
-            val got = if (app.discover) app.rec.discover(40, skip) else app.rec.home(40, skip)
+            val got = if (discover) app.rec.discover(40, skip) else app.rec.home(40, skip)
+            if (discover != app.discover || profile != app.store.settings.value.profile) { again = !more; return }
+            val waited = asked
+            if (!more) asked = false
             if (more) HomeCache.items.addAll(got.filter { g -> HomeCache.items.none { it.id == g.id } })
-            else if (auto && touched && HomeCache.items.isNotEmpty()) HomeCache.pending = got.distinctBy { it.id }
+            else if (auto && !waited && touched && HomeCache.items.isNotEmpty()) HomeCache.pending = got.distinctBy { it.id }
             else swapIn(got)
             HomeCache.at = Sys.nowMs()
-            if (!more && !app.discover) app.saveHomeSnap(HomeCache.pending ?: HomeCache.items.toList())
+            if (!more && !discover) app.saveHomeSnap(HomeCache.pending ?: HomeCache.items.toList())
         } catch (e: Exception) {
             error = e.message ?: tr("Something went wrong")
-        } finally { loading = false }
+        } finally {
+            loading = false
+            // (a fresh Home asked for during a load of the next page is loaded now)
+            if (again || asked) scope.launch { load(false) }
+        }
     }
     LaunchedEffect(Unit) {
         // the app just opened: the last Home at once, while the fresh one loads (HomeCache.at stays 0, so it does)

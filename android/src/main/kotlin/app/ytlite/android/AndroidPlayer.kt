@@ -283,8 +283,17 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     // M29: the player's copy of the one client (same connections, same caption cleaning) gives up on a read that stalls after 10 s instead
-    // of 30: a connection that stops sending mid-video is dropped and the piece asked again while the 15-45 s read-ahead still lasts
-    private val dataSource = DefaultDataSource.Factory(ctx, OkHttpDataSource.Factory(Net.client.newBuilder().readTimeout(10, java.util.concurrent.TimeUnit.SECONDS).build()))
+    // of 30: a connection that stops sending mid-video is dropped and the piece asked again while the 15-45 s read-ahead still lasts.
+    // A live stream keeps 30 s (a broadcast can pause for longer), and so does the app's own server on 127.0.0.1 (LiveDvr), which asks
+    // YouTube for an older piece, up to three times, before it answers anything
+    @Volatile private var liveNow = false
+    private val dataSource = DefaultDataSource.Factory(ctx, OkHttpDataSource.Factory(Net.client.newBuilder()
+        .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+        .addInterceptor { chain ->
+            if (liveNow || chain.request().url.host == "127.0.0.1") chain.withReadTimeout(30, java.util.concurrent.TimeUnit.SECONDS).proceed(chain.request())
+            else chain.proceed(chain.request())
+        }
+        .build()))
 
     /**
      * The memory this app may use. The read-ahead lives there: ExoPlayer's usual ~130 MB of video is more than a
@@ -862,6 +871,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         // the same video again (fresh stream URLs) keeps the language you picked
         val audioLang = exo.trackSelectionParameters.preferredAudioLanguages.firstOrNull()?.takeIf { stream?.id == s.id }
         stream = s
+        liveNow = s.live
         opts = o
         statDropped = 0; statDecoder = ""; statFormat = ""; statColourFile = ""; statColourDecoder = ""
         statCounters = null; glBase = 0; statFirstPicture = 0L; statStalls = 0; statStallMs = 0L; stallStart = 0L; statVideoId = s.id

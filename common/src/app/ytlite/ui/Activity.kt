@@ -184,7 +184,8 @@ fun HistoryScreen(app: AppState) {
     }
     // grouped in the order they come (newest first), so each heading shows once; Most viewed: one list, most viewed first
     val groups = remember(list, today, byViews) {
-        if (byViews) listOf(tr("Most viewed") to list.sortedByDescending { it.views })
+        if (list.isEmpty()) emptyList()
+        else if (byViews) listOf(tr("Most viewed") to list.sortedByDescending { it.views })
         else historyGroups(list, today)
     }
     val c = MaterialTheme.colorScheme
