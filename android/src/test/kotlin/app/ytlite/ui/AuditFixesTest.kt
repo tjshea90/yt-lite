@@ -2,9 +2,9 @@ package app.ytlite.ui
 
 import app.ytlite.engine.Vtt
 import app.ytlite.engine.urlEncode
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import org.junit.Test
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 
 class AuditFixesTest {
     /** 8 or more caption lines with no text used to leave no passage and throw at wins.last() when the length was unknown */
