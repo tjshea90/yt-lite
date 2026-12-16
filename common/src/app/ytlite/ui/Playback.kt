@@ -375,8 +375,7 @@ class Playback(private val app: AppState) {
     fun playWithCodec(c: String, height: Int) {
         val s = stream ?: return
         codecFor = s.id to c
-        replay(player.state.value.positionMs)
-        player.setHeight(height)
+        replay(player.state.value.positionMs) { player.setHeight(height) }
     }
 
     /** Settings' quality or codec changed: the video playing now follows at once (#166); a quality picked in the
@@ -387,21 +386,24 @@ class Playback(private val app: AppState) {
         val st = player.state.value
         val h = if (keepHeight) st.height else 0
         codecFor = null
-        replay(st.positionMs, autoplay = st.playing || st.buffering)
-        if (h > 0) player.setHeight(h)
+        replay(st.positionMs, autoplay = st.playing || st.buffering) { if (h > 0) player.setHeight(h) }
     }
 
-    fun replay(posMs: Long, autoplay: Boolean = true) {
+    private var replayJob: Job? = null
+    /** [after]: run once the video is loaded again (a height pinned after the load) */
+    fun replay(posMs: Long, autoplay: Boolean = true, after: () -> Unit = {}) {
         val s = stream ?: return
         endHandled = false
+        replayJob?.cancel()
         // M28: back from casting, or the app back after a long while: links that run out within 15 minutes (YouTube's
         // last for about 6 hours) are asked afresh first, else the video failed a few seconds after it came back
-        if (s.client == "offline" || s.live || s.expiresAt - Sys.nowMs() / 1000 > 15 * 60) { start(s, posMs / 1000, autoplay); return }
-        app.scope.launch {
-            val f = runCatching { Streams.get(app.scope, s.id) }.getOrNull()
+        if (s.client == "offline" || s.live || s.expiresAt - Sys.nowMs() / 1000 > 15 * 60) { start(s, posMs / 1000, autoplay); after(); return }
+        replayJob = app.scope.launch {
+            val f = try { Streams.get(app.scope, s.id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
             if (stream !== s) return@launch
             if (f != null) stream = f
             start(f ?: s, posMs / 1000, autoplay)
+            after()
         }
     }
 

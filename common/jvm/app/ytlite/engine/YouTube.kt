@@ -65,6 +65,9 @@ object YouTube {
     private fun accountOn() = accountMode != "off" && Account.isSignedIn
     private fun accountFirst() = accountOn() && Cipher.available && (accountMode == "always" || Account.premium)
 
+    /** M28: the player clients [stream] can ask, by the names a [Stream.client] carries */
+    fun clientNames(): Set<String> = (Clients.PLAYERS.map { it.name } + Clients.KIDS.name + (if (Cipher.available) listOf(Clients.TV.name) else emptyList())).toSet()
+
     /** the ways this device can play a video, for the player's menu */
     val methods: List<String> get() = listOfNotNull("VISIONOS", "IOS_PRODUCER", "ANDROID_VR", "KIDS", if (Cipher.available) "TV" else null)
 

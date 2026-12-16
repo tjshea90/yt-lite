@@ -649,10 +649,11 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             var n = 0
             var needFresh = fresh
             // M28: links YouTube refused (403 and the like): the same links again only fail again, so each try asks for
-            // fresh ones, and a client whose fresh links were refused too is passed over on the next ask
+            // fresh ones, and a client whose fresh links were refused too is passed over on the next ask. (The first
+            // refusal does not count against the client: links that ran out, or a new network, are refused as well,
+            // and fresh links from the same client then play.)
             fun refused() = exo.playerError?.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
             val avoid = mutableSetOf<String>()
-            if (fresh && refused()) avoid += s.client
             // at most 14 tries (about 4 minutes with the waits): then the error stays on the screen for the person to act on
             while (stream?.id == s.id && exo.playerError != null && n < 14) {
                 sync()
@@ -675,7 +676,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                         if (refused()) {
                             avoid += got.client
                             // every way this device plays was refused: the error and its Try again stay on the screen
-                            if (avoid.size >= YouTube.methods.size) break
+                            if (avoid.containsAll(YouTube.clientNames())) break
                         }
                     }
                 } else {
@@ -852,6 +853,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         translateTo = if (o.captions != null && o.captionLang != null && o.captions.lang.substringBefore('-') != o.captionLang) o.captionLang else null
         loadedCaption = caption ?: o.standbyCaption
         loadedTranslate = if (caption != null) translateTo else o.standbyTranslate
+        // a standby track refused earlier (see dropStandbyCaption) is not loaded again
+        if (caption == null && loadedCaption?.let { YouTube.captionUrl(it, loadedTranslate) in refusedCaptions } == true) { loadedCaption = null; loadedTranslate = null }
         st.value = PlayerState(videoId = s.id, buffering = true, speed = o.speed, captions = caption, captionsTranslated = translateTo)
         // Settings → Default video quality: the video starts at it, or at the next best one it has, pinned (no ramp-up from a low quality) with the
         // most bits at that size; "Auto" in the quality menu lets it adapt to the connection up to it again
@@ -969,8 +972,13 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         sync()
     }
 
+    /** standby caption addresses refused while this app runs: not side-loaded again (each try costs a rebuild) */
+    private val refusedCaptions = HashSet<String>()
+
     private fun dropStandbyCaption() {
         val s = stream ?: return
+        loadedCaption?.let { refusedCaptions += YouTube.captionUrl(it, loadedTranslate) }
+        opts = opts.copy(standbyCaption = null, standbyTranslate = null)
         loadedCaption = null
         loadedTranslate = null
         val pos = exo.currentPosition

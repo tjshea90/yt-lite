@@ -1,6 +1,7 @@
 package app.ytlite.ui
 
 import androidx.compose.foundation.background
+import app.ytlite.engine.Sys
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -107,7 +108,7 @@ private fun ShotButton(app: AppState, iconSize: Int) {
             // the player writes it in the cache; the platform keeps it with the pictures and copies it
             val tmp = (app.platform.cacheDir / "screenshot.png").toString()
             // M28: the copy into the pictures is file work: off the main thread, so the controls don't stall on a slow card
-            val kept = if (app.player.screenshot(tmp)) kotlinx.coroutines.withContext(app.ytlite.engine.Sys.IO) { app.platform.saveScreenshot(tmp, "$title $at") } else null
+            val kept = if (app.player.screenshot(tmp)) kotlinx.coroutines.withContext(Sys.IO) { app.platform.saveScreenshot(tmp, "$title $at") } else null
             if (kept != null) app.toast(tr("Screenshot saved and copied"), tr(app.platform.screenshotOpen)) { app.platform.openScreenshot(kept) }
             else app.toast(tr("Couldn't take a screenshot"))
             busy = false

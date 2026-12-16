@@ -19,6 +19,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import app.ytlite.engine.Sys
 import kotlin.concurrent.Volatile
 import kotlin.math.pow
@@ -517,7 +518,9 @@ class Recommender(private val store: Store, private val feed: Feed) {
         // Home kept the first answer for the whole run), and asked beside the searches below instead of before them
         val subsJob = async {
             val all = if (now() - feed.updated < 1800) feed.cached().ifEmpty { null } else null
-            (all ?: runCatching { feed.all() }.getOrElse { feed.cached() })
+            // with something kept already, Home waits at most 6 s for the new ask (on a slow day the kept list is used)
+            val fresh = if (all != null) null else if (feed.cached().isNotEmpty()) withTimeoutOrNull(6_000) { runCatching { feed.all() }.getOrNull() } else runCatching { feed.all() }.getOrNull()
+            (all ?: fresh ?: feed.cached())
                 .filter { it.channelId in lib.subs && !it.short && now() - it.publishedAt < 14 * 86400 }
         }
         // the words you like: five of your top fifteen, drawn at random by weight (the square root,

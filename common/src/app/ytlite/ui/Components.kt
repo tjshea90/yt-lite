@@ -638,7 +638,7 @@ class Pager<T>(private val first: suspend () -> Page<T>, private val more: suspe
         try {
             val p = more(t)
             val have = items.map(::idOf).toHashSet()
-            items.addAll(p.items.filter { idOf(it) !in have })
+            items.addAll(p.items.distinctBy(::idOf).filter { idOf(it) !in have })
             next = p.next.takeIf { it != t && p.items.isNotEmpty() }
             fails = 0
         } catch (e: CancellationException) {
