@@ -203,7 +203,7 @@ fun SearchScreen(app: AppState, initial: String) {
             filter = f
         }, refine, { refine = it }) { filters = false }
         val pager = remember(query to filter) {
-            memo?.pager?.takeIf { memo.query == query && memo.filter == filter } ?: Pager({ firstPage(query, filter) }, { YouTube.searchMore(it) })
+            memo?.pager?.takeIf { memo.query == query && memo.filter == filter } ?: Pager({ firstPage(query, filter) }, { morePage(query, filter, it) })
         }
         LaunchedEffect(pager) { if (!pager.started) pager.load() }
         val gridState = remember(pager) {
@@ -277,6 +277,17 @@ private suspend fun firstPage(query: String, filter: SearchOptions): app.ytlite.
             else -> throw v.exceptionOrNull()!!
         }
     }
+}
+
+/**
+ * M29: a later page of a search. For "Most viewed" each new page is ranked on its own as the first one is (the videos
+ * on topic first, by views; the rest after them), so page 2 onwards no longer brings popular videos that only brush
+ * the search ahead of the ones about it. What was already shown keeps its place: only the new page is ordered.
+ */
+private suspend fun morePage(query: String, filter: SearchOptions, token: String): app.ytlite.engine.Page<app.ytlite.engine.Item> {
+    val page = YouTube.searchMore(token)
+    if (filter.sort != 3 || filter.type !in setOf(0, 1, 9)) return page
+    return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SearchRank.popularRelevant(query, page, null) }
 }
 
 /**
