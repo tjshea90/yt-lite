@@ -302,7 +302,7 @@ fun AppState.dismissed(v: Video): Boolean {
 fun seenToEnd(p: List<Long>?): Boolean {
     val t = p?.getOrNull(0) ?: return false
     val len = p.getOrNull(1) ?: 0L
-    return len > 0 && t >= len - 30
+    return len > 0 && t >= maxOf(len - 30, len / 2)
 }
 
 /** a list you made yourself (Watch later, a playlist, history, downloads), not one suggested to you */

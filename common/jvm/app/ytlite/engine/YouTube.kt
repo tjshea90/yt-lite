@@ -170,7 +170,7 @@ object YouTube {
 
     private suspend fun player(id: String, c: Client): Stream {
         val d = InnerTube.call("player", mapOf("videoId" to id, "contentCheckOk" to true, "racyCheckOk" to true), c)
-        return parse(id, d, c) { null }
+        return withContext(Dispatchers.Default) { parse(id, d, c) { null } }
     }
 
     /** a player answer as a Stream; [unlocked] gives a format's URL by its index when it came locked */

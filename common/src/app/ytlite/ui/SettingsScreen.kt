@@ -726,7 +726,7 @@ private fun PeopleItems(app: AppState) {
     var switching by remember { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf<String?>(null) }
     Column {
-        if (p.names.isEmpty()) Note(tr("Everyone in the house can have their own subscriptions, history and recommendations here,."))
+        if (p.names.isEmpty()) Note(tr("Everyone in the house can have their own subscriptions, history and recommendations here."))
         for (e in p.names) {
             val id = Store.personId(e)
             val me = id == p.current

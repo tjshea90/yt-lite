@@ -542,7 +542,7 @@ fun LocalListScreen(app: AppState, key: String) {
         val p = lib.pos[v.id] ?: return@filter false
         val t = p.getOrNull(0) ?: 0
         val len = p.getOrNull(1) ?: 0
-        len > 0 && t > len - 15
+        len > 0 && t > len - 15 && t >= len / 2
     }
     val q = query.trim()
     val videos = all
@@ -655,12 +655,18 @@ private fun GroupPicker(app: AppState, cid: String, dismiss: () -> Unit) {
         title = { Text(lib.subs[cid]?.name?.ifEmpty { null } ?: tr("Groups")) },
         text = {
             Column {
-                for (g in lib.groups) Row(
-                    Modifier.fillMaxWidth().clickable { app.store.setInGroup(g.name, cid, cid !in g.channels) },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(cid in g.channels, onCheckedChange = { on -> app.store.setInGroup(g.name, cid, on) })
-                    Text(g.name)
+                // a list of its own that scrolls: with many groups the field and the button used to run off the screen
+                LazyColumn(Modifier.weight(1f, fill = false)) {
+                    items(lib.groups.size) { i ->
+                        val g = lib.groups[i]
+                        Row(
+                            Modifier.fillMaxWidth().clickable { app.store.setInGroup(g.name, cid, cid !in g.channels) },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(cid in g.channels, onCheckedChange = { on -> app.store.setInGroup(g.name, cid, on) })
+                            Text(g.name)
+                        }
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text(tr("New group")) }, modifier = Modifier.weight(1f))

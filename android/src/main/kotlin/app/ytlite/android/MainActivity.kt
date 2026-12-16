@@ -315,7 +315,7 @@ class MainActivity : ComponentActivity() {
         if (landscape && state.store.settings.value.rotateFull && !state.fullscreen && state.current is Screen.Watch && state.playback.video != null) {
             state.fullscreen = true; bars(false)
         } else if (!landscape && state.fullscreen && !(full && fullPortrait)) {
-            state.fullscreen = false; bars(true)
+            state.fullscreen = false; bars(!immersive)
         }
     }
 

@@ -1,6 +1,8 @@
 package app.ytlite.engine
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * SponsorBlock (sponsor.ajay.app): the parts of a video its users marked, sponsors, intros, reminders to
@@ -42,7 +44,7 @@ object SponsorBlock {
         } catch (_: Throwable) {
             return emptyList()       // 404: nobody marked anything under this prefix
         }
-        return parseSegments(body, id)
+        return withContext(Dispatchers.Default) { parseSegments(body, id) }
     }
 
     /** the parts of [id] in SponsorBlock's answer, which covers every video under the hash prefix that was asked for */

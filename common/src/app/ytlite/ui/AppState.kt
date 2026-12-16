@@ -228,6 +228,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         if (id == store.people.value.current) return
         playback.close()
         store.switchPerson(id)
+        clearHome(); rec.clearCache()
         stack.clear(); stack.add(homeRoot)
     }
 

@@ -151,7 +151,7 @@ class Offline(private val app: AppState) {
             try {
                 val got = slots.withPermit { withContext(Dispatchers.IO) { if (audioOnly) downloadSound(v) else download(v, maxHeight, track, caption) } }
                 index.update { it.copy(items = it.items + (v.id to got)) }
-                flush()
+                withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { flush() }   // not cancellable: the folder is in the list now
                 app.toast(if (caption != null && got.caption == null) tr("The captions couldn't be added, the video was saved without them")
                     else tr("Saved for offline: {t}").replace("{t}", got.title))
             } catch (e: CancellationException) {
@@ -175,8 +175,7 @@ class Offline(private val app: AppState) {
 
     fun remove(id: String) {
         index.update { it.copy(items = it.items - id) }
-        flush()
-        io.launch { File(dir, id).deleteRecursively() }
+        io.launch { flush(); File(dir, id).deleteRecursively() }
     }
 
     // ------------------------------------------------------------------ downloading
@@ -298,6 +297,7 @@ class Offline(private val app: AppState) {
                         val n = input.read(buf)
                         if (n < 0) break
                         sink.write(buf, 0, n)
+                        coroutineContext.ensureActive()
                         got += n
                         progress(have + got)
                     }
@@ -326,13 +326,17 @@ class Offline(private val app: AppState) {
     }
 
     /** unfinished parts of downloads that were never carried on, and their empty folders (a kill left them) */
+    private val ID_FOLDER = Regex("[A-Za-z0-9_-]{11}")
+
     private fun cleanOrphans() {
         val old = System.currentTimeMillis() - 2 * 86_400_000L
         for (d in dir.listFiles().orEmpty()) {
-            if (!d.isDirectory || d.name in index.value.items || d.name in progress) continue
+            // only this app's own folders (named by the 11-character video id): the folder may be one you picked, with other apps' files in it
+            if (!d.isDirectory || !ID_FOLDER.matches(d.name) || d.name in index.value.items || d.name in progress) continue
             val files = d.listFiles().orEmpty()
-            if (files.isEmpty() || files.all { it.name.endsWith(".part") || it.name.endsWith(".idx") }) {
-                if (files.all { it.lastModified() < old }) d.deleteRecursively()
+            if (files.all { it.name.endsWith(".part") || it.name.endsWith(".idx") }) {
+                // an empty folder counts by its own age (a download may have just made it)
+                if ((files.isNotEmpty() || d.lastModified() < old) && files.all { it.lastModified() < old }) d.deleteRecursively()
             }
         }
     }

@@ -219,7 +219,7 @@ val SMART_COUNTS = listOf(3, 5, 10, 20)
 private fun watchedToEnd(pos: List<Long>?): Boolean {
     val t = pos?.getOrNull(0) ?: return false
     val len = pos.getOrNull(1) ?: 0L
-    return len > 0 && t > len - 15
+    return len > 0 && t > len - 15 && t >= len / 2
 }
 
 /**
@@ -260,6 +260,7 @@ private suspend fun smartWanted(app: AppState): SmartWant {
  * are never touched: only the ones it started itself are in [smartIds]. Mobile data is left alone.
  */
 suspend fun smartPass(app: AppState) {
+    if (app.store.quiet) return
     val s = app.store.settings.value
     if (!s.smartDownloads || !app.platform.canDownload || app.platform.metered()) return
     val wanted = smartWanted(app)

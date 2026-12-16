@@ -227,7 +227,7 @@ fun SearchScreen(app: AppState, initial: String) {
         val refined = if (refine.active) refine.apply(loaded, Sys.nowMs() / 1000) else loaded
         // "All": YouTube sends a shelf of Shorts with each page (about half of it); as on its site they go in one row,
         // after the first results, and the list stays the videos you searched for
-        val shelfShorts = if (filter.type == 0 && !refine.active) refined.filter { it is Video && it.short }.map { it as Video } else emptyList()
+        val shelfShorts = if (filter.type == 0 && !refine.active) refined.filter { it is Video && it.short }.map { it as Video }.distinctBy { it.id } else emptyList()
         val shown = if (shelfShorts.isEmpty()) refined else refined.filter { !(it is Video && it.short) }
         when {
             pager.items.isEmpty() && pager.loading -> Skeleton(rows = !compact && !grid && !TV, wide = true)
