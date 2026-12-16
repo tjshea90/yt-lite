@@ -71,9 +71,18 @@ class TubeApp : Application(), coil3.SingletonImageLoader.Factory {
     /** 2 GB tablet: hand memory back as soon as the system asks (decoded images are the biggest thing that can be dropped) */
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+        // M28: the levels are not a scale. 20 (UI_HIDDEN) only says the app left the screen (every Home press): then
+        // only the pictures go, which nobody sees now. The JavaScript solver (seconds to read the player script
+        // again on this chip) goes only when memory really runs short: 10 and 15 while running, 60 and up in the
+        // background. 40 (just in the background list) lets the cheap things go and keeps the solver.
+        val cb = android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+        val short = level in cb..android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_MODERATE
+        if (level >= cb) {
             if (loaderMade) runCatching { coil3.SingletonImageLoader.get(this).memoryCache?.clear() }
-            Cipher.solver?.trim()
+        }
+        if (short) Cipher.solver?.trim()
+        if (short || level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
             // what was asked for ahead of time (the next video's links and page: up to 12 and 30 of them) is asked again when it is wanted
             Streams.clear(); Infos.clear()
             Caches.trimAll()

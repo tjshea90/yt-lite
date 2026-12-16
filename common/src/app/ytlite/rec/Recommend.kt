@@ -342,7 +342,16 @@ class Feed(private val store: Store) {
         }.sortedByDescending { it.publishedAt }
     }
 
-    fun cached(): List<Video> = cache.values.flatMap { it.second }.sortedByDescending { it.publishedAt }
+    /**
+     * The subscriptions' videos already fetched. M28: only subscribed channels: [channel] also fetches liked and
+     * neighbour channels for Home's own rows, and those must not count as subscriptions (Home ranked them as such).
+     */
+    fun cached(): List<Video> {
+        val subs = store.lib.value.subs
+        return cache.entries.filter { it.key in subs }.flatMap { it.value.second }
+            .map { v -> if (v.avatar.isEmpty()) v.copy(avatar = subs[v.channelId]?.thumb ?: "") else v }
+            .sortedByDescending { it.publishedAt }
+    }
 }
 
 /**
@@ -504,9 +513,13 @@ class Recommender(private val store: Store, private val feed: Feed) {
         val cands = ArrayList<Cand>()
         // videos related to what you watched recently (remembered when you watched them)
         for ((_, list) in t.related) cands += list.map { Cand(it.video(), "rel") }
-        // subscriptions: the last two weeks
-        val subs = (feed.cached().ifEmpty { feed.all() }).filter { !it.short && now() - it.publishedAt < 14 * 86400 }
-        cands += subs.map { Cand(it, "sub") }
+        // subscriptions: the last two weeks. M28: asked again when the last full ask is over half an hour old (before,
+        // Home kept the first answer for the whole run), and asked beside the searches below instead of before them
+        val subsJob = async {
+            val all = if (now() - feed.updated < 1800) feed.cached().ifEmpty { null } else null
+            (all ?: runCatching { feed.all() }.getOrElse { feed.cached() })
+                .filter { it.channelId in lib.subs && !it.short && now() - it.publishedAt < 14 * 86400 }
+        }
         // the words you like: five of your top fifteen, drawn at random by weight (the square root,
         // so the strongest doesn't win every time), so each refresh searches a different mix; and
         // the two you favour at this time of the week
@@ -584,6 +597,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
             from.size >= 2 && cid !in lib.subs && cid !in likedCh && cid !in t.hiddenChannels && (t.ch[cid] ?: 0.0) > -1.0
         }.sortedByDescending { it.value.size }.take(3).map { it.key }
         val nearPools = neighbours.map { cid -> async { pool("near:$cid", 3600) { feed.channel(cid, 3600).filter { !it.short }.take(6).map { Cand(it, "near") } } } }
+        cands += subsJob.await().map { Cand(it, "sub") }
         cands += kwPools.awaitAll().flatten() + chPools.awaitAll().flatten() + nearPools.awaitAll().flatten() +
             subPop.awaitAll().flatten() + qPools.awaitAll().flatten()
         if (cands.size < 30) {

@@ -32,7 +32,12 @@ object Dash {
         val video = usable.filter { it.codecFamily == family && it.height <= maxHeight }
             .ifEmpty { usable.filter { it.codecFamily == family }.sortedBy { it.height }.take(1) }
         val audio = s.audio.filter { it.indexRange != null }
-        val dur = s.lengthSec.coerceAtLeast(1)
+        // M28: the streams' own length to the millisecond: "lengthSeconds" is rounded down, and the player stops at
+        // the length written here, so up to a second of the end was cut off
+        // (only when it agrees with "lengthSeconds": a stream length far off it is not trusted)
+        val ms = ((video + audio).maxOfOrNull { it.durationMs } ?: 0L)
+            .takeIf { s.lengthSec <= 0 || it in s.lengthSec * 1000L..s.lengthSec * 1000L + 3_000L } ?: 0L
+        val dur = if (ms > 0) "${ms / 1000}.${(ms % 1000).toString().padStart(3, '0')}" else s.lengthSec.coerceAtLeast(1).toString()
         val sb = StringBuilder()
         sb.append("""<?xml version="1.0" encoding="UTF-8"?>""").append('\n')
         sb.append("""<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011" type="static" minBufferTime="PT1.5S" mediaPresentationDuration="PT${dur}S">""")

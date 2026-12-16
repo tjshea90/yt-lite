@@ -67,6 +67,8 @@ data class Format(
     val drc: Boolean = false,
     /** the format's xtags as text ("acont=original:lang=en-US") */
     val xtags: String? = null,
+    /** M28: the stream's own length to the millisecond ("approxDurationMs"); 0 when YouTube did not say */
+    val durationMs: Long = 0,
 ) {
     val isVideo get() = mime.startsWith("video")
     /** the audio track's language ("ko", "en-US"), from its id ("ko.4"); null when the video has one track */

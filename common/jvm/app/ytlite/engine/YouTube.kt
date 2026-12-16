@@ -262,6 +262,7 @@ object YouTube {
             audioDefault = f.at("audioTrack.audioIsDefault").str?.let { it == "true" } ?: true,
             drc = f.at("isDrc").bool,
             xtags = f.at("xtags").str?.let(::xtags),
+            durationMs = f.at("approxDurationMs").long ?: 0,
         )
     }
 

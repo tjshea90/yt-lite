@@ -394,7 +394,15 @@ class Playback(private val app: AppState) {
     fun replay(posMs: Long, autoplay: Boolean = true) {
         val s = stream ?: return
         endHandled = false
-        start(s, posMs / 1000, autoplay)
+        // M28: back from casting, or the app back after a long while: links that run out within 15 minutes (YouTube's
+        // last for about 6 hours) are asked afresh first, else the video failed a few seconds after it came back
+        if (s.client == "offline" || s.live || s.expiresAt - Sys.nowMs() / 1000 > 15 * 60) { start(s, posMs / 1000, autoplay); return }
+        app.scope.launch {
+            val f = runCatching { Streams.get(app.scope, s.id) }.getOrNull()
+            if (stream !== s) return@launch
+            if (f != null) stream = f
+            start(f ?: s, posMs / 1000, autoplay)
+        }
     }
 
     /**
