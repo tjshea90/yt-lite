@@ -77,9 +77,11 @@ data class SavedVideo(
     /** the audio track's name when it isn't the original (a dub, audio description) */
     val audioName: String = "",
     val caption: SavedCaption? = null,
+    /** M29: the view count when it was saved, for Most viewed (0 for one saved before 1.17.6: then the history's count is used) */
+    val views: Long = 0,
 ) {
     val size: Long get() = if (video.file == audio.file) video.size else video.size + audio.size
-    fun asVideo() = Video(id, title, author, channelId, lengthSec)
+    fun asVideo() = Video(id, title, author, channelId, lengthSec, views = views)
 }
 
 @Serializable
@@ -230,11 +232,23 @@ fun savedSongIds(app: AppState): Set<String> {
 fun DownloadsScreen(app: AppState) {
     val saved by app.offline.saved.collectAsState()
     val songs = savedSongIds(app)
-    val items = saved.items.values.filter { it.id !in songs }.sortedByDescending { it.at }
+    val byViews = app.store.settings.state.collectAsState().value.sortViews
+    val items = remember(saved, songs, byViews) {
+        val mine = saved.items.values.filter { it.id !in songs }
+        if (!byViews) mine.sortedByDescending { it.at }
+        else {
+            // most viewed first; one saved before the count was kept takes it from the history, if it is there
+            val hist = app.store.lib.value.hist.associateBy({ it.id }, { it.views })
+            mine.sortedWith(compareByDescending<SavedVideo> { it.views.takeIf { n -> n > 0 } ?: hist[it.id] ?: 0L }.thenByDescending { it.at })
+        }
+    }
     var note by remember { mutableStateOf("") }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            SectionTitle(tr("Downloads"))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { SectionTitle(tr("Downloads")) }
+                if (items.size > 1) Box(Modifier.padding(end = 12.dp)) { MostViewedChip(app) }
+            }
             Text(
                 if (items.isEmpty()) tr("Videos you download play here without internet.")
                 else tr("{n} videos · {s} on this device").replace("{n}", "${items.size}").replace("{s}", sizeText(items.sumOf { it.size })),

@@ -99,11 +99,22 @@ fun monthName(m: String): String {
  * something watched in the half hour around midnight on the next day, which is all it costs).
  */
 fun dayOf(epoch: Long): String {
+    val off = localOffset() ?: return ""
+    return dayOf(epoch, off)
+}
+
+/** the local offset from UTC in seconds (see [dayOf]), or null when today's date can't be read */
+fun localOffset(): Long? {
     val now = nowSec()
     val p = Sys.today().split('-').mapNotNull { it.toIntOrNull() }
-    if (p.size != 3 || epoch <= 0) return ""
+    if (p.size != 3) return null
     val localNow = daysFromCivil(p[0], p[1], p[2]) * 86400 + Sys.hour() * 3600L + now % 3600
-    val off = Math_round(localNow - now, 3600)
+    return Math_round(localNow - now, 3600)
+}
+
+/** [dayOf] with the offset worked out once by the caller (M29: a list of 3000 no longer reads the clock and the date 3000 times) */
+fun dayOf(epoch: Long, off: Long): String {
+    if (epoch <= 0) return ""
     val (y, m, d) = civil((epoch + off).floorDiv(86400L))
     return "$y-${m.toString().padStart(2, '0')}-${d.toString().padStart(2, '0')}"
 }
@@ -115,16 +126,30 @@ private fun Math_round(x: Long, step: Long): Long {
 }
 
 /** the heading a watch at [at] goes under, as YouTube's history: Today, Yesterday, This week, This month, then the month */
-fun historyBucket(at: Long, today: String = Sys.today()): String {
+fun historyBucket(at: Long, today: String = Sys.today()): String =
+    historyBucket(at, today, dayBefore(today, 1), dayBefore(today, 7), localOffset())
+
+/** [historyBucket] with yesterday, a week ago and the offset worked out once for a whole list */
+private fun historyBucket(at: Long, today: String, yesterday: String, weekAgo: String, off: Long?): String {
     if (at <= 0) return tr("Earlier")
-    val day = dayOf(at)
+    val day = if (off == null) "" else dayOf(at, off)
     return when {
         day == today -> tr("Today")
-        day == dayBefore(today, 1) -> tr("Yesterday")
-        day > dayBefore(today, 7) -> tr("This week")
+        day == yesterday -> tr("Yesterday")
+        day > weekAgo -> tr("This week")
         day.take(7) == today.take(7) -> tr("This month")
         else -> monthName(day.take(7))
     }
+}
+
+/** the history grouped under its headings, in the order it comes (newest first), so each heading shows once */
+fun historyGroups(list: List<Meta>, today: String): List<Pair<String, List<Meta>>> {
+    val yesterday = dayBefore(today, 1)
+    val weekAgo = dayBefore(today, 7)
+    val off = localOffset()
+    val out = LinkedHashMap<String, MutableList<Meta>>()
+    for (m in list) out.getOrPut(historyBucket(m.at, today, yesterday, weekAgo, off)) { mutableListOf() }.add(m)
+    return out.toList()
 }
 
 /** the kinds the history can be narrowed to, as YouTube's chips over it */
@@ -145,17 +170,22 @@ fun HistoryScreen(app: AppState) {
     var kind by remember { mutableStateOf("All") }
     var confirm by remember { mutableStateOf(false) }
     val phone = LocalCompact.current && TOUCH
-    val words = q.lowercase().split(' ').filter { it.isNotBlank() }
-    val list = lib.hist.filter { m ->
-        (kind == "All" || m.kind() == kind) &&
-            words.all { w -> m.title.lowercase().contains(w) || m.author.lowercase().contains(w) }
-    }
+    val byViews = set.sortViews
     val today = Sys.today()
-    // grouped in the order they come (newest first), so each heading shows once
-    val groups = remember(list, today) {
-        val out = LinkedHashMap<String, MutableList<Meta>>()
-        for (m in list) out.getOrPut(historyBucket(m.at, today)) { mutableListOf() }.add(m)
-        out.toList()
+    // M29: the filter, the grouping and the sort only when what they read changes (a resume point is kept every 30 s
+    // while a video plays, which changes the library but not the history's order), and each title lowercased once
+    val list = remember(lib.hist, q, kind) {
+        val words = q.lowercase().split(' ').filter { it.isNotBlank() }
+        if (words.isEmpty() && kind == "All") lib.hist
+        else lib.hist.filter { m ->
+            (kind == "All" || m.kind() == kind) &&
+                (words.isEmpty() || (m.title.lowercase() + "\n" + m.author.lowercase()).let { t -> words.all { t.contains(it) } })
+        }
+    }
+    // grouped in the order they come (newest first), so each heading shows once; Most viewed: one list, most viewed first
+    val groups = remember(list, today, byViews) {
+        if (byViews) listOf(tr("Most viewed") to list.sortedByDescending { it.views })
+        else historyGroups(list, today)
     }
     val c = MaterialTheme.colorScheme
     Narrow {
@@ -176,6 +206,7 @@ fun HistoryScreen(app: AppState) {
             item(key = "kinds") {
                 LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(HISTORY_KINDS) { k -> Chip(kind == k, { kind = k }, tr(k)) }
+                    item { MostViewedChip(app) }
                 }
             }
             // paused: said plainly at the top, with the way back

@@ -217,7 +217,7 @@ class Offline(private val app: AppState) {
             channelId = s.channelId.ifEmpty { v.channelId }, lengthSec = s.lengthSec.takeIf { it > 0 } ?: v.lengthSec,
             video = saved(video, size, oneName).copy(init = null, index = null), audio = saved(audio, size, oneName).copy(init = null, index = null), at = System.currentTimeMillis() / 1000,
             audioName = if (track != null && audio.audioTrack == track) audio.audioTrackName ?: audio.audioLang ?: "" else "",
-            caption = cap,
+            caption = cap, views = s.views,
         )
     }
 
@@ -238,7 +238,7 @@ class Offline(private val app: AppState) {
         return SavedVideo(
             id = v.id, title = s.title.ifEmpty { v.title }, author = s.author.ifEmpty { v.author },
             channelId = s.channelId.ifEmpty { v.channelId }, lengthSec = s.lengthSec.takeIf { it > 0 } ?: v.lengthSec,
-            video = f, audio = f, at = System.currentTimeMillis() / 1000,
+            video = f, audio = f, at = System.currentTimeMillis() / 1000, views = s.views,
         )
     }
 
