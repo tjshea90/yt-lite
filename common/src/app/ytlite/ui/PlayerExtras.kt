@@ -106,7 +106,8 @@ private fun ShotButton(app: AppState, iconSize: Int) {
             val at = java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss").format(java.util.Date())
             // the player writes it in the cache; the platform keeps it with the pictures and copies it
             val tmp = (app.platform.cacheDir / "screenshot.png").toString()
-            val kept = if (app.player.screenshot(tmp)) app.platform.saveScreenshot(tmp, "$title $at") else null
+            // M28: the copy into the pictures is file work: off the main thread, so the controls don't stall on a slow card
+            val kept = if (app.player.screenshot(tmp)) kotlinx.coroutines.withContext(app.ytlite.engine.Sys.IO) { app.platform.saveScreenshot(tmp, "$title $at") } else null
             if (kept != null) app.toast(tr("Screenshot saved and copied"), tr(app.platform.screenshotOpen)) { app.platform.openScreenshot(kept) }
             else app.toast(tr("Couldn't take a screenshot"))
             busy = false

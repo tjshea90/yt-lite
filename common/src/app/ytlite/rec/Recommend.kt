@@ -672,6 +672,10 @@ class Recommender(private val store: Store, private val feed: Feed) {
         val mature = lib.hist.size >= 80
         val topicOf = HashMap<String, String?>()
         val best = HashMap<String, Pair<Double, Cand>>()
+        // M28: the best plain score of each video and the pools it came from, apart: the old way added 0.15 on top of the
+        // last total each time, so a video listed beside ten watched videos gained 1.5 and pushed everything else down
+        val base = HashMap<String, Double>()
+        val from = HashMap<String, MutableSet<String>>()
         // momentum: a channel in two or more of the last ten videos watched is what you're into right now
         val recent = lib.hist.take(10).groupingBy { it.authorId }.eachCount()
         for (c in items) {
@@ -726,8 +730,12 @@ class Recommender(private val store: Store, private val feed: Feed) {
             val s = 1.6 * tanh((t.ch[v.channelId] ?: 0.0) / 3) + 1.5 * tanh(kw / 2.5) + 0.3 * ctx.coerceIn(-2.0, 3.0) +
                 (bonus[c.src] ?: 0.0) + popTerm + 0.7 * sm + kind + (if (fresh) 0.25 else 0.0) - lower
             val old = best[v.id]
-            // the same video from several pools: keep the best score plus a little for each extra pool
-            best[v.id] = if (old == null) s to c else (maxOf(old.first, s) + 0.15) to (if (s > old.first) c else old.second)
+            // the same video from several pools: keep the best score plus a little for each other pool, two at most
+            val prev = base[v.id]
+            val top = if (prev == null) s else maxOf(prev, s)
+            base[v.id] = top
+            val pools = from.getOrPut(v.id) { HashSet() }.apply { add(c.src + ":" + (c.tag ?: "")) }
+            best[v.id] = (top + 0.15 * minOf(pools.size - 1, 2)) to (if (old == null || prev == null || s > prev) c else old.second)
         }
         // drawn rather than sorted (Gumbel top-k: as if picked one by one, each with odds growing with its score), so
         // the best still lead but each refresh mixes in others near them
@@ -782,5 +790,10 @@ class Recommender(private val store: Store, private val feed: Feed) {
 
     /** pulls to refresh this session: each moves the hourly choices of searches and channels on */
     @Volatile private var refreshes = 0
-    fun clearCache() { refreshes++; pools.clear() }
+    /** a pull to refresh: every kept search is asked again. M28: marked as run out instead of thrown away, so a search
+     *  that fails right then (a bad connection) still gives its last answer instead of a thinner Home */
+    fun clearCache() {
+        refreshes++
+        for (e in pools.entries) e.setValue(0L to e.value.second)
+    }
 }

@@ -621,7 +621,8 @@ class Pager<T>(private val first: suspend () -> Page<T>, private val more: suspe
         var done = false
         try {
             val p = first()
-            items.clear(); items.addAll(p.items); next = p.next; fails = 0
+            // M28: one page can list a video twice (playlists do): a list keyed by id would crash on it
+            items.clear(); items.addAll(p.items.distinctBy(::idOf)); next = p.next; fails = 0
             done = true
         } catch (e: CancellationException) {
             throw e

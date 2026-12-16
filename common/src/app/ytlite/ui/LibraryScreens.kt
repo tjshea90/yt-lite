@@ -620,7 +620,8 @@ fun LocalListScreen(app: AppState, key: String) {
         }
         if (items.isEmpty()) item { Empty(tr("Nothing here")) }
         else if (videos.isEmpty()) item { Empty(tr("No results")) }
-        items(videos.withIndex().toList(), key = { it.value.id }) { (i, v) ->
+        // M28: keyed by place and id: a list saved before 1.17.5 can hold one video twice, and two equal keys crash the app
+        items(videos.withIndex().toList(), key = { "${it.index}:${it.value.id}" }) { (i, v) ->
             val extra = buildList {
                 add(tr("Remove from this list") to { app.store.setInList(key, v, false) })
                 if (movable && i > 0) add(tr("Move up") to { app.store.movePlaylistItem(key, i, i - 1) })

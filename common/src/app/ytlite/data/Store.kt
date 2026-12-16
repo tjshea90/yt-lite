@@ -290,7 +290,8 @@ class Store(dir: Path) {
         if (noHistory) return
         lib.update { l ->
             val pos = (l.pos + (v.id to listOf(seconds, length, now()))).let { p ->
-                if (p.size > 5000) p.entries.sortedByDescending { it.value.getOrNull(2) ?: 0 }.take(5000).associate { it.key to it.value } else p
+                // M28: trimmed to 4500 once past 5000, so the sort runs once per 500 new videos, not on every save (each 15 s while playing)
+                if (p.size > 5000) p.entries.sortedByDescending { it.value.getOrNull(2) ?: 0 }.take(4500).associate { it.key to it.value } else p
             }
             val old = l.hist.firstOrNull { it.id == v.id }
             val m = v.meta(now()).let { if (old != null && it.title.isEmpty()) old.copy(at = now()) else it }

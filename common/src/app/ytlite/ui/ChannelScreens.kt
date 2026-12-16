@@ -527,7 +527,7 @@ fun PlaylistScreen(app: AppState, id: String, title: String) {
                         val pid = app.store.newPlaylist(head?.title ?: title, null)
                         app.store.lib.update { l ->
                             val pl = l.playlists[pid] ?: return@update l
-                            l.copy(playlists = l.playlists + (pid to pl.copy(items = videos.map { it.meta() })))
+                            l.copy(playlists = l.playlists + (pid to pl.copy(items = videos.distinctBy { it.id }.map { it.meta() })))
                         }
                         app.toast(tr("Saved to your playlists"))
                     }
