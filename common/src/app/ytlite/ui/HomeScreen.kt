@@ -29,6 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.ytlite.engine.Item
@@ -83,6 +84,8 @@ internal suspend fun AppState.saveHomeSnap(items: List<Item>) = withContext(Sys.
 private object HomeCache {
     val items = mutableStateListOf<Item>()
     var at = 0L
+    /** a fresh Home that came in by itself while the list was being scrolled: kept for the "New videos" button, not swapped in under the finger */
+    var pending by mutableStateOf<List<Item>?>(null)
 }
 
 /** what the chips over the home feed (drawn with the top tabs, one row) ask the feed to do */
@@ -110,16 +113,33 @@ fun HomeScreen(app: AppState) {
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    suspend fun load(more: Boolean) {
+    // the list was dragged during this visit: a fresh Home that loads by itself then waits behind the "New videos" button
+    var touched by remember { mutableStateOf(false) }
+    val drags = remember {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput && available.y != 0f) touched = true
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+        }
+    }
+    fun swapIn(fresh: List<Item>) {
+        HomeCache.pending = null
+        HomeCache.items.clear()
+        HomeCache.items.addAll(fresh.distinctBy { it.id })
+    }
+    /** auto: the load the screen starts by itself (on opening, or after 30 minutes away), not one the user asked for */
+    suspend fun load(more: Boolean, auto: Boolean = false) {
         if (loading) return
         loading = true; error = null
         try {
             val skip = if (more) HomeCache.items.map { it.id }.toSet() else emptySet()
             val got = if (app.discover) app.rec.discover(40, skip) else app.rec.home(40, skip)
-            if (!more) HomeCache.items.clear()
-            HomeCache.items.addAll(got.filter { g -> HomeCache.items.none { it.id == g.id } })
+            if (more) HomeCache.items.addAll(got.filter { g -> HomeCache.items.none { it.id == g.id } })
+            else if (auto && touched && HomeCache.items.isNotEmpty()) HomeCache.pending = got.distinctBy { it.id }
+            else swapIn(got)
             HomeCache.at = Sys.nowMs()
-            if (!more && !app.discover) app.saveHomeSnap(HomeCache.items.toList())
+            if (!more && !app.discover) app.saveHomeSnap(HomeCache.pending ?: HomeCache.items.toList())
         } catch (e: Exception) {
             error = e.message ?: tr("Something went wrong")
         } finally { loading = false }
@@ -130,32 +150,41 @@ fun HomeScreen(app: AppState) {
             val last = app.readHomeSnap()
             if (HomeCache.items.isEmpty()) HomeCache.items.addAll(last)
         }
-        if (HomeCache.items.isEmpty() || Sys.nowMs() - HomeCache.at > 30 * 60_000) load(false)
+        if (HomeCache.items.isEmpty() || Sys.nowMs() - HomeCache.at > 30 * 60_000) load(false, auto = true)
     }
     // the chip already chosen, tapped again, brings a fresh feed (as does the refresh at the end)
     HomeCtl.fresh = { app.rec.clearCache(); scope.launch { load(false) }; Unit }
     HomeCtl.show = { discover ->
         if (app.discover == discover) HomeCtl.fresh()
-        else { app.discover = discover; HomeCache.items.clear(); scope.launch { load(false) } }
+        else { app.discover = discover; HomeCache.pending = null; HomeCache.items.clear(); scope.launch { load(false) } }
     }
-    HomeCtl.changed = { HomeCache.items.clear(); app.rec.clearCache(); scope.launch { load(false) } }
+    HomeCtl.changed = { HomeCache.pending = null; HomeCache.items.clear(); app.rec.clearCache(); scope.launch { load(false) } }
     when {
         HomeCache.items.isEmpty() && loading -> Skeleton()
         HomeCache.items.isEmpty() && error != null -> Problem(error!!) { scope.launch { load(false) } }
         HomeCache.items.isEmpty() -> Empty(tr("Nothing to show yet. Search for something you like"))
-        else -> HomeFeed(
-            HomeCache.items, app, loading = loading,
-            onEnd = { load(true) },
-            hero = LocalLook.current == 1 && !app.discover,
-            refresh = { app.rec.clearCache(); load(false) },
-            header = {
-                // the chips (All, Discover, the region...) are in the one row of tabs above the page
-                if (app.discover) Text(tr("Videos from topics you don't usually watch. Your likes aren't used here."),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                else ResumeCard(app)
-            },
-        )
+        else -> Box(Modifier.fillMaxSize().nestedScroll(drags)) {
+            HomeFeed(
+                HomeCache.items, app, loading = loading,
+                onEnd = { load(true) },
+                hero = LocalLook.current == 1 && !app.discover,
+                refresh = { app.rec.clearCache(); load(false) },
+                header = {
+                    // the chips (All, Discover, the region...) are in the one row of tabs above the page
+                    if (app.discover) Text(tr("Videos from topics you don't usually watch. Your likes aren't used here."),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                    else ResumeCard(app)
+                },
+            )
+            // the fresh Home waits here until it is asked for: tapped, it takes the list's place and the list goes back to the top
+            HomeCache.pending?.let { fresh ->
+                androidx.compose.material3.FilledTonalButton(
+                    onClick = { swapIn(fresh); touched = false; app.homeKey++ },
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+                ) { Text(tr("New videos")) }
+            }
+        }
     }
 }
 
