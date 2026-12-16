@@ -317,8 +317,13 @@ class Offline(private val app: AppState) {
     /** refuses a download that would not fit: [need] bytes and 200 MB for the system */
     private fun checkSpace(need: Long) {
         val free = dir.apply { mkdirs() }.usableSpace
-        if (free > 0 && free < need + (200L shl 20)) error(tr("Not enough free space on this device"))
+        if (free > 0 && free < need + (200L shl 20)) { spaceFailAt = free; error(tr("Not enough free space on this device")) }
     }
+
+    @Volatile private var spaceFailAt = 0L
+
+    /** false while an automatic download would only meet "not enough free space" again: until about 100 MB more is free than when one last failed */
+    fun roomToTry(): Boolean { val f = spaceFailAt; return f == 0L || dir.apply { mkdirs() }.usableSpace > f + (100L shl 20) }
 
     /** empties a video's folder for a new try but keeps the unfinished parts, which [fetch] carries on from */
     private fun File.clearButParts() {

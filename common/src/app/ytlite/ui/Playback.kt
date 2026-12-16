@@ -526,7 +526,7 @@ class Playback(private val app: AppState) {
         )
     }
 
-    /** the resume point of the video that is open, as the player has it now: while it plays this runs every 15 s, and when it pauses or the app leaves the screen */
+    /** the resume point of the video that is open, as the player has it now: while it plays this runs every 30 s, and when it pauses or the app leaves the screen */
     fun saveResume() {
         val v = video ?: return
         val s = player.state.value

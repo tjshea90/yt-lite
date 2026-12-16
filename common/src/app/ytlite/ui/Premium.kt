@@ -275,7 +275,7 @@ suspend fun smartPass(app: AppState) {
         mine.remove(id)
     }
     val height = minOf(s.offlineHeight, 720)
-    for (v in want) {
+    if (app.offline.roomToTry()) for (v in want) {
         if (app.offline.has(v.id) || app.offline.downloading(v.id)) continue
         app.offline.start(v, height)
         mine.add(v.id)

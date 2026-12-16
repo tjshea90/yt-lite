@@ -47,6 +47,7 @@ fun AutoSaveRunner(app: AppState) {
 
 private suspend fun autoSaveOnce(app: AppState) {
     if (app.store.quiet || app.platform.metered()) return
+    if (!app.offline.roomToTry()) return
     val s = app.store.settings.value
     for ((cid, since) in s.autoSave) {
         val fresh = runCatching { app.feed.channel(cid, 1800) }.getOrNull() ?: continue

@@ -369,7 +369,7 @@ class MainActivity : ComponentActivity() {
         tube.platform.appOnScreen = false
         // a fling that was under way when the app went away never reports its end (Compose pauses its frames meanwhile): the processor is let go here
         CpuHold.scroll(false, applicationContext)
-        // the resume point is kept every 15 s while a video plays: bring it up to the second before the files are written
+        // the resume point is kept every 30 s while a video plays: bring it up to the second before the files are written
         // the point is set in memory here; the files are written on another thread (each is swapped in whole, so a kill in the middle keeps the old one)
         Slow.time("saving the library when the app left the screen") { state.playback.saveResume() }
         val store = state.store

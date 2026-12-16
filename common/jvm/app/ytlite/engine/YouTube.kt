@@ -616,8 +616,8 @@ object YouTube {
         }.toList()
     }
 
-    private fun unxml(s: String) = s.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
-        .replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'")
+    private fun unxml(s: String) = s.replace("&lt;", "<").replace("&gt;", ">")
+        .replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'").replace("&amp;", "&")
 
     /** WebVTT text of a caption track, optionally machine-translated to [to]. */
     fun captionUrl(c: Caption, to: String? = null): String =
