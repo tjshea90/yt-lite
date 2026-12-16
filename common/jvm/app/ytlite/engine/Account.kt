@@ -298,7 +298,7 @@ object Account {
      * get a new one. With no network a token that still has time is used as it is.
      */
     suspend fun bearer(force: Boolean = false): String? {
-        ensureLoaded()
+        withContext(Dispatchers.IO) { ensureLoaded() }       // a stuck Keystore must never hold the main thread on the monitor
         val first = tokens ?: return null
         if (!force && first.expSec - now() > 120) return first.access
         return lock.withLock {

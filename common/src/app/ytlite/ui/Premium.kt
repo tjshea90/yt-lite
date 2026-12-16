@@ -277,6 +277,7 @@ suspend fun smartPass(app: AppState) {
     val height = minOf(s.offlineHeight, 720)
     for (v in want) {
         if (app.offline.has(v.id) || app.offline.downloading(v.id)) continue
+        if (!app.offline.roomToTry()) break          // the disk was full a moment ago: no request, no toasts
         app.offline.start(v, height)
         mine.add(v.id)
     }
@@ -385,7 +386,8 @@ fun PerksScreen(app: AppState) {
             item {
                 Perk(Sym.Bolt.outline, tr("Skip sponsors"), tr("Sponsored parts are skipped (SponsorBlock)"), on = s.sponsor) { b -> set { it.copy(sponsor = b) } }
             }
-            item {
+            // the switch player does not forward the sound controls: no row that does nothing (the Sound page hides its rows the same way)
+            if (app.player.canSound) item {
                 Perk(Sym.VolumeUp.outline, tr("Loudness matching"), tr("Loud videos and songs are turned down so everything plays at a similar level"), on = s.soundNorm) { b -> set { it.copy(soundNorm = b) } }
             }
             item { Perk(Sym.Speed.outline, tr("Up to 4x speed"), tr("In the player's settings: Speed. Hold the video for 2x")) }

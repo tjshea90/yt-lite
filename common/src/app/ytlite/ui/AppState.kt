@@ -173,6 +173,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     }
 
     fun go(s: Screen) {
+        // the page that is already on top is not stacked again (the Settings gear on Settings, a double tap)
+        if (s !in TABS && s !is Screen.Watch && s !is Screen.Search && stack.lastOrNull() == s) return
         ahead.clear()
         if (s in TABS) {
             if (stack.size == 1 && stack[0] == s) { reselect++; return }

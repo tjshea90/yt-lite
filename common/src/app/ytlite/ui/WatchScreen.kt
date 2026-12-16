@@ -776,7 +776,11 @@ private fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.d
                 app.toast(tr("Saved to your playlists"), tr("Open")) { app.go(Screen.Local(id)) }
             }
         }
-        items(queue, key = { "q" + it.id }) { v ->
+        // a video that is in the queue twice gets its own key for the second place: a repeated key crashes a lazy list
+        val seenIds = HashSet<String>()
+        val qKeys = queue.mapIndexed { i, q -> if (seenIds.add(q.id)) "q" + q.id else "q" + q.id + "#" + i }
+        items(queue.size, key = { qKeys[it] }) { idx ->
+            val v = queue[idx]
             // the handle at the end drags a video to another place in the queue (#85); the menu moves it one step
             val at = queue.indexOfFirst { it.id == v.id }
             var dy by remember(v.id) { mutableStateOf(0f) }

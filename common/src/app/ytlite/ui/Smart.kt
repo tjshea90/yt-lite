@@ -107,6 +107,7 @@ object Smart {
             w.end = l.endMs
             if (l.endMs - w.start > 18_000 || t.endsWith('.') || t.endsWith('?') || t.endsWith('!') || t.endsWith('。')) cur = null
         }
+        if (wins.isEmpty()) return Result(emptyList(), emptyList(), emptyList())
         for (w in wins) w.terms = words(w.text.toString())
         val n = wins.size.toDouble()
         val tf = HashMap<String, Int>()

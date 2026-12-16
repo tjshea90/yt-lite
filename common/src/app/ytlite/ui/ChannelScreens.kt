@@ -293,7 +293,7 @@ private fun FeaturedVideo(app: AppState, v: Video, text: String) {
 /** one row of the Home tab: its title ("Play all" for a playlist), then its items side by side */
 @Composable
 private fun ShelfRow(app: AppState, s: Shelf, openTab: (String) -> Unit) {
-    val videos = s.items.filterIsInstance<Video>()
+    val videos = s.items.filterIsInstance<Video>().distinctBy { it.id }
     val pid = s.playlistId
     val tp = s.tabParams
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {

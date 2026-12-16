@@ -314,10 +314,17 @@ class Offline(private val app: AppState) {
         return have
     }
 
+    /** free bytes seen when a download was last refused for lack of room, 0 = it was not */
+    @Volatile private var lowAt = 0L
+
+    /** false while the disk is still about as full as when the last download was refused: automatic downloads wait, nothing is asked of the network */
+    fun roomToTry(): Boolean = lowAt == 0L || dir.usableSpace > lowAt + (100L shl 20)
+
     /** refuses a download that would not fit: [need] bytes and 200 MB for the system */
     private fun checkSpace(need: Long) {
         val free = dir.apply { mkdirs() }.usableSpace
-        if (free > 0 && free < need + (200L shl 20)) error(tr("Not enough free space on this device"))
+        if (free > 0 && free < need + (200L shl 20)) { lowAt = free; error(tr("Not enough free space on this device")) }
+        lowAt = 0L
     }
 
     /** empties a video's folder for a new try but keeps the unfinished parts, which [fetch] carries on from */

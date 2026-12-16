@@ -148,10 +148,11 @@ object YouTube {
         val ctx = kotlinx.serialization.json.buildJsonObject {
             put("contentPlaybackContext", kotlinx.serialization.json.buildJsonObject { put("signatureTimestamp", kotlinx.serialization.json.JsonPrimitive(sts)) })
         }
-        val d = InnerTube.call("player", mapOf("videoId" to id, "contentCheckOk" to true, "racyCheckOk" to true, "playbackContext" to ctx), Clients.TV, authenticated = accountOn())
+        val signed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Account.isSignedIn }
+        val d = InnerTube.call("player", mapOf("videoId" to id, "contentCheckOk" to true, "racyCheckOk" to true, "playbackContext" to ctx), Clients.TV, authenticated = accountMode != "off" && signed)
         val answeredAt = Sys.nowMs()
         val raw = d.at("streamingData.adaptiveFormats").arr
-        if (Account.isSignedIn && raw.any { (it.at("qualityLabel").str ?: "").contains("Premium", true) }) Account.sawPremium()
+        if (signed && raw.any { (it.at("qualityLabel").str ?: "").contains("Premium", true) }) Account.sawPremium()
         // M28: off the caller's thread (the player asks from the main thread): the answer is hundreds of kilobytes
         val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             val urls = Cipher.urls(raw)
@@ -616,8 +617,8 @@ object YouTube {
         }.toList()
     }
 
-    private fun unxml(s: String) = s.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
-        .replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'")
+    private fun unxml(s: String) = s.replace("&lt;", "<").replace("&gt;", ">")
+        .replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'").replace("&amp;", "&")
 
     /** WebVTT text of a caption track, optionally machine-translated to [to]. */
     fun captionUrl(c: Caption, to: String? = null): String =

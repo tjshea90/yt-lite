@@ -726,7 +726,7 @@ private fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = a
             }
             // a computer: the bell beside the search box, as on YouTube's website
             if (!LocalCompact.current && !TOUCH && !TV && app.bellShown()) NotifBell(app)
-            if (LocalCompact.current || (onMenu != null && app.store.settings.value.railCollapsed)) IconButton(onClick = { app.go(Screen.Settings) }) { Icon(Sym.Settings.outline, tr("Settings")) }
+            if ((LocalCompact.current || (onMenu != null && app.store.settings.value.railCollapsed)) && page != Screen.Settings) IconButton(onClick = { app.go(Screen.Settings) }) { Icon(Sym.Settings.outline, tr("Settings")) }
         }
         // every device: Home, Subscriptions, Music, Live and More under the logo, on those pages themselves
         // with the side menu they sit beside it instead, over the page (Shell); a phone's Subscriptions is a bottom tab of its own
