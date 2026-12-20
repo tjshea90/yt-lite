@@ -731,9 +731,14 @@ private fun Comments(app: AppState, token: String, info: Details? = app.playback
         }
         items(pager.items, key = { "c" + it.id }, contentType = { "comment" }) { CommentView(app, it) }
         if (pager.next != null) item("more") {
-            // reaching the end asks for the next page
-            LaunchedEffect(pager.items.size) { pager.loadMore() }
-            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
+            // reaching the end asks for the next page; M32 F40: a page that failed shows Try again (the spinner turned for ever:
+            // the effect is keyed on the count, which a failure does not change)
+            if (pager.moreFailed) Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
+                TextButton(onClick = { retryScope.launch { pager.loadMore() } }) { Text(tr("Try again")) }
+            } else {
+                LaunchedEffect(pager.items.size) { pager.loadMore() }
+                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
+            }
         }
     }
 }

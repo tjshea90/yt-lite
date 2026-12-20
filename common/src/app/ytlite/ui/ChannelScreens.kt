@@ -166,9 +166,7 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
             val hereSort = byViews && (query != null || sortedHere)
             val shownItems = if (hereSort) remember(pager, pager.items.size, hereSort) { sortByViewsFirst(pager.items.toList(), LOCAL_SORT_MAX) } else pager.items
             // sorted here: a few more pages are read at once, so the most viewed of them can come to the top (bounded)
-            LaunchedEffect(pager, hereSort, pager.items.size, pager.loading) {
-                if (hereSort && pager.started && !pager.loading && pager.next != null && pager.items.size < LOCAL_SORT_MAX) pager.loadMore()
-            }
+            AutoLoad(pager, hereSort, LOCAL_SORT_MAX)
             if (pager.items.isEmpty() && pager.error != null && head == null) Problem(pager.error!!) { scope.launch { pager.load() } }
             else ItemGrid(
                 shownItems, app, loading = pager.loading, onEnd = { pager.loadMore() },
@@ -503,9 +501,7 @@ fun PlaylistScreen(app: AppState, id: String, title: String) {
     }, { YouTube.browseMore(it) })
     val byViews = app.store.settings.state.collectAsState().value.sortViews
     val shownItems = if (byViews) remember(pager, pager.items.size) { sortByViewsFirst(pager.items.toList(), LOCAL_SORT_MAX) } else pager.items
-    LaunchedEffect(pager, byViews, pager.items.size, pager.loading) {
-        if (byViews && pager.started && !pager.loading && pager.next != null && pager.items.size < LOCAL_SORT_MAX) pager.loadMore()
-    }
+    AutoLoad(pager, byViews, LOCAL_SORT_MAX)
     // in the playlist's own order (saving, playing all), whatever order the list is shown in
     val videos = pager.items.filterIsInstance<Video>()
     if (pager.items.isEmpty() && pager.error != null) {

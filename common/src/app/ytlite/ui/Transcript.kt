@@ -136,11 +136,19 @@ fun TranscriptPanel(app: AppState, onClose: (() -> Unit)?) {
             else -> {
                 val list = rememberLazyListState()
                 val term = q.trim()
-                val shown = if (term.isEmpty()) l.withIndex().toList() else l.withIndex().filter { it.value.text.contains(term, ignoreCase = true) }
+                // M32 F30: built once per transcript and search, not on each of the player's twice-a-second updates
+                val shown = remember(l, term) { if (term.isEmpty()) l.withIndex().toList() else l.withIndex().filter { it.value.text.contains(term, ignoreCase = true) } }
                 val cur = l.indexOfLast { it.startMs <= st.positionMs + 200 }
+                // M32 F30: a list you scrolled yourself is left alone for 4 s (it pulled you back at the next line)
+                var readAt by remember { mutableStateOf(0L) }
+                LaunchedEffect(list) {
+                    list.interactionSource.interactions.collect {
+                        if (it is androidx.compose.foundation.interaction.DragInteraction.Start || it is androidx.compose.foundation.interaction.DragInteraction.Stop) readAt = app.ytlite.engine.Sys.nowMs()
+                    }
+                }
                 // follows the video while you are not searching or scrolling yourself
                 LaunchedEffect(cur, term.isEmpty()) {
-                    if (term.isEmpty() && cur >= 0 && !list.isScrollInProgress) list.animateScrollToItem((cur - 3).coerceAtLeast(0))
+                    if (term.isEmpty() && cur >= 0 && !list.isScrollInProgress && app.ytlite.engine.Sys.nowMs() - readAt >= 4000) list.animateScrollToItem((cur - 3).coerceAtLeast(0))
                 }
                 if (shown.isEmpty()) Empty(tr("No line has \"{q}\"").replace("{q}", term))
                 else LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {

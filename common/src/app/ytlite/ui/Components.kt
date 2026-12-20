@@ -1,5 +1,6 @@
 package app.ytlite.ui
 
+import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import kotlinx.coroutines.withTimeoutOrNull
@@ -622,6 +623,25 @@ fun Empty(msg: String) {
 
 private fun idOf(x: Any?): Any? = (x as? Item)?.id ?: (x as? app.ytlite.engine.Comment)?.id ?: x
 
+/**
+ * M32 F27: loads more pages by itself (a list sorted here, "Most viewed", needs a few pages to mean something), one at a time, up to [max]
+ * items. One coroutine per screen: the old effect was keyed on pager.loading, which loadMore() itself changes, so each request cancelled
+ * itself as soon as it started and the loop began again.
+ */
+@Composable
+fun <T> AutoLoad(pager: Pager<T>, enabled: Boolean, max: Int) {
+    LaunchedEffect(pager, enabled) {
+        if (!enabled) return@LaunchedEffect
+        while (pager.next != null && pager.items.size < max) {
+            androidx.compose.runtime.snapshotFlow { pager.started && !pager.loading }.first { it }
+            if (pager.next == null || pager.items.size >= max) break
+            val t = pager.next; val n = pager.items.size
+            pager.loadMore()
+            if (pager.next == t && pager.items.size == n) break       // no progress (a failure): the next scroll asks again
+        }
+    }
+}
+
 /** Loads a first page, then more pages as the end of the list comes into view. */
 class Pager<T>(private val first: suspend () -> Page<T>, private val more: suspend (String) -> Page<T>) {
     val items = androidx.compose.runtime.mutableStateListOf<T>()
@@ -647,10 +667,14 @@ class Pager<T>(private val first: suspend () -> Page<T>, private val more: suspe
         } finally { loading = false; started = done }   // a cancelled first load is asked again when the screen returns
     }
 
+    /** M32 F40: the last next page failed (the list's end shows Try again instead of a spinner that never ends) */
+    var moreFailed by mutableStateOf(false)
+
     suspend fun loadMore() {
         val t = next ?: return
         if (loading) return
         loading = true
+        moreFailed = false
         try {
             val p = more(t)
             val have = items.map(::idOf).toHashSet()
@@ -660,8 +684,19 @@ class Pager<T>(private val first: suspend () -> Page<T>, private val more: suspe
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            moreFailed = true
             if (++fails >= 3) next = null   // a failed page is asked again at the next scroll, three times at most
         } finally { loading = false }
+    }
+
+    /** M32 F51: every page up to [max] items (a whole playlist for Save / Play all); stops at the end, at [max], or when a page adds nothing */
+    suspend fun loadAll(max: Int) {
+        if (!started) load()
+        while (next != null && items.size < max) {
+            val t = next; val n = items.size
+            loadMore()
+            if (next == t && items.size == n) break
+        }
     }
 }
 

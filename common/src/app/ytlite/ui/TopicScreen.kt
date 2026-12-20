@@ -65,9 +65,7 @@ fun TopicScreen(app: AppState, key: String) {
     // a few pages are read at once so the top of the list means something (at most TOPIC_SORT_MAX videos are sorted)
     val byViews = app.store.settings.state.collectAsState().value.sortViews
     val items = if (byViews) remember(loaded) { sortByViewsFirst(loaded, TOPIC_SORT_MAX) } else loaded
-    LaunchedEffect(pager, byViews, pager.items.size, pager.loading) {
-        if (byViews && pager.started && !pager.loading && pager.next != null && pager.items.size < TOPIC_SORT_MAX) pager.loadMore()
-    }
+    AutoLoad(pager, byViews, TOPIC_SORT_MAX)
     // a topic opened from "More" has a title above it; the top tabs already say which one is open
     val titled = key !in TOP_TOPICS || TV
     when {
