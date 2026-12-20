@@ -377,7 +377,7 @@ class Playback(private val app: AppState) {
 
     /** the same video again from [posMs] on whichever player is in use now (casting started or stopped) */
     /** the codec this video plays with instead of the one in Settings (picked with a quality only it reaches) */
-    var codecFor: Pair<String, String>? = null
+    var codecFor by mutableStateOf<Pair<String, String>?>(null)   // M32 F15: state, so the player's sheet shows it
 
     /** the codec family playing now: this video's own pick, else Settings' (empty: the device's choice) */
     fun codecNow(): String = codecFor?.takeIf { it.first == stream?.id }?.second ?: store.settings.value.codec

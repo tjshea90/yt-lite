@@ -420,9 +420,15 @@ private fun VideoSheet(v: Video, app: AppState, entries: List<MenuEntry>, close:
     }
 }
 
+/** M32 F10: the videos after [id] in [feed] (the ones above it are skipped); [id] not there: the feed without it */
+internal fun feedAfter(feed: List<Video>, id: String): List<Video> {
+    val i = feed.indexOfFirst { it.id == id }
+    return if (i < 0) feed.filter { it.id != id } else feed.subList(i + 1, feed.size).toList()
+}
+
 /** Big card: thumbnail on top, avatar + title + details below (home, subscriptions, search). */
 @Composable
-fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
+fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList(), implicit: Boolean = false) {
     if (app.dismissed(v)) return
     val calm = app.store.settings.value.calm
     val menu = remember { mutableStateOf(false) }
@@ -433,7 +439,10 @@ fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     val phone = LocalCompact.current
     val bleed = phone && TOUCH
     Column(Modifier.fillMaxWidth().padding(horizontal = if (phone && !bleed) 12.dp else 0.dp)
-        .warmOnPress(app, v).pressable(RoundedCornerShape(if (bleed) 0.dp else 18.dp), onLongClick = { menu.value = true }) { app.watch(v, queue) }.padding(bottom = if (bleed) 20.dp else if (phone) 22.dp else 32.dp)
+        .warmOnPress(app, v).pressable(RoundedCornerShape(if (bleed) 0.dp else 18.dp), onLongClick = { menu.value = true }) {
+            // M32 F10: from a feed, the videos AFTER the tapped one (built on the tap, not per card)
+            app.watch(v, if (implicit) feedAfter(queue, v.id) else queue, implicit)
+        }.padding(bottom = if (bleed) 20.dp else if (phone) 22.dp else 32.dp)
         .let { m -> if (app.store.settings.value.dimWatched && app.current == Screen.Subs && v.id in watchedIds(app.store.lib.state.value.hist)) m.alpha(0.45f) else m }) {
         if (!app.store.settings.value.hideThumbs) Thumb(v, app, brand, Modifier.fillMaxWidth(), rounded = if (bleed) 0 else 16)
         Row(Modifier.padding(top = if (phone) 10.dp else 12.dp, start = if (bleed) 12.dp else 0.dp, end = if (bleed) 4.dp else 0.dp)) {

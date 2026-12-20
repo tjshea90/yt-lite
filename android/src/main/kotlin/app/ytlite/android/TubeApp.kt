@@ -142,7 +142,7 @@ class AndroidPlatform(private val app: Application) : Platform {
         // a first find switches it off for this run only (a low-memory kill or a swipe away in that moment looks the same as a driver crash); a second one in a row switches the setting off for good
         var offThisRun = false
         runCatching {
-            val strike = java.io.File(app.filesDir, "glpicture.strike")
+            val strike = java.io.File(app.filesDir, GlPicture.STRIKE)
             if (GlPicture.crashedBefore(app.filesDir)) {
                 if (strike.exists()) {
                     GlPicture.crashNote = "the app stopped twice in a row while the own renderer was starting or drawing its first picture: switched off in Settings"
@@ -153,7 +153,9 @@ class AndroidPlatform(private val app: Application) : Platform {
                     strike.createNewFile()
                     offThisRun = true
                 }
-            } else strike.delete()
+            }
+            // M32 F16: no "else strike.delete()": a run with the renderer off (no marker) used to forget the strike, so crash and off runs alternated;
+            // GlPicture deletes the strike when it has drawn a first picture
         }
         runCatching { (app as TubeApp).state.store.settings.value.let { AndroidPlayer.longBuffer = it.longBuffer; AndroidPlayer.glPicture = it.glPicture && !offThisRun; AndroidPlayer.glOffThisRun = offThisRun } }
         AndroidPlayer(app).also { it.onScreen(appOnScreen) }

@@ -146,12 +146,15 @@ object Cipher {
         if (player != null && now - checkedAt < RECHECK_S) return@withLock sts
         val id = currentPlayerId()
         if (id == null) return@withLock if (player != null) sts else null
-        checkedAt = now
-        if (id == player) return@withLock sts
-        val js = playerScript(id) ?: return@withLock if (player != null) sts else null
-        val t = timestampOf(js) ?: return@withLock if (player != null) sts else null
+        // M32 F18: "checked" only once the check succeeded: a new player id whose script could not be had is tried again in 5 minutes,
+        // not after RECHECK_S with the old script meanwhile
+        if (id == player) { checkedAt = now; return@withLock sts }
+        val retrySoon = { checkedAt = now - RECHECK_S + 300 }
+        val js = playerScript(id) ?: run { retrySoon(); return@withLock if (player != null) sts else null }
+        val t = timestampOf(js) ?: run { retrySoon(); return@withLock if (player != null) sts else null }
         if (!s.load(js)) { failedAt = Sys.nowMs() / 1000; return@withLock null }
         failedAt = 0L
+        checkedAt = now
         player = id; sts = t
         quickSts = t; quickAt = Sys.nowMs() / 1000
         sts

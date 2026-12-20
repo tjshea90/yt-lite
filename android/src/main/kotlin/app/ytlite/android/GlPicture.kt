@@ -41,6 +41,8 @@ import java.util.concurrent.TimeUnit
 internal class GlPicture(private val dir: File, private val onFailed: (GlPicture, String) -> Unit) {
     companion object {
         private const val MARKER = "glpicture.trying"
+        /** written by TubeApp after a first crash (off for that run); see M32 F16 */
+        const val STRIKE = "glpicture.strike"
         private const val FAILS_MAX = 3
         /** a picture whose time is further ahead than this (or further behind than [BEHIND_NS]) is shown at once: Media3 never hands one over more than 50 ms early */
         private const val AHEAD_NS = 250_000_000L
@@ -276,7 +278,11 @@ internal class GlPicture(private val dir: File, private val onFailed: (GlPicture
             stats.picture(((t1 - t0) / 1000L).toInt(), ((t2 - t1) / 1000L).toInt(), ((t3 - t2) / 1000L).toInt(), if (stamped) (delta / 1000L).coerceIn(-1_000_000L, 1_000_000L).toInt() else null, cpuUs, gapUs)
             lastEndNs = t3
             // (the marker stays until a first picture has been drawn without a GL error: a driver that only complains is not a crash, and three complaints in a row end in fail())
-            if (!firstDone) { checkGl("drawing the first picture"); firstDone = true; disarm() }
+            if (!firstDone) {
+                checkGl("drawing the first picture"); firstDone = true; disarm()
+                // M32 F16: the strike of an earlier crash is forgotten only once a picture was really drawn (a run that played no video kept it)
+                runCatching { File(dir, STRIKE).delete() }
+            }
             fails = 0
         } catch (e: Throwable) {
             lastEndNs = 0L      // (the gap to the next picture would count the time this one spent failing)

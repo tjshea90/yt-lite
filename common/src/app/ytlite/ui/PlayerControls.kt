@@ -1261,7 +1261,9 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
     when (page) {
         "" -> {
             val pb = app.playback
-            val codec = app.store.settings.state.collectAsState().value.codec
+            app.store.settings.state.collectAsState().value
+            // M32 F15: the codec playing (this video's own pick included), not only Settings'
+            val codec = pb.codecNow()
             val families = pb.stream?.video?.map { it.codecFamily }?.distinct().orEmpty()
             SheetHeader(tr("Video"))
             SheetGroup(app) {
@@ -1318,7 +1320,7 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             Spacer(Modifier.height(8.dp))
         }
         "k" -> {
-            val now = app.store.settings.value.codec
+            val now = app.playback.codecNow()
             val families = app.playback.stream?.video?.filter { app.player.plays(it) }?.map { it.codecFamily }?.distinct().orEmpty()
             Pick(tr("Auto"), now.isEmpty()) { setCodec(app, ""); dismiss() }
             for (f in listOf("h264", "vp9", "av1")) if (f in families) Pick(codecName(f), now == f) { setCodec(app, f); dismiss() }
@@ -1426,7 +1428,8 @@ private fun codecName(c: String) = when (c) { "h264" -> "H.264"; "vp9" -> "VP9";
 
 /** the codec picked here is kept (Settings → Quality) and the video reloads where it is */
 private fun setCodec(app: AppState, c: String) {
-    if (app.store.settings.value.codec == c) return
+    // M32 F15: "Auto" also clears a codec this video was switched to (settingsChanged resets it)
+    if (app.store.settings.value.codec == c && app.playback.codecFor == null) return
     app.store.settings.update { it.copy(codec = c) }
     app.playback.settingsChanged(keepHeight = true)
 }

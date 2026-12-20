@@ -254,7 +254,7 @@ private fun YtFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: su
             item(key = "head", contentType = "head") { header() }
             for ((i, v) in videos.withIndex()) {
                 if (i == 2 && shorts) item(key = "shorts", contentType = "shorts") { ShortsShelf(app, 12.dp) }
-                item(key = v.id, contentType = "video") { VideoCard(v, app, videos) }
+                item(key = v.id, contentType = "video") { VideoCard(v, app, videos, implicit = true) }
             }
             if (videos.size <= 2 && shorts) item(key = "shorts", contentType = "shorts") { ShortsShelf(app, 12.dp) }
             if (loading) item(key = "busy", contentType = "busy") { Busy() }

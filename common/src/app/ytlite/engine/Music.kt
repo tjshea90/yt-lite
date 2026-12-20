@@ -1,6 +1,8 @@
 package app.ytlite.engine
 
 import kotlinx.coroutines.async
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonElement
 
@@ -72,7 +74,10 @@ object Music {
     private const val ALBUMS = "EgWKAQIYAWoQEBAQBRAJEAoQBBAVEA4QEQ%3D%3D"
 
     /** three requests at once: artists and albums from YouTube Music, songs from YouTube */
-    suspend fun search(q: String): MusicResults = coroutineScope {
+    /** M32 F28: the tree walk after the request runs on Dispatchers.Default (it ran on the caller's, the main thread) */
+    suspend fun search(q: String): MusicResults = withContext(Dispatchers.Default) { searchHere(q) }
+
+    private suspend fun searchHere(q: String): MusicResults = coroutineScope {
         val artists = async { runCatching { cards(InnerTube.call("search", mapOf("query" to q, "params" to urlDecode(ARTISTS)), Clients.MUSIC)) }.getOrDefault(emptyList()) }
         val albums = async { runCatching { cards(InnerTube.call("search", mapOf("query" to q, "params" to urlDecode(ALBUMS)), Clients.MUSIC)) }.getOrDefault(emptyList()) }
         val songs = async { songsFor(q) }
@@ -158,9 +163,10 @@ object Music {
             if (found.isNotEmpty()) break
         }
         if (found.isEmpty() && artists.any { norm(it.title) == nq }) opened.forEach { l -> l.take(4).forEach(::take) }  // just a name
-        if (found.isEmpty()) return@coroutineScope videos
+        // M32 F19: one entry per id (the list's keys are the ids: a repeat crashed it); the first one wins
+        if (found.isEmpty()) return@coroutineScope videos.distinctBy { it.id }
         val same = { v: Song -> val f = norm(v.title, keepBrackets = true); seen.any { it.length >= 3 && it in f } }
-        found + videos.filter { !same(it) && !KEEP.containsMatchIn(it.title) } + videos.filter { KEEP.containsMatchIn(it.title) }
+        (found + videos.filter { !same(it) && !KEEP.containsMatchIn(it.title) } + videos.filter { KEEP.containsMatchIn(it.title) }).distinctBy { it.id }
     }
 
     /** YouTube's videos for [q] that look like songs: not live, not Shorts, a song's length */
@@ -173,13 +179,19 @@ object Music {
     suspend fun radio(videoId: String): List<Song> = mix("RDAMVM$videoId", videoId)
 
     /** a YouTube mix or playlist (an artist's radio or shuffle, an album's playlist) as songs */
-    suspend fun mix(playlistId: String, videoId: String? = null): List<Song> {
+    /** M32 F28: the tree walk after the request runs on Dispatchers.Default (it ran on the caller's, the main thread) */
+    suspend fun mix(playlistId: String, videoId: String? = null): List<Song> = withContext(Dispatchers.Default) { mixHere(playlistId, videoId) }
+
+    private suspend fun mixHere(playlistId: String, videoId: String? = null): List<Song> {
         val d = InnerTube.call("next", mapOf("playlistId" to playlistId, "videoId" to videoId))
         val list = d.at("contents.twoColumnWatchNextResults.playlist.playlist.contents")
         return parseItems(list).filterIsInstance<Video>().filter { !it.live }.map { it.song() }
     }
 
-    suspend fun album(browseId: String): AlbumPage {
+    /** M32 F28: the tree walk after the request runs on Dispatchers.Default (it ran on the caller's, the main thread) */
+    suspend fun album(browseId: String): AlbumPage = withContext(Dispatchers.Default) { albumHere(browseId) }
+
+    private suspend fun albumHere(browseId: String): AlbumPage {
         val d = InnerTube.call("browse", mapOf("browseId" to browseId), Clients.MUSIC)
         val h = d.findFirst("musicResponsiveHeaderRenderer") ?: d.findFirst("musicDetailHeaderRenderer")
         val strap = h.at("straplineTextOne.runs")?.arr ?: emptyList()
@@ -199,7 +211,10 @@ object Music {
         )
     }
 
-    suspend fun artist(browseId: String): ArtistPage {
+    /** M32 F28: the tree walk after the request runs on Dispatchers.Default (it ran on the caller's, the main thread) */
+    suspend fun artist(browseId: String): ArtistPage = withContext(Dispatchers.Default) { artistHere(browseId) }
+
+    private suspend fun artistHere(browseId: String): ArtistPage {
         val d = InnerTube.call("browse", mapOf("browseId" to browseId), Clients.MUSIC)
         val h = d.at("header")?.let { it.findFirst("musicImmersiveHeaderRenderer") ?: it.findFirst("musicVisualHeaderRenderer") }
         val name = h.at("title").text ?: ""

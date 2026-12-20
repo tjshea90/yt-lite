@@ -648,6 +648,10 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private var recovering: kotlinx.coroutines.Job? = null
     private var recoverId: String? = null
     private var lastPos = 0L
+    /** M32 F9: play or pause as last asked (a pause during a recovery is kept; it used to be undone by the value read before the waits) */
+    @Volatile private var intent = true
+    /** M32 F9: the last error's text, kept for after a recovery that gave up (sync() had cleared it while recovering) */
+    private var lastErr: String? = null
     private val netChanged = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
     private var netSeen: Network? = null
 
@@ -655,7 +659,6 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         if (recovering?.isActive == true && recoverId == s.id) return
         recovering?.cancel()
         recoverId = s.id
-        val play = exo.playWhenReady
         val pos = exo.currentPosition.takeIf { it > 0 } ?: lastPos
         val me = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             var n = 0
@@ -679,8 +682,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     val got = runCatching { YouTube.stream(s.id, avoid) }.getOrNull()
                     if (got != null && stream?.id == s.id) {
                         refreshedId = s.id; refreshedAt = android.os.SystemClock.elapsedRealtime()
-                        load(got, opts.copy(startMs = pos))
-                        exo.playWhenReady = play
+                        load(got, opts.copy(startMs = pos, autoplay = intent))
+                        exo.playWhenReady = intent
                         needFresh = false
                         // the answer of this try before the next one
                         kotlinx.coroutines.withTimeoutOrNull(20_000L) { while (exo.playerError == null && !exo.isPlaying) delay(300) }
@@ -692,7 +695,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                         }
                     }
                 } else {
-                    exo.prepare(); exo.playWhenReady = play
+                    exo.prepare(); exo.playWhenReady = intent
                     kotlinx.coroutines.withTimeoutOrNull(15_000L) { while (exo.playerError == null && !exo.isPlaying) delay(300) }
                     if (exo.playerError == null) break
                 }
@@ -734,7 +737,12 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 if (exo.isPlaying || exo.isLoading) tick()
             }
             override fun onCues(cueGroup: CueGroup) { captions?.setCues(placed(cueGroup.cues)) }
+            // M32 F9: a pause or play from the notification or a headset counts as asked too
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) intent = playWhenReady
+            }
             override fun onPlayerError(error: PlaybackException) {
+                lastErr = error.message ?: error.errorCodeName
                 st.update { it.copy(error = error.message ?: error.errorCodeName) }
                 // stream URLs expire after a few hours: fetch fresh ones and carry on
                 val s = stream ?: return
@@ -858,7 +866,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 captionsTranslated = translateTo.takeIf { caption != null },
                 audioTracks = languages,
                 audioTrack = playingLang,
-                error = if (exo.playerError == null || recovering?.isActive == true) null else it.error,
+                // M32 F9: a recovery that gave up shows the error again (with its Try again)
+                error = if (exo.playerError == null || recovering?.isActive == true) null else lastErr ?: it.error,
             )
         }
     }
@@ -870,6 +879,10 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         if (recoverId != s.id) { recovering?.cancel(); recovering = null }
         // the same video again (fresh stream URLs) keeps the language you picked
         val audioLang = exo.trackSelectionParameters.preferredAudioLanguages.firstOrNull()?.takeIf { stream?.id == s.id }
+        // M32 F9: another video: a recovery before it played starts at ITS start, not where the last video was
+        if (s.id != stream?.id) lastPos = o.startMs
+        lastErr = null
+        intent = o.autoplay
         stream = s
         liveNow = s.live
         opts = o
@@ -950,9 +963,10 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         // stop() (the service does it when the app is swiped away) leaves the video in the player but IDLE, and play() alone never wakes it:
         // the play button did nothing and the position stayed where it was
         else if (exo.playbackState == Player.STATE_IDLE && exo.mediaItemCount > 0) exo.prepare()
+        intent = true
         exo.play()
     }
-    override fun pause() = exo.pause()
+    override fun pause() { intent = false; exo.pause() }
     override fun seekTo(ms: Long) = exo.seekTo(ms)
 
     override fun setSpeed(x: Float) {

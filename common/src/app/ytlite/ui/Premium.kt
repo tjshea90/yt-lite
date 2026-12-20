@@ -53,6 +53,7 @@ import app.ytlite.engine.Heat
 import app.ytlite.engine.Sys
 import app.ytlite.engine.Video
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -480,18 +481,16 @@ fun SleepWatch(app: AppState) {
             at == Playback.CHAPTER -> {
                 val startedAt = app.player.state.value.positionMs
                 val ends = chapterEndAfter(pb.chapters.map { it.startMs }, startedAt) ?: return@LaunchedEffect
-                while (true) {
-                    delay(400)
-                    if (pb.sleepAt != Playback.CHAPTER) return@LaunchedEffect
-                    val pos = app.player.state.value.positionMs
-                    // a seek back before the chapter keeps the same end; a seek past it pauses at once
-                    if (pos >= ends) {
-                        app.player.pause()
-                        pb.sleep(0)
-                        app.toast(tr("Sleep timer: paused"))
-                        return@LaunchedEffect
-                    }
-                }
+                // M32 F12: follows the player's own state (no 400 ms loop, nothing while paused) and belongs to THIS video: another
+                // video opened meanwhile ends the timer instead of pausing that one at this one's chapter end
+                val vid = pb.video?.id
+                val s = app.player.state.first { pb.sleepAt != Playback.CHAPTER || pb.video?.id != vid || (it.videoId == vid && it.positionMs >= ends) }
+                if (pb.sleepAt != Playback.CHAPTER) return@LaunchedEffect
+                if (pb.video?.id != vid || s.videoId != vid) { pb.sleep(0); return@LaunchedEffect }
+                // a seek back before the chapter keeps the same end; a seek past it pauses at once
+                app.player.pause()
+                pb.sleep(0)
+                app.toast(tr("Sleep timer: paused"))
             }
             at > 0 && app.player.hasVolume -> {
                 val wait = at - Sys.nowMs() - FADE_MS
