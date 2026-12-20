@@ -243,4 +243,30 @@ class CipherTest {
             assertEquals(2, f.loaded)
         }
     }
+    // M32 F18: a new player whose script could not be had is tried again in 5 minutes, not in 6 hours; the old script meanwhile
+    @Test fun a_failed_refresh_is_tried_again_soon_and_the_old_script_serves_meanwhile() {
+        runBlocking {
+            val f = Fake("A")
+            Cipher.resetForTest(f)
+            answerPlayer("aaaaaaaa")
+            assertEquals(20400, Cipher.ready())
+            // six hours on, YouTube has a new player and its script cannot be had (both paths 404)
+            Cipher.ageCheckForTest(6 * 3600L + 1)
+            server.enqueue(MockResponse().setBody("""var x="https:\/\/www.youtube.com\/s\/player\/bbbbbbbb\/www-widgetapi.vflset\/www-widgetapi.js";"""))
+            server.enqueue(MockResponse().setResponseCode(404))
+            server.enqueue(MockResponse().setResponseCode(404))
+            assertEquals("the old script still works", 20400, Cipher.ready())
+            val asked = server.requestCount
+            // a minute later: not asked again yet
+            Cipher.ageCheckForTest(60)
+            assertEquals(20400, Cipher.ready())
+            assertEquals(asked, server.requestCount)
+            // five minutes on: asked again, and the new player is read
+            Cipher.ageCheckForTest(300)
+            server.enqueue(MockResponse().setBody("""var x="https:\/\/www.youtube.com\/s\/player\/bbbbbbbb\/www-widgetapi.vflset\/www-widgetapi.js";"""))
+            server.enqueue(MockResponse().setBody("""(function(){var a={signatureTimestamp:20500};})()"""))
+            assertEquals(20500, Cipher.ready())
+            assertEquals(2, f.loaded)
+        }
+    }
 }

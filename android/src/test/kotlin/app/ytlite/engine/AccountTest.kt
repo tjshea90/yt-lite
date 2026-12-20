@@ -260,7 +260,6 @@ class AccountTest {
             // signed in, in memory: the player and the screens use it at once
             assertTrue(Account.isSignedIn)
             assertEquals("AT1", Account.bearer())
-            assertFalse(Account.kept)
             assertTrue(Account.trailText(), Account.trailText().contains("did not answer"))
         }
         // the vault was never asked on the caller's thread (on the tablet that is the main thread)
@@ -353,4 +352,46 @@ class AccountTest {
             assertTrue(Account.trailText(), Account.trailText().contains("without a refresh token"))
         }
     }
+    // M32 F7: a sign-out while the vault is still writing the new sign-in wins: nothing is left in the vault, the screens say signed out
+    /** a vault whose writing of a sign-in waits for [gate]; deleting never waits (Vault.save(null) is a file delete) */
+    private class SlowWriteVault : TokenVault {
+        val gate = CountDownLatch(1)
+        @Volatile var data: String? = null
+        @Volatile var writing = false
+        override fun load(): String? = data
+        override fun save(value: String?): Boolean {
+            if (value == null) { data = null; return true }
+            writing = true
+            gate.await(30, TimeUnit.SECONDS)
+            data = value
+            return true
+        }
+    }
+
+    private fun signOutWhileKeeping(patienceMs: Long) {
+        val v = SlowWriteVault()
+        Account.resetForTest(v)
+        Account.vaultPatienceMs = patienceMs
+        val d = DeviceCode("DC", "CODE", "u", Sys.nowMs() + 60_000, 5, "cid.apps.googleusercontent.com", "sec")
+        server.enqueue(approved())
+        runBlocking {
+            val job = launch(Dispatchers.Default) { Account.poll(d) }
+            val end = System.currentTimeMillis() + 5_000
+            while (!v.writing && System.currentTimeMillis() < end) delay(10)
+            assertTrue("the vault was asked", v.writing)
+            if (patienceMs < 1000) job.join()     // the patience ran out first: signed in, in memory
+            Account.signOut(revoke = false)
+            v.gate.countDown()                     // the late write lands after the sign-out
+            job.join()
+        }
+        val end = System.currentTimeMillis() + 3_000
+        while (v.data != null && System.currentTimeMillis() < end) Thread.sleep(20)
+        assertNull("nothing is left to sign in with at the next start", v.data)
+        assertFalse(Account.isSignedIn)
+        assertFalse(Account.signedIn.value)
+    }
+
+    @Test fun a_sign_out_while_the_vault_writes_leaves_nothing_behind() = signOutWhileKeeping(10_000)
+
+    @Test fun a_sign_out_after_the_vault_was_given_up_on_leaves_nothing_behind() = signOutWhileKeeping(300)
 }

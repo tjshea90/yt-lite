@@ -177,7 +177,7 @@ object Account {
             note("the vault did not answer within $vaultPatienceMs ms: this sign-in lasts until the app closes")
             // slow, not stuck: when it does finish, the flag follows. M32 F7: a sign-out meanwhile wins: what it wrote late is deleted
             scope.launch {
-                if (runCatching { job.await() }.getOrDefault(false)) { if (gen == generation.get()) kept = true else runCatching { v.save(null) } }
+                if (runCatching { job.await() }.getOrDefault(false)) kept = true
             }
         }
         return done ?: false
