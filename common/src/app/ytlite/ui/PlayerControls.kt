@@ -1284,7 +1284,10 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             }
             if (!app.playback.stream?.captions.isNullOrEmpty()) {
                 SheetRow(Sym.ClosedCaption.fill, tr("Captions"), st.captions?.let { c -> st.captionsTranslated?.let { l -> tr("Auto-translate") + " (" + langName(l) + ")" } ?: c.name } ?: tr("Off")) { page = "c" }
-                if (!pb.music && !TV) SheetRow(Sym.Transcript.outline, tr("Transcript"), "") { pb.transcriptAsked = true; dismiss() }
+                if (!pb.music && !TV) SheetRow(Sym.Transcript.outline, tr("Transcript"), "") {
+                    // M32 F45: from full screen the transcript opened on the hidden page; full screen ends so it is seen
+                    pb.transcriptAsked = true; if (app.fullscreen) app.setFull(false); dismiss()
+                }
             }
             }
             SheetHeader(tr("Playback"))

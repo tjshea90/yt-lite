@@ -326,7 +326,8 @@ private fun ShortsShelf(app: AppState, edge: androidx.compose.ui.unit.Dp) {
         items(list, key = { it.id }) { v ->
             val shape = RoundedCornerShape(12.dp)
             Box(Modifier.width(if (phone) 172.dp else 200.dp).aspectRatio(9f / 16f).clip(shape).warmOnPress(app, v).pressable(shape) { app.watch(v) }) {
-                Img(v.thumb, Modifier.fillMaxSize())
+                // M32 F44: "Hide thumbnails" covers Home's shelves too
+                if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.fillMaxSize())
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color(0xCC000000))))
                 Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
                     Text(titleOf(v, app), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 18.sp,
@@ -391,8 +392,9 @@ private fun Pick(app: AppState, v: Video, i: Int, count: Int) {
         Modifier.fillMaxWidth().aspectRatio(if (phone) 16f / 9f else 2.5f).clip(shape)
             .pressable(shape) { app.watch(v) },
     ) {
-        Img(v.thumb, Modifier.fillMaxSize())
-        if (!phone && !app.platform.weak) Img(v.thumbHigh, Modifier.fillMaxSize())
+        val pics = !app.store.settings.value.hideThumbs
+        if (pics) Img(v.thumb, Modifier.fillMaxSize())
+        if (pics && !phone && !app.platform.weak) Img(v.thumbHigh, Modifier.fillMaxSize())
         Box(Modifier.matchParentSize().background(
             if (phone) Brush.verticalGradient(0.3f to Color.Transparent, 1f to Color(0xE6000000))
             else Brush.horizontalGradient(0f to Color(0xE6000000), 0.55f to Color(0x66000000), 1f to Color.Transparent),
@@ -446,7 +448,7 @@ private fun ShelfRow(app: AppState, title: String, videos: List<Video>, edge: an
         items(videos, key = { it.id }) { v ->
             val brand = branded(v, app)
             Column(Modifier.width(cardW).clip(RoundedCornerShape(20.dp)).pressable(RoundedCornerShape(20.dp)) { app.watch(v) }) {
-                Thumb(v, app, brand, Modifier.fillMaxWidth(), rounded = 20)
+                if (!app.store.settings.value.hideThumbs) Thumb(v, app, brand, Modifier.fillMaxWidth(), rounded = 20)
                 Text(brandedTitle(v, brand), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp))
                 Text(v.details(app, calm), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

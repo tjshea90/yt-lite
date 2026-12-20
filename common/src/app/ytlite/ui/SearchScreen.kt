@@ -358,7 +358,8 @@ private fun SearchShorts(app: AppState, list: List<Video>) {
                 androidx.compose.foundation.layout.Box(
                     Modifier.width(if (LocalCompact.current) 140.dp else 170.dp).aspectRatio(9f / 16f).clip(shape).clickable { app.watch(v) },
                 ) {
-                    Img(v.thumb, Modifier.fillMaxSize())
+                    // M32 F44: "Hide thumbnails" covers the Shorts shelf too
+                    if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.fillMaxSize())
                     androidx.compose.foundation.layout.Box(Modifier.matchParentSize().background(
                         androidx.compose.ui.graphics.Brush.verticalGradient(0.55f to androidx.compose.ui.graphics.Color.Transparent, 1f to androidx.compose.ui.graphics.Color(0xD9000000))))
                     Text(v.title, color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 3,
