@@ -71,10 +71,11 @@ class MainActivity : ComponentActivity() {
             askWrite.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         } else done(path)
     }
-    private val askWrite = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+    private val askWrite = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val (path, done) = pendingAccess ?: return@registerForActivityResult
         pendingAccess = null
-        done(path)
+        // M32 F3: refused = no folder (it used to go on and fail later, or write where it may not)
+        done(if (granted) path else null)
     }
 
     /** a folder picked in the system's picker as a file path: "primary:Movies" is the phone's, "1A2B-3C4D:Videos" a card's */
@@ -89,8 +90,8 @@ class MainActivity : ComponentActivity() {
     private fun writable(path: String): Boolean = runCatching {
         val d = java.io.File(path)
         if (!d.isDirectory) return@runCatching false
-        val t = java.io.File(d, ".ytlite-write-test")
-        t.writeText("") ; t.delete()
+        // M32 F3: a name of its own (never a file someone has there)
+        java.io.File.createTempFile(".ytlite-", ".tmp", d).delete()
     }.getOrDefault(false)
 
     fun pickFolder(done: (String?) -> Unit) {
@@ -102,7 +103,11 @@ class MainActivity : ComponentActivity() {
         val (bytes, done) = pendingSave ?: return@registerForActivityResult
         pendingSave = null
         if (uri == null) return@registerForActivityResult done(false)
-        done(runCatching { contentResolver.openOutputStream(uri)!!.use { it.write(bytes) } }.isSuccess)
+        // M32 F26: written off the main thread (the opener already was)
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val ok = runCatching { contentResolver.openOutputStream(uri)!!.use { it.write(bytes) } }.isSuccess
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { done(ok) }
+        }
     }
     private val opener = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val done = pendingOpen ?: return@registerForActivityResult
@@ -114,9 +119,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** A picked file as text (the taste profile's backup). */
+    /** A picked file as text (the taste profile's backup). M32 F26: at most 8 MB (a picked film must not fill the 128 MB heap);
+     *  read in 8 KB steps (readNBytes is API 33) */
     private fun readText(uri: android.net.Uri): String =
-        contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
+        contentResolver.openInputStream(uri)!!.use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                if (out.size() + n > MAX_PROFILE) throw java.io.IOException("too large")
+                out.write(buf, 0, n)
+            }
+            out.toString("UTF-8")
+        }
 
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 

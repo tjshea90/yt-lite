@@ -8,7 +8,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
@@ -39,15 +38,19 @@ class JsonFile<T>(private val file: Path, private val ser: KSerializer<T>, priva
     @kotlin.concurrent.Volatile private var onDisk: T? = null
     /** the file couldn't be READ (not: it was read and is wrong): nothing is written over it this run */
     @kotlin.concurrent.Volatile private var unreadable = false
-    // (declared above flow: load() sets it, and an initializer below would reset it)
-    private val flow = MutableStateFlow(load()?.also { onDisk = it } ?: empty)
+    /** M32 F1: the value came from the .bak (the file itself was missing or bad): the next save must not move that file over the good .bak */
+    @kotlin.concurrent.Volatile private var fromBackup = false
+    // (declared above flow: load() sets them, and an initializer below would reset them; load() sets onDisk only for a value read from the file itself,
+    // so a value taken from the .bak is written back to the file by the first save)
+    private val flow = MutableStateFlow(load() ?: empty)
     val state: StateFlow<T> get() = flow
     val value: T get() = flow.value
 
     init {
         // Windows: an antivirus, the search indexer or a second copy of the app can hold the file for a moment.
         // Try again a few times, and never let a save that fails take the app down (it did: issue #47)
-        flow.drop(1).debounce(400).onEach {
+        // M32 F1: no drop(1): the first value may already be a change (the save itself skips a value that is what the file holds)
+        flow.debounce(400).onEach {
             for (i in 1..5) { if (trySave()) break; delay(300L * i) }
         }.launchIn(scope)
     }
@@ -66,19 +69,21 @@ class JsonFile<T>(private val file: Path, private val ser: KSerializer<T>, priva
     private fun load(): T? {
         val text = try { readText(file) } catch (e: okio.IOException) { unreadable = true; return null }
         if (text != null) {
-            try { return storeJson.decodeFromString(ser, text) } catch (e: Exception) {
+            try { return storeJson.decodeFromString(ser, text).also { onDisk = it } } catch (e: Exception) {
                 // keep the unreadable file for the user instead of overwriting it with nothing
                 runCatching { fs.copy(file, (file.toString() + ".broken-" + Sys.nowMs()).toPath()) }
             }
         }
         // the file is missing (a kill between the two renames of a save) or was bad: the copy before it
-        return try { readText(bak())?.let { storeJson.decodeFromString(ser, it) } } catch (e: Exception) { null }
+        return try { readText(bak())?.let { storeJson.decodeFromString(ser, it) }?.also { fromBackup = true } } catch (e: Exception) { null }
     }
 
     /** writes what the flow holds NOW (not what was held when a retry was queued) */
     private fun save() = writing.run {
         if (unreadable) throw okio.IOException("not read")
         val v = flow.value
+        // M32 F1: what the file already holds is not written again (a delayed save after a flush of the same value)
+        if (v === onDisk) return@run
         file.parent?.let { fs.createDirectories(it) }
         val tmp = (file.toString() + ".tmp").toPath()
         val text = storeJson.encodeToString(ser, v)
@@ -86,7 +91,8 @@ class JsonFile<T>(private val file: Path, private val ser: KSerializer<T>, priva
         // on the disk before the swap: a dead battery then leaves the old file or the new one, not half of one
         runCatching { fs.openReadWrite(tmp).use { it.flush() } }
         val b = bak()
-        val had = fs.exists(file)
+        // M32 F1: a file that was missing or bad at start is not moved over the good .bak it was restored from
+        val had = fs.exists(file) && !fromBackup
         if (had) fs.atomicMove(file, b)
         try {
             fs.atomicMove(tmp, file)
@@ -96,6 +102,7 @@ class JsonFile<T>(private val file: Path, private val ser: KSerializer<T>, priva
             throw e
         }
         onDisk = v
+        fromBackup = false
     }
 
     /** false when the file couldn't be written this time (the next change, or the retry, writes it) */
@@ -103,11 +110,13 @@ class JsonFile<T>(private val file: Path, private val ser: KSerializer<T>, priva
 
     fun update(f: (T) -> T) = flow.update(f)
 
-    /** writes the file now, unless it already holds this very value */
-    fun flushNow() { if (flow.value !== onDisk) trySave() }
+    /** writes the file now, unless it already holds this very value; false when it could not be written (the delayed save tries again) */
+    fun flushNow(): Boolean = if (flow.value === onDisk) true else trySave()
 
-    /** a copy of what's in it, written to [to] (another person's folder, see Store.switchPerson), through a temporary file */
+    /** a copy of what's in it, written to [to] (another person's folder, see Store.switchPerson), through a temporary file.
+     *  M32 F2: throws when this file could not be read at start (what it holds is the empty fallback, not the person's data) */
     fun copyTo(to: Path) {
+        if (unreadable) throw okio.IOException("not read")
         val text = storeJson.encodeToString(ser, flow.value)
         to.parent?.let { fs.createDirectories(it) }
         val tmp = (to.toString() + ".tmp").toPath()
@@ -116,13 +125,20 @@ class JsonFile<T>(private val file: Path, private val ser: KSerializer<T>, priva
         fs.atomicMove(tmp, to)
     }
 
-    /** what [from] holds (nothing there: empty) in place of what it held; saved to its own file shortly. A file that can't be read leaves the current one as it is */
-    fun takeFrom(from: Path) {
-        val v = try {
-            if (fs.exists(from)) storeJson.decodeFromString(ser, fs.read(from) { readUtf8() }) else empty
-        } catch (e: Exception) { return }
+    /** M32 F2: what [from] holds (nothing there: empty); null when it is there but cannot be read or decoded */
+    fun readFrom(from: Path): T? = try {
+        readText(from)?.let { storeJson.decodeFromString(ser, it) } ?: empty
+    } catch (e: Exception) { null }
+
+    /** [v] (read with [readFrom]) in place of what it held; written to its own file now (the delayed save retries a failure) */
+    fun put(v: T) {
         flow.value = v
         trySave()
+    }
+
+    /** what [from] holds (nothing there: empty) in place of what it held; saved to its own file shortly. A file that can't be read leaves the current one as it is */
+    fun takeFrom(from: Path) {
+        put(readFrom(from) ?: return)
     }
 }
 
@@ -170,19 +186,28 @@ class Store(dir: Path) {
      * people/<id>/, and [id]'s come out (nothing yet: an empty library and the usual settings).
      * The files in the data folder are always the person using it, so nothing else needs to know.
      */
-    fun switchPerson(id: String) {
+    fun switchPerson(id: String): Boolean {
         val cur = people.value.current
-        if (id == cur) return
+        if (id == cur) return true
         val dark = settings.value.dark
-        val fresh = !FileSystem.SYSTEM.exists(folder(id.ifEmpty { "_first" }) / "settings.json")
+        val to = folder(id.ifEmpty { "_first" })
+        val fresh = !FileSystem.SYSTEM.exists(to / "settings.json")
+        // M32 F2: all or nothing. Every one of the person's files is read first; one that can't be read stops the switch before
+        // anything changed (it used to be skipped, and the person using the app now was then saved as that person)
+        val take = own.map { (f, name) -> stage(f, to / name) ?: return false }
         flush()
-        for ((f, name) in own) f.copyTo(folder(cur.ifEmpty { "_first" }) / name)
-        for ((f, name) in own) f.takeFrom(folder(id.ifEmpty { "_first" }) / name)
+        try {
+            for ((f, name) in own) f.copyTo(folder(cur.ifEmpty { "_first" }) / name)
+        } catch (e: Exception) { return false }
+        take.forEach { it() }
         // a new person starts in the device's look, not the default
         if (fresh) settings.update { it.copy(dark = dark) }
         people.update { it.copy(current = id) }
         flush(); people.flushNow()
+        return true
     }
+
+    private fun <T> stage(f: JsonFile<T>, p: Path): (() -> Unit)? = f.readFrom(p)?.let { v -> { f.put(v) } }
 
     /** a new person (their library starts empty); returns their id */
     fun addPerson(name: String): String {
@@ -201,10 +226,12 @@ class Store(dir: Path) {
     }
     private fun pinHash(id: String, pin: String) = java.security.MessageDigest.getInstance("SHA-256").digest("ytlite-person:$id:$pin".encodeToByteArray()).hex()
 
-    /** someone else on this device leaves: their folder is deleted (never the one using it now) */
-    fun removePerson(id: String) {
+    /** someone else on this device leaves: their folder is deleted (never the one using it now). M32 F2: the deleting is done on
+     *  [Sys.IO] (a folder of five files, the library up to ~1 MB) and the list is changed after it */
+    suspend fun removePerson(id: String) {
         if (id == people.value.current) return
-        runCatching { FileSystem.SYSTEM.deleteRecursively(folder(id.ifEmpty { "_first" })) }
+        kotlinx.coroutines.withContext(Sys.IO) { runCatching { FileSystem.SYSTEM.deleteRecursively(folder(id.ifEmpty { "_first" })) } }
+        if (id == people.value.current) return
         people.update { p -> p.copy(names = p.names.filter { personId(it) != id }, pins = p.pins - id) }
         people.flushNow()
     }

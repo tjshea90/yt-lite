@@ -203,7 +203,7 @@ private fun DownloadFolder(app: AppState) {
                     note = tr("Moving...")
                     val ok = app.offline.moveTo(picked)
                     folder = app.offline.folder
-                    note = if (ok) "" else if (app.offline.progress.isNotEmpty()) tr("Wait until the downloads finish, then try again.")
+                    note = if (ok) "" else app.offline.moveError ?: if (app.offline.progress.isNotEmpty()) tr("Wait until the downloads finish, then try again.")
                         else tr("YT Lite can't write to that folder.")
                 }
             }

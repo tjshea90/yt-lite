@@ -225,14 +225,23 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     /** the list of chapters is open (kept here, not in the player's controls: they hide while the video plays) */
     var chaptersOpen by mutableStateOf(false)
 
-    /** someone else uses the app now: their library, recommendations and settings */
-    fun switchPerson(id: String) {
-        if (id == store.people.value.current) return
-        playback.close()
-        store.switchPerson(id)
-        clearHome(); rec.clearCache()
-        stack.clear(); stack.add(homeRoot)
+    /** someone else uses the app now: their library, recommendations and settings.
+     *  M32 F2: the files are read and written on [Sys.IO] (about 11 flushes and 10 file copies, they ran on the main thread); a second
+     *  tap meanwhile is ignored; nothing on the screen changes until the switch is done; a person whose files can't be read is not switched to */
+    suspend fun switchPerson(id: String): Boolean {
+        if (id == store.people.value.current) return true
+        if (switching) return false
+        switching = true
+        try {
+            playback.close()
+            val ok = kotlinx.coroutines.withContext(Sys.IO) { store.switchPerson(id) }
+            if (!ok) { toast(tr("Couldn't switch: that person's files could not be read")); return false }
+            clearHome(); rec.clearCache(); clearMusicSession(); lastSearch = null
+            stack.clear(); stack.add(homeRoot)
+            return true
+        } finally { switching = false }
     }
+    private var switching = false
 
     /** a Short opened from a list: the Shorts player starts on it (then goes on with others) */
     var shortFirst: Video? = null

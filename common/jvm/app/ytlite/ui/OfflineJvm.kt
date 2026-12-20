@@ -72,32 +72,54 @@ class Offline(private val app: AppState) {
      * while one is under way, or when the folder can't be written; then nothing has moved.
      */
     suspend fun moveTo(path: String): Boolean = withContext(Dispatchers.IO) {
+        moveError = null
         if (progress.isNotEmpty()) return@withContext false
         val from = dir
         val to = File(path)
         if (to.canonicalPath == from.canonicalPath) return@withContext true
         if (!to.isDirectory && !to.mkdirs() || !to.canWrite()) return@withContext false
-        val moved = ArrayList<String>()
-        fun move(a: File, b: File) = a.renameTo(b) || runCatching { a.copyRecursively(b, overwrite = true) }.isSuccess && a.deleteRecursively()
-        for (id in index.value.items.keys) {
-            val a = File(from, id)
-            if (!a.exists()) continue
-            if (move(a, File(to, id))) moved += id
-            else {
-                // put back what already went, so every video still plays from where the list says
-                File(to, id).deleteRecursively()
-                for (m in moved) move(File(to, m), File(from, m))
-                return@withContext false
+        val ids = index.value.items.keys.filter { File(from, it).exists() }
+        // M32 F3: a folder already there under a video's name is never written over or deleted (it is not ours to touch)
+        if (ids.any { File(to, it).exists() }) { moveError = tr("A folder with that name is already there"); return@withContext false }
+        moving = true
+        try {
+            val moved = ArrayList<String>()
+            fun move(a: File, b: File): Boolean {
+                if (a.renameTo(b)) return true
+                // another disk: a copy, which needs the room (and 200 MB for the system)
+                val need = a.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                if (to.usableSpace < need + (200L shl 20)) { moveError = tr("Not enough free space"); return false }
+                return runCatching { a.copyRecursively(b, overwrite = false) }.isSuccess && a.deleteRecursively()
             }
-        }
-        flush()
-        app.store.settings.update { it.copy(offlineDir = if (to.canonicalPath == home.canonicalPath) "" else to.absolutePath) }
-        true
+            for (id in ids) {
+                if (move(File(from, id), File(to, id))) moved += id
+                else {
+                    // put back what already went, so every video still plays from where the list says
+                    // (File(to, id) was not there before this move, see above: only our own half copy is deleted)
+                    File(to, id).deleteRecursively()
+                    for (m in moved) move(File(to, m), File(from, m))
+                    return@withContext false
+                }
+            }
+            flush()
+            app.store.settings.update { it.copy(offlineDir = if (to.canonicalPath == home.canonicalPath) "" else to.absolutePath) }
+            // M32 F3: the new folder is on the disk before this returns: a kill now must not leave the setting on the old folder
+            app.store.settings.flushNow()
+            true
+        } finally { moving = false }
     }
+
+    /** M32 F3: the saved videos are being moved to another folder: no download starts and none is removed meanwhile */
+    @Volatile var moving = false
+        private set
+    /** why the last [moveTo] failed, when it knows (shown under the folder) */
+    @Volatile var moveError: String? = null
+        private set
     val saved: StateFlow<OfflineIndex> get() = index.state
 
-    /** writes the list of saved videos now (a kill right after a download must not orphan the files); call off the main thread when it can be */
-    fun flush() { index.flushNow() }
+    /** writes the list of saved videos now (a kill right after a download must not orphan the files); call off the main thread when it can be.
+     *  false: it could not be written yet (the delayed save tries again) */
+    fun flush(): Boolean = index.flushNow()
 
     /** downloads under way: video id → done 0..1 */
     val progress = mutableStateMapOf<String, Float>()
@@ -144,6 +166,9 @@ class Offline(private val app: AppState) {
     /** [audioOnly] a song: only its sound, one small .m4a (the music player's save button) */
     fun start(v: Video, maxHeight: Int, track: String? = null, caption: Caption? = null, audioOnly: Boolean = false) {
         if (has(v.id) || downloading(v.id)) return
+        // M32 F5: the id becomes a folder name: only a real video id (the same rule as the folder sweep below)
+        if (!ID_FOLDER.matches(v.id)) return
+        if (moving) { app.toast(tr("Wait for the move to finish")); return }
         progress[v.id] = 0f
         pending[v.id] = v
         app.toast(tr("Downloading: {t}").replace("{t}", v.title))
@@ -151,11 +176,13 @@ class Offline(private val app: AppState) {
             try {
                 val got = slots.withPermit { withContext(Dispatchers.IO) { if (audioOnly) downloadSound(v) else download(v, maxHeight, track, caption) } }
                 index.update { it.copy(items = it.items + (v.id to got)) }
-                withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { flush() }   // not cancellable: the folder is in the list now
-                app.toast(if (caption != null && got.caption == null) tr("The captions couldn't be added, the video was saved without them")
+                val written = withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { flush() }   // not cancellable: the folder is in the list now
+                app.toast(if (!written) tr("Saved, but the list could not be written yet")
+                    else if (caption != null && got.caption == null) tr("The captions couldn't be added, the video was saved without them")
                     else tr("Saved for offline: {t}").replace("{t}", got.title))
             } catch (e: CancellationException) {
-                withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { File(dir, v.id).deleteRecursively() }
+                // M32 F5: a cancel after the video went into the list keeps its folder (the list says it is saved)
+                withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { if (v.id !in index.value.items) File(dir, v.id).deleteRecursively() }
                 throw e
             } catch (e: Exception) {
                 // a dropped connection keeps the unfinished stream files (their names carry itag and size): a try again carries on from them;
@@ -174,8 +201,11 @@ class Offline(private val app: AppState) {
     fun cancel(id: String) { jobs[id]?.cancel() }
 
     fun remove(id: String) {
+        if (moving) { app.toast(tr("Wait for the move to finish")); return }
         index.update { it.copy(items = it.items - id) }
-        io.launch { flush(); File(dir, id).deleteRecursively() }
+        // M32 F5: the folder as it is now (not after a folder change), and not when the video is being saved again meanwhile
+        val d = File(dir, id)
+        io.launch { flush(); if (id !in progress && !has(id)) d.deleteRecursively() }
     }
 
     // ------------------------------------------------------------------ downloading
@@ -242,11 +272,12 @@ class Offline(private val app: AppState) {
         )
     }
 
-    private var lastReport = 0L
+    /** M32 F36: each download's own last report (one shared time let a fast download hide the others' bars) */
+    private val lastReport = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private fun report(id: String, f: Float) {
         val now = System.currentTimeMillis()
-        if (now - lastReport < 250 && f < 1f) return
-        lastReport = now
+        if (now - (lastReport[id] ?: 0L) < 250 && f < 1f) return
+        if (f >= 1f) lastReport.remove(id) else lastReport[id] = now
         app.scope.launch { if (id in progress) progress[id] = f.coerceIn(0f, 1f) }
     }
 
@@ -257,10 +288,12 @@ class Offline(private val app: AppState) {
      */
     private suspend fun fetch(id: String, f: Format, out: File, progress: (Long) -> Unit): Long {
         // the part's name carries the itag and the size: a part of another stream is never carried on
-        val part = File(out.path + ".${f.itag}.${f.contentLength}.part")
+        // M32 F5: and the audio track and dynamic range: a retry with another dub never carries on a part of the first one
+        val part = File(out.path + ".${f.itag}.${f.contentLength}.${f.audioTrack ?: ""}${if (f.drc) "d" else ""}.part")
         var url = f.url
         var len = f.contentLength
-        var have = if (len > 0 && part.isFile && part.length() in 1 until len) part.length() else 0L
+        // a part that is already whole is kept (it was thrown away and fetched again)
+        var have = if (len > 0 && part.isFile && part.length() in 1..len) part.length() else 0L
         if (have == 0L) part.delete()
         var renewed = 0
         FileOutputStream(part, have > 0).use { sink ->
@@ -277,6 +310,25 @@ class Offline(private val app: AppState) {
                         (s.video + s.audio).firstOrNull { it.itag == f.itag && it.audioTrack == f.audioTrack && it.drc == f.drc }?.url
                     } ?: error("HTTP $code")
                     continue
+                }
+                if (code == 416) {
+                    // M32 F5: the range is past what the server has: the part is not what it thought; once from the start
+                    r.close()
+                    if (renewed++ >= 3 || have == 0L) error("HTTP $code")
+                    sink.channel.truncate(0)
+                    have = 0
+                    continue
+                }
+                if (code == 206 && have > 0) {
+                    // M32 F5: an answer for another place than asked is not appended
+                    val start = r.header("Content-Range")?.let { Regex("bytes (\\d+)-").find(it)?.groupValues?.get(1)?.toLongOrNull() }
+                    if (start != null && start != have) {
+                        r.close()
+                        if (renewed++ >= 3) error("HTTP $code")
+                        sink.channel.truncate(0)
+                        have = 0
+                        continue
+                    }
                 }
                 if (code == 200 && have > 0) {
                     // the server ignored the range and sends the whole file: start over rather than append it
@@ -381,7 +433,9 @@ class Offline(private val app: AppState) {
             val main = usable.filter { track != null && it.audioTrack == track }
                 .ifEmpty { usable.filter { it.audioDefault } }.ifEmpty { usable }
             val want = if (video.mime.endsWith("webm")) "webm" else "mp4"
-            return (main.filter { it.mime.endsWith(want) }.ifEmpty { main }).maxByOrNull { it.bitrate }
+            // M32 F5: only the video's own container: the two are joined into one file (Mux), which cannot mix MP4 and WebM;
+            // null here fails the download at once, before any byte, not after both parts were fetched
+            return main.filter { it.mime.endsWith(want) }.maxByOrNull { it.bitrate }
         }
     }
 }

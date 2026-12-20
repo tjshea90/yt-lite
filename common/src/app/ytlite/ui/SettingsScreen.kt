@@ -696,7 +696,7 @@ private fun SettingsRows(
             title = { Text(tr("Clear music history?")) },
             text = { Text(tr("Recently played songs, searches and opened albums. This can't be undone.")) },
             confirmButton = { TextButton(onClick = {
-                app.store.music.update { it.copy(recent = emptyList(), searches = emptyList(), opened = emptyList()) }; app.toast(tr("Done")); dialog = null
+                app.store.music.update { it.copy(recent = emptyList(), searches = emptyList(), opened = emptyList()) }; clearMusicSession(); app.toast(tr("Done")); dialog = null
             }) { Text(tr("Clear")) } },
             dismissButton = { TextButton(onClick = { dialog = null }) { Text(tr("Cancel")) } },
         )
@@ -760,12 +760,12 @@ private fun PeopleItems(app: AppState) {
         val who = p.names.firstOrNull { Store.personId(it) == id }?.let { personLabel(app, it) } ?: ""
         val locked = p.pins[id] != null
         if (locked) PinDialog(app, tr("Remove {n}?").replace("{n}", who), { removing = null }) { pin ->
-            app.store.pinOk(id, pin).also { if (it) { app.store.removePerson(id); removing = null } }
+            app.store.pinOk(id, pin).also { if (it) { app.scope.launch { app.store.removePerson(id) }; removing = null } }
         } else AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text(tr("Remove {n}?").replace("{n}", who)) },
             text = { Text(tr("Their library, history and settings on this device are deleted.")) },
-            confirmButton = { TextButton(onClick = { app.store.removePerson(id); removing = null }) { Text(tr("Remove")) } },
+            confirmButton = { TextButton(onClick = { app.scope.launch { app.store.removePerson(id) }; removing = null }) { Text(tr("Remove")) } },
             dismissButton = { TextButton(onClick = { removing = null }) { Text(tr("Cancel")) } },
         )
     }

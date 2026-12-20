@@ -664,6 +664,13 @@ private fun lrclibOn(app: AppState): Boolean = app.store.settings.state.collectA
 private var lyricsWanted by mutableStateOf(false)
 private var lyricsCached by mutableStateOf(0)
 
+/** M32 F50: what the music tab keeps for the session (last search and its results, quick picks, looked-up lyrics) is forgotten:
+ *  "Clear music history" and a person switch call it, so none of it comes back on the next visit */
+internal fun clearMusicSession() {
+    picksFor = ""; picks = emptyList(); lastTerm = ""; lastResults = null
+    lyricsWanted = false; lyricsCache.clear(); lyricsCached++
+}
+
 /**
  * The music mini player's second line: the line being sung, sliding up as the next one
  * comes; the artist when there are no timed lyrics (or lyrics were never opened, so nothing is asked

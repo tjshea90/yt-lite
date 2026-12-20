@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import app.ytlite.data.Store
 
 /** a person's name as shown ("" is the first person) */
@@ -62,7 +63,7 @@ fun PersonSwitch(app: AppState, id: String?, cancel: () -> Unit, done: () -> Uni
     }
     val who = app.store.people.value.names.firstOrNull { Store.personId(it) == id }?.let { personLabel(app, it) } ?: ""
     PinDialog(app, tr("PIN for {n}").replace("{n}", who), cancel) { pin ->
-        if (app.store.pinOk(id, pin)) { app.switchPerson(id); done(); true } else false
+        if (app.store.pinOk(id, pin)) { app.scope.launch { app.switchPerson(id); done() }; true } else false
     }
 }
 
@@ -151,8 +152,8 @@ fun AddPersonDialog(app: AppState, close: () -> Unit) {
                 if (p.names.isEmpty()) app.store.people.update { it.copy(firstName = first.trim()) }
                 val id = app.store.addPerson(name.trim())
                 close()
-                app.switchPerson(id)
-                app.toast(tr("Now using the app: {n}").replace("{n}", name.trim()))
+                val n = name.trim()
+                app.scope.launch { if (app.switchPerson(id)) app.toast(tr("Now using the app: {n}").replace("{n}", n)) }
             }) { Text(tr("Add")) }
         },
         dismissButton = { TextButton(onClick = close) { Text(tr("Cancel")) } },
