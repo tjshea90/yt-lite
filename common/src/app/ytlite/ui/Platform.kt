@@ -28,6 +28,8 @@ interface Platform {
     val weak: Boolean get() = false
     /** a device Android itself calls low-RAM (the Go edition): the scroll boost is on for it unless the person says otherwise; elsewhere it is off (measured on one tablet of this kind only) */
     val lowRam: Boolean get() = weak
+    /** M32 F8: the app is on the screen (Android: between onStart and onStop); a video whose stream arrives while it is not starts paused */
+    val appOnScreen: Boolean get() = true
     /** videos can be saved to watch without internet (every app does; a platform without it can say so) */
     val canDownload: Boolean get() = true
     val player: VideoPlayer

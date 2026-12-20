@@ -26,7 +26,7 @@ object Mux {
 
     private fun copy(f: RandomAccessFile, at: Long, len: Long, o: OutputStream) {
         f.seek(at)
-        val buf = ByteArray(1 shl 16)
+        val buf = MuxIndex.copyBuf.get()   // M32 F29
         var left = len
         while (left > 0) {
             val n = f.read(buf, 0, minOf(left, buf.size.toLong()).toInt())

@@ -44,13 +44,20 @@ class Vault(private val file: File) : TokenVault {
     override fun save(value: String?): Boolean {
         // forgetting needs no key, so it never waits behind a Keystore call that is stuck
         if (value == null) {
-            wiped.incrementAndGet()
-            runCatching { file.delete() }
-            runCatching { File(file.parentFile, file.name + ".tmp").delete() }
-            return true
+            // M32 F7: the count and the deletes under one short lock with keep's last check and rename (no Keystore call inside it),
+            // so a save that passed its check cannot rename its file in after this; true only when the file is really gone
+            synchronized(commit) {
+                wiped.incrementAndGet()
+                runCatching { file.delete() }
+                runCatching { File(file.parentFile, file.name + ".tmp").delete() }
+                return !file.exists()
+            }
         }
         return keep(value)
     }
+
+    /** M32 F7: held for microseconds, never across a Keystore call */
+    private val commit = Any()
 
     /** counts forgettings: a save that started before one must not bring the tokens back */
     private val wiped = java.util.concurrent.atomic.AtomicInteger()
@@ -60,14 +67,19 @@ class Vault(private val file: File) : TokenVault {
         val out = try {
             encrypt(value)
         } catch (e: Exception) {
-            // the stored key will not encrypt (some tablets lose or invalidate it): a new one. What it protected is replaced right now
-            runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(ALIAS) }
-            encrypt(value)
+            // M32 F7: once more with the same key first (a passing Keystore error must not cost the key and the saved sign-in)
+            try { encrypt(value) } catch (e2: Exception) {
+                // the stored key will not encrypt (some tablets lose or invalidate it): a new one. What it protected is replaced right now
+                runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(ALIAS) }
+                encrypt(value)
+            }
         }
         val tmp = File(file.parentFile, file.name + ".tmp")
         tmp.writeBytes(out)
-        if (mark != wiped.get()) { tmp.delete(); return@runCatching false }
-        check(tmp.renameTo(file))
+        synchronized(commit) {
+            if (mark != wiped.get()) { tmp.delete(); return@runCatching false }
+            check(tmp.renameTo(file))
+        }
         true
     }.getOrDefault(false)
 

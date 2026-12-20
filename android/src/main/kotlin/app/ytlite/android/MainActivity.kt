@@ -36,6 +36,9 @@ import app.ytlite.ui.Screen
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.launch
 
+/** M32 F26: the largest file taken as a profile to import (a real one is far smaller: the taste lists are capped) */
+private const val MAX_PROFILE = 8 shl 20
+
 class MainActivity : ComponentActivity() {
     private val state get() = tube.state
 
@@ -114,7 +117,8 @@ class MainActivity : ComponentActivity() {
         pendingOpen = null
         if (uri == null) return@registerForActivityResult done(null)
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val text = runCatching { readText(uri) }.getOrNull()
+            // a file over the limit comes back as "" (the caller says it is too big or empty)
+            val text = runCatching { readText(uri) }.getOrElse { if (it.message == "too large") "" else null }
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { done(text) }
         }
     }

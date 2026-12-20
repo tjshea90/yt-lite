@@ -17,7 +17,7 @@ import java.io.RandomAccessFile
 object MuxIndex {
     /** true when [f] now has an index (or already had one); false when it couldn't be given one */
     fun ensure(f: File): Boolean {
-        if (!f.isFile) return false
+        if (!restore(f)) return false
         val tmp = File(f.path + ".idx")
         return try {
             val wrote = RandomAccessFile(f, "r").use { r ->
@@ -42,11 +42,24 @@ object MuxIndex {
         } finally { tmp.delete() }
     }
 
+    /**
+     * M32 F6: true when [f] is there. A kill between the two renames above leaves only `f.bak` (the whole video): it is put back
+     * (never over a file that is there)
+     */
+    fun restore(f: File): Boolean {
+        if (f.isFile) return true
+        val bak = File(f.path + ".bak")
+        return bak.isFile && bak.renameTo(f)
+    }
+
     private fun RandomAccessFile.bytes(at: Long, n: Int): ByteArray { seek(at); return ByteArray(n).also { readFully(it) } }
+
+    /** M32 F29: one 64 KB copy buffer per thread, not one per piece (a long video has a thousand pieces: 62 MB of garbage) */
+    internal val copyBuf: ThreadLocal<ByteArray> = ThreadLocal.withInitial { ByteArray(1 shl 16) }
 
     private fun copy(f: RandomAccessFile, at: Long, len: Long, o: OutputStream) {
         f.seek(at)
-        val buf = ByteArray(1 shl 16)
+        val buf = copyBuf.get()
         var left = len
         while (left > 0) {
             val n = f.read(buf, 0, minOf(left, buf.size.toLong()).toInt())

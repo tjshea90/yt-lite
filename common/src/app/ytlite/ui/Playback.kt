@@ -69,7 +69,7 @@ class Playback(private val app: AppState) {
     /** "Play now" */
     fun playUpNext() { val n = upNext ?: return; cancelUpNext(); goNext(n) }
     private fun goNext(n: Video) {
-        open(n, rest(n))
+        open(n, rest(n), implicit = queueImplicit)
         if (app.current is Screen.Watch) app.stack[app.stack.size - 1] = Screen.Watch(n.id)
     }
     /** "Up next" when there is no queue */
@@ -267,14 +267,21 @@ class Playback(private val app: AppState) {
         }
     }
 
-    fun open(v: Video, newQueue: List<Video> = emptyList(), startSec: Long? = null) {
-        openVideo(v, newQueue, startSec, asSong = false)
+    /** [implicit]: [newQueue] is the list the video was tapped in (Home's feed), not a playlist: it goes on only with Autoplay, after the countdown (M32 F10) */
+    fun open(v: Video, newQueue: List<Video> = emptyList(), startSec: Long? = null, implicit: Boolean = false) {
+        openVideo(v, newQueue, startSec, asSong = false, implicit = implicit)
     }
 
-    private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, asSong: Boolean) {
+    /** M32 F10: the queue is the feed the video was tapped in, see [open] */
+    private var queueImplicit = false
+
+    private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, asSong: Boolean, implicit: Boolean = false) {
         if (upNextJob?.isActive == true && upNext?.id != v.id) cancelUpNext()
         upNext = null
         finishCurrent()
+        // M32 F11: the video that was playing stops now, not when the new one's stream arrives (or never, if it fails);
+        // not between songs (the media notification would flicker) and not for the same video opened again
+        if (!asSong && video != null && video?.id != v.id) player.pause()
         if (!asSong) { music = false; songs = emptyList(); songAt = 0; radio = false }
         withVideo = false
         abA = -1L; abB = -1L
@@ -284,6 +291,7 @@ class Playback(private val app: AppState) {
         val mine = ownQueue && !asSong && newQueue.all { n -> queue.any { it.id == n.id } }
         queue = (if (mine && newQueue.isEmpty()) queue else newQueue).filter { it.id != v.id }
         ownQueue = mine && queue.isNotEmpty()
+        queueImplicit = implicit && !mine && !asSong
         when {
             asSong -> { round = emptyList(); loopList = false }
             // going on through the same list keeps all of it; another list replaces it
@@ -337,7 +345,10 @@ class Playback(private val app: AppState) {
                     views = if (s.views > 0) s.views else v.views, live = s.live,
                 )
                 // songs start from the top; a video where you left it
-                start(s, startSec ?: if (asSong) null else store.position(v.id))
+                // M32 F8: an answer that comes after the app left the screen does not start the sound in the background (unless
+                // Background play is on, it is music, or a TV plays it); the page shows it paused when the app comes back
+                val bg = app.platform.appOnScreen || store.settings.value.backgroundPlay || asSong || music || player.target.value !== player.local
+                start(s, startSec ?: if (asSong) null else store.position(v.id), autoplay = bg)
             } catch (e: YtError) {
                 errorAge = e.kind == YtError.Kind.AGE
                 error = when (e.kind) {
@@ -501,10 +512,11 @@ class Playback(private val app: AppState) {
             return
         }
         if (app.store.settings.value.calm) return       // calm mode: nothing starts by itself
-        if (!app.store.settings.value.autoplay && queue.isEmpty() && !(loopList && round.size > 1)) return
+        // M32 F10: the feed a video was tapped in goes on only with Autoplay (a playlist or a queue you made always does)
+        if (!app.store.settings.value.autoplay && (queue.isEmpty() || queueImplicit) && !(loopList && round.size > 1)) return
         val n = next ?: return
-        // a playlist goes straight on; a suggestion is counted down first, so it can be stopped
-        val wait = if (queue.isNotEmpty() || TV) 800L else UP_NEXT_MS
+        // a playlist goes straight on; a suggestion (or the next card of the feed) is counted down first, so it can be stopped
+        val wait = if ((queue.isNotEmpty() && !queueImplicit) || TV) 800L else UP_NEXT_MS
         upNextJob?.cancel()
         upNextJob = app.scope.launch {
             if (wait > 800L) upNext = n
@@ -546,6 +558,7 @@ class Playback(private val app: AppState) {
         cancelUpNext()
         finishCurrent()
         job?.cancel()
+        queueGen++; radioJob?.cancel()
         player.stop()
         video = null; stream = null; details = null; error = null; errorAge = false; queue = emptyList(); ownQueue = false
         round = emptyList(); loopList = false
@@ -556,7 +569,7 @@ class Playback(private val app: AppState) {
     fun skipNext() {
         if (music) { if (songAt + 1 < songs.size) playSongAt(songAt + 1) else if (repeat == 1 && songs.isNotEmpty()) playSongAt(0); return }
         val n = next ?: return
-        open(n, rest(n))
+        open(n, rest(n), implicit = queueImplicit)
         if (app.current is Screen.Watch) app.stack[app.stack.size - 1] = Screen.Watch(n.id)
     }
 
@@ -564,7 +577,8 @@ class Playback(private val app: AppState) {
     /** the speed this channel's videos start at: the one you chose for it, else your usual speed */
     fun speedFor(channelId: String): Float {
         val set = store.settings.value
-        return set.channelSpeed[channelId] ?: set.speed
+        // M32 F14: with "Remember the speed for each channel" off, the saved channel speeds are kept but not used
+        return if (set.speedPerChannel) set.channelSpeed[channelId] ?: set.speed else set.speed
     }
 
     /** the speed picked in the player: kept for this channel (or for everything, by Settings) */
@@ -598,7 +612,10 @@ class Playback(private val app: AppState) {
         if (list.isEmpty()) return
         var l = list
         var i = at.coerceIn(0, list.size - 1)
-        if (shuffled) { val first = l[i]; l = listOf(first) + (l - first).shuffled(); i = 0 }
+        // M32 F13: only the song at [i] is taken out (List.minus took every copy of an equal song away)
+        if (shuffled) { val first = l[i]; val at = i; l = listOf(first) + l.filterIndexed { j, _ -> j != at }.shuffled(); i = 0 }
+        // M32 F13: a radio still asking for the queue that was replaced adds nothing to this one
+        queueGen++; radioJob?.cancel()
         music = true; songs = l; songAt = i; this.radio = radio; shuffle = shuffled
         playSongAt(i)
         // a single song: its radio follows it
@@ -700,14 +717,18 @@ class Playback(private val app: AppState) {
     }
 
     private var radioJob: Job? = null
+    /** M32 F13: counts replaced music queues (playSongs, close) */
+    private var queueGen = 0
     private fun moreRadio() {
         if (radioJob?.isActive == true) return
         val seed = songs.lastOrNull() ?: return
+        val gen = queueGen
         radioJob = app.scope.launch {
-            val more = runCatching { Music.radio(seed.id) }.getOrDefault(emptyList())
+            val more = runCatching { Music.radio(seed.id) }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; emptyList() }
+            if (gen != queueGen || !music) return@launch
             val have = songs.map { it.id }.toHashSet()
             val add = more.filter { it.id !in have }
-            if (add.isNotEmpty() && music) songs = songs + add
+            if (add.isNotEmpty()) songs = songs + add
         }
     }
 

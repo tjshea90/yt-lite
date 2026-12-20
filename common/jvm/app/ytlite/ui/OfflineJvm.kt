@@ -141,7 +141,7 @@ class Offline(private val app: AppState) {
     /** a saved video as a stream for the player; null when it isn't saved (or its files are gone) */
     fun stream(id: String): Stream? {
         val s = index.value.items[id] ?: return null
-        val vf = File(dir, s.video.file)
+        val vf = File(dir, s.video.file).also { MuxIndex.restore(it) }   // M32 F6: an index repair cut short left only its .bak
         val af = File(dir, s.audio.file)
         if (!vf.isFile || !af.isFile) return null
         val caps = s.caption?.let { c -> File(dir, c.file).takeIf { it.isFile }?.let { listOf(Caption(c.lang, c.name, it.toURI().toString(), false)) } }
@@ -164,11 +164,13 @@ class Offline(private val app: AppState) {
 
     /** [track] = an audio track other than the original; [caption] = captions to keep with it */
     /** [audioOnly] a song: only its sound, one small .m4a (the music player's save button) */
-    fun start(v: Video, maxHeight: Int, track: String? = null, caption: Caption? = null, audioOnly: Boolean = false) {
+    /** [smart]: smart downloads started it (and may remove it later); any other save takes the video over from smart downloads (M32 F4) */
+    fun start(v: Video, maxHeight: Int, track: String? = null, caption: Caption? = null, audioOnly: Boolean = false, smart: Boolean = false) {
         if (has(v.id) || downloading(v.id)) return
         // M32 F5: the id becomes a folder name: only a real video id (the same rule as the folder sweep below)
         if (!ID_FOLDER.matches(v.id)) return
         if (moving) { app.toast(tr("Wait for the move to finish")); return }
+        if (!smart && v.id in app.store.settings.value.smartIds) app.store.settings.update { it.copy(smartIds = it.smartIds - v.id) }
         progress[v.id] = 0f
         pending[v.id] = v
         app.toast(tr("Downloading: {t}").replace("{t}", v.title))

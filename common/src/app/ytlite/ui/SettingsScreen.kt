@@ -942,7 +942,8 @@ fun LearnedScreen(app: AppState) {
                     TextButton(onClick = { naming = true }) { Text(tr("New profile")) }
                     TextButton(onClick = {
                         app.platform.openTextFile { text ->
-                            if (text != null && importProfile(app, text) == null) app.toast(tr("This file isn't a YT Lite profile"))
+                            if (text == "") app.toast(tr("That file is too big to be a profile, or empty"))
+                            else if (text != null && importProfile(app, text) == null) app.toast(tr("This file isn't a YT Lite profile"))
                         }
                     }) { Text(tr("Import a profile")) }
                 }

@@ -160,7 +160,7 @@ class AndroidPlatform(private val app: Application) : Platform {
     }
     val androidPlayer by playerLazy
     /** the app is on the screen (off it, only the sound is loaded); never makes the player itself */
-    var appOnScreen = true
+    override var appOnScreen = true
         set(v) { field = v; if (playerLazy.isInitialized()) androidPlayer.onScreen(v) }
     override val player: VideoPlayer get() = androidPlayer
 

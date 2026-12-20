@@ -261,28 +261,41 @@ private suspend fun smartWanted(app: AppState): SmartWant {
  */
 suspend fun smartPass(app: AppState) {
     if (app.store.quiet) return
-    val s = app.store.settings.value
-    if (!s.smartDownloads || !app.platform.canDownload || app.platform.metered()) return
-    val wanted = smartWanted(app)
-    val want = wanted.videos
-    val wantIds = want.mapTo(HashSet()) { it.id }
-    val mine = s.smartIds.toMutableList()
-    // the ones no longer wanted go, unless they are still coming down
-    // (nothing is taken away while the feed could not be had: every video would look "not wanted")
-    if (!wanted.feedMissing) for (id in mine.toList()) {
-        if (id in wantIds || app.offline.downloading(id)) continue
-        if (app.offline.has(id)) app.offline.remove(id)
-        mine.remove(id)
-    }
-    val height = minOf(s.offlineHeight, 720)
-    for (v in want) {
-        if (app.offline.has(v.id) || app.offline.downloading(v.id)) continue
-        if (!app.offline.roomToTry()) break          // the disk was full a moment ago: no request, no toasts
-        app.offline.start(v, height)
-        mine.add(v.id)
-    }
-    app.store.settings.update { it.copy(smartIds = mine.distinct()) }
+    if (!app.platform.canDownload) return
+    // M32 F4: one pass at a time (two quick taps on the count chips started two)
+    if (!smartRunning.tryLock()) return
+    try {
+        if (!app.store.settings.value.smartDownloads || app.platform.metered()) return
+        // ids it no longer brings (neither saved nor coming down: a download that failed) are forgotten
+        app.store.settings.update { st -> st.copy(smartIds = st.smartIds.filter { app.offline.has(it) || app.offline.downloading(it) }) }
+        val wanted = smartWanted(app)
+        // M32 F4: the switch may have been turned off while the feed was asked for: then nothing starts and nothing is written back
+        val s = app.store.settings.value
+        if (!s.smartDownloads || app.platform.metered()) return
+        val want = wanted.videos
+        val wantIds = want.mapTo(HashSet()) { it.id }
+        val removed = HashSet<String>()
+        // the ones no longer wanted go, unless they are still coming down
+        // (nothing is taken away while the feed could not be had: every video would look "not wanted")
+        if (!wanted.feedMissing) for (id in s.smartIds) {
+            if (id in wantIds || app.offline.downloading(id)) continue
+            if (app.offline.has(id)) app.offline.remove(id)
+            removed += id
+        }
+        val height = minOf(s.offlineHeight, 720)
+        val started = ArrayList<String>()
+        for (v in want) {
+            if (app.offline.has(v.id) || app.offline.downloading(v.id)) continue
+            if (!app.offline.roomToTry()) break          // the disk was full a moment ago: no request, no toasts
+            app.offline.start(v, height, smart = true)
+            if (app.offline.downloading(v.id)) started += v.id
+        }
+        // merged into what the setting holds NOW (a manual save meanwhile took its video out of the list: it stays out)
+        app.store.settings.update { it.copy(smartIds = (it.smartIds - removed + started).distinct()) }
+    } finally { smartRunning.unlock() }
 }
+
+private val smartRunning = kotlinx.coroutines.sync.Mutex()
 
 /** keeps smart downloads going while the app is open: a little after start, then every half hour */
 @Composable

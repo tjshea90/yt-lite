@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -156,10 +157,13 @@ object Account {
 
     /** the sign-in is kept by the platform's vault, within [vaultPatienceMs]; then (and only then) the screens see it */
     private suspend fun store(t: Tokens) = withContext(NonCancellable) {
+        // M32 F7: a sign-out while the vault was writing wins: the file it wrote is deleted and the screens are not told "signed in"
+        val gen = generation.get()
         // YouTube hands these over once: a page closed in this very moment must not lose them
         tokens = t
         loaded = true
         kept = keep(encode(t))
+        if (gen != generation.get()) { vault?.save(null); return@withContext }
         signedInFlow.value = true
     }
 
@@ -184,7 +188,12 @@ object Account {
         tokens = null
         premiumSeen = false
         signedInFlow.value = false
-        vault?.save(null)
+        // M32 F7: a file that could not be deleted would sign in again at the next start: tried again a little later, and noted
+        if (vault?.save(null) == false) {
+            note("could not remove the saved sign-in yet")
+            val gen = generation.get()
+            scope.launch { delay(3000); if (gen == generation.get() && tokens == null) vault?.save(null) }
+        }
         if (t != null && revoke) scope.launch {
             runCatching {
                 val req = Request.Builder().url(revokeUrl)
@@ -338,7 +347,10 @@ object Account {
         premiumSeen = true
         // kept across restarts ("auto" plays with the account from the first video on); the Keystore is never asked on the caller's (maybe main) thread
         val gen = generation.get()
-        tokens?.let { t -> scope.launch { val ok = keep(encode(t)); if (gen == generation.get()) kept = ok } }
+        tokens?.let { t -> scope.launch {
+            val ok = keep(encode(t))
+            if (gen == generation.get()) kept = ok else vault?.save(null)   // M32 F7: signed out meanwhile: what it wrote goes
+        } }
     }
 
     /**
