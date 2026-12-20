@@ -24,6 +24,13 @@ Rule: never leave HANDOFF.md describing work that isn't in a commit.
 Note: the cloud session may have been started in a *different* repo (the Tube app); hooks then do not cover this repo —
 run `bash tools/autosave-loop.sh start` and call `tools/checkpoint.sh` by hand after each unit of work.
 
+## Cut-off handoff rule (Tj, 2026-12-20, permanent)
+
+Any session can be cut off by a usage limit at any moment, and the next session may be a different Claude account that has nothing but this GitHub repo. So:
+- **Before any work:** read `CLAUDE.md` and `HANDOFF.md` (see FIRST THING EVERY SESSION).
+- **During work:** commit and push your work branch after every finished step (`bash tools/checkpoint.sh "..."`), never only at the end; the autosave `wip:` commits are a backstop, not the save. Work that is not pushed does not exist for the next account.
+- **Keep `HANDOFF.md` current at every push:** what is done, what is in progress, the exact next step, the files touched, and how to resume (branch and commands). If something in it is no longer true, fix it in the same push.
+
 ## Branches and releases (since the merge of 2026-12-04)
 - `main` is the default branch and the release branch. The session branch `ccr-08246583-9xx85y` was merged into it by fast-forward on 2026-12-04 (no squash, because HANDOFF.md and AUDIT.md cite commit SHAs; no PR). A new session works on its own branch from `main`.
 - CI (`.github/workflows/build.yml`) tests and builds every push to `main` and every pull request; it skips a pushed tip whose message starts with `wip:`. It publishes a GitHub Release only for a PUSH to `main` whose TIP commit message starts with `milestone(NAME)`:
