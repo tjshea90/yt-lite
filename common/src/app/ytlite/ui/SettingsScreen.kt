@@ -558,6 +558,11 @@ private fun SettingsRows(
         r.row("quality", tr("Video codec") + " codec") {
             Note(tr("Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another."))
         }
+        // M32 F52: the quality new downloads (and the ones saved by themselves) use was set only inside a download's own dialog
+        r.row("quality", tr("Download quality") + " offline save download resolution 720p 1080p 480p") {
+            val opts = listOf(1080, 720, 480, 360).map { "$it" to "${it}p" }
+            Choice(tr("Download quality"), "${s.offlineHeight}p", opts) { c -> c.toIntOrNull()?.let { h -> set { it.copy(offlineHeight = h) } } }
+        }
         // ------------------------------------------------------------------ music
         if (app.player.canSound) {
             r.row("music", tr("Loudness matching") + " volume loudness normalize") {

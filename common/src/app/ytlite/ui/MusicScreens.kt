@@ -1236,6 +1236,8 @@ private fun ImportPlaylistDialog(app: AppState, done: () -> Unit) {
     var text by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
+    // M32 F51: the import can be stopped (a long list is up to ten pages)
+    var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = { if (!busy) done() },
         title = { Text(tr("Import a playlist")) },
@@ -1255,7 +1257,7 @@ private fun ImportPlaylistDialog(app: AppState, done: () -> Unit) {
                     ?: t.removePrefix("VL").takeIf { Regex("(PL|OLAK5uy_|RD|LL|FL|UU)[\\w-]{8,}").matches(it) }
                 if (id == null) { note = tr("That doesn't look like a playlist link"); return@TextButton }
                 busy = true
-                app.scope.launch {
+                job = app.scope.launch {
                     try {
                         val page = YouTube.playlist(id)
                         val all = ArrayList<app.ytlite.engine.Video>(page.items.items.filterIsInstance<app.ytlite.engine.Video>())
@@ -1264,25 +1266,27 @@ private fun ImportPlaylistDialog(app: AppState, done: () -> Unit) {
                         while (next != null && all.size < 1000) {
                             val more = YouTube.browseMore(next)
                             all += more.items.filterIsInstance<app.ytlite.engine.Video>()
-                            next = more.next
+                            // a page that hands back the same token (or nothing) ends the list instead of asking forever
+                            next = more.next?.takeIf { it != next && more.items.isNotEmpty() }
                         }
                         val vids = all.filter { !it.live }.distinctBy { it.id }
                         if (vids.isEmpty()) error(tr("This playlist is empty or private"))
                         val title = page.title.ifEmpty { tr("Imported playlist") }
                         val pl = app.store.newPlaylist(title, vids.first())
-                        vids.drop(1).forEach { app.store.setInList(pl, it, true) }
+                        app.store.addToPlaylist(pl, vids.drop(1))
                         app.toast(tr("Imported: {t}").replace("{t}", "$title · ${vids.size}"))
                         done()
                     } catch (e: kotlinx.coroutines.CancellationException) {
+                        busy = false
                         throw e
                     } catch (e: Exception) {
                         note = e.message ?: tr("Couldn't load that playlist")
                         busy = false
-                    }
+                    } finally { job = null }
                 }
             }) { Text(tr("Import")) }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = done) { Text(tr("Cancel")) } },
+        dismissButton = { TextButton(onClick = { job?.cancel(); job = null; busy = false; done() }) { Text(tr("Cancel")) } },
     )
 }
 

@@ -509,6 +509,19 @@ fun PlaylistScreen(app: AppState, id: String, title: String) {
     AutoLoad(pager, byViews, LOCAL_SORT_MAX)
     // in the playlist's own order (saving, playing all), whatever order the list is shown in
     val videos = pager.items.filterIsInstance<Video>()
+    // M32 F51: Save, Play all and Shuffle took only the first page (about 100) of a longer playlist; they read the rest first (bounded)
+    var gathering by remember(id) { mutableStateOf(false) }
+    fun whole(max: Int, then: (List<Video>) -> Unit) {
+        if (gathering) return
+        if (pager.next == null) { then(videos); return }
+        gathering = true
+        app.toast(tr("Loading the whole playlist…"))
+        scope.launch {
+            try { pager.loadAll(max) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) {}
+            finally { gathering = false }
+            then(pager.items.filterIsInstance<Video>().take(max))
+        }
+    }
     if (pager.items.isEmpty() && pager.error != null) {
         Problem(pager.error!!) { scope.launch { pager.load() } }
         return
@@ -518,19 +531,21 @@ fun PlaylistScreen(app: AppState, id: String, title: String) {
                 cover = if (app.store.settings.value.hideThumbs) "" else videos.firstOrNull()?.thumb ?: "",
                 title = head?.title ?: title,
                 line = listOf(head?.author ?: "", head?.countText ?: "").filter { it.isNotEmpty() }.joinToString(" · "),
-                enabled = videos.isNotEmpty(),
-                play = { videos.firstOrNull()?.let { app.watch(it, videos.drop(1)) } },
-                shuffle = { val s = videos.shuffled(); app.watch(s[0], s.drop(1)) },
+                enabled = videos.isNotEmpty() && !gathering,
+                play = { whole(300) { v -> v.firstOrNull()?.let { app.watch(it, v.drop(1)) } } },
+                shuffle = { whole(300) { v -> if (v.isNotEmpty()) { val s = v.shuffled(); app.watch(s[0], s.drop(1)) } } },
                 panel = panel,
             ) {
-                    PillButton(tr("Save to library"), Sym.LibraryAdd.outline, height = 36.dp, enabled = videos.isNotEmpty()) {
+                    PillButton(tr("Save to library"), Sym.LibraryAdd.outline, height = 36.dp, enabled = videos.isNotEmpty() && !gathering) {
                         // keep a copy on this device (the playlist on YouTube may change or vanish)
-                        val pid = app.store.newPlaylist(head?.title ?: title, null)
-                        app.store.lib.update { l ->
-                            val pl = l.playlists[pid] ?: return@update l
-                            l.copy(playlists = l.playlists + (pid to pl.copy(items = videos.distinctBy { it.id }.map { it.meta() })))
+                        whole(1000) { v ->
+                            val pid = app.store.newPlaylist(head?.title ?: title, null)
+                            app.store.lib.update { l ->
+                                val pl = l.playlists[pid] ?: return@update l
+                                l.copy(playlists = l.playlists + (pid to pl.copy(items = v.distinctBy { it.id }.map { it.meta() })))
+                            }
+                            app.toast(tr("Saved {n} videos to your playlists").replace("{n}", "${v.distinctBy { it.id }.size}"))
                         }
-                        app.toast(tr("Saved to your playlists"))
                     }
                     PillButton(tr("Share"), Sym.Share.outline, height = 36.dp) { app.share(head?.title ?: title, "https://www.youtube.com/playlist?list=$id") }
                     // the playlist's own order, or the videos loaded so far most viewed first

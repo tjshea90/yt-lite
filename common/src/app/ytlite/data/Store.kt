@@ -355,6 +355,14 @@ class Store(dir: Path) {
         else -> lib.value.playlists[list]?.items?.any { it.id == id } == true
     }
 
+    /** M32 F51: many videos added to one of your playlists in ONE update (the import added them one update each: 1000 copies of the library) */
+    fun addToPlaylist(list: String, videos: List<Video>) = lib.update { l ->
+        val pl = l.playlists[list] ?: return@update l
+        val add = videos.distinctBy { it.id }
+        val ids = add.mapTo(HashSet()) { it.id }
+        l.copy(playlists = l.playlists + (list to pl.copy(items = pl.items.filter { it.id !in ids } + add.map { it.meta() }, updated = now())))
+    }
+
     fun setInList(list: String, v: Video, on: Boolean) {
         setInListHere(list, v, on)
     }
