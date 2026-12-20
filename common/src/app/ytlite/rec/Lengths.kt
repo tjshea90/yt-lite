@@ -60,7 +60,11 @@ object Lengths {
             }
             var finished = false
             try {
-                gate.withPermit { lookup(channel)?.let { if (it.isNotEmpty()) known.putAll(it) } }
+                gate.withPermit { lookup(channel)?.let { if (it.isNotEmpty()) {
+                    // M32 F32: bounded; the channels are asked again when one of their cards shows (clearing only [known] would leave them blank)
+                    if (known.size > 6000) { known.clear(); asked.clear() }
+                    known.putAll(it)
+                } } }
                 finished = true
             } finally {
                 synchronized(inFlight) { if (inFlight[channel] === mine) inFlight.remove(channel) }
@@ -69,6 +73,11 @@ object Lengths {
             }
             return
         }
+    }
+
+    init {
+        // M32 F32: emptied together with the screens' caches when Android asks for memory back
+        app.ytlite.ui.Caches.register { known.clear(); asked.clear() }
     }
 
     internal fun reset() {

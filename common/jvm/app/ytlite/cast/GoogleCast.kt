@@ -232,12 +232,19 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
      * the same video from YouTube instead; the copy keeps playing on this device as before.
      */
     private suspend fun forTv(s: Stream): Stream {
+        // M32 F21: a saved video in ONE file (every download since 1.8.1) has no picture or sound lists and its file:// link as "hls":
+        // it was sent to the TV as a live HLS stream it could not open. The TV gets YouTube's own links for it (casting needs the internet anyway)
+        if (s.client == "offline" && !s.live && s.video.isEmpty()) return online(s)
         val saved = (s.video + s.audio).any { it.url.startsWith("file:") }
         if (!saved || s.live) return s
         val cap = if (height > 0) Int.MAX_VALUE else minOf(opts.maxHeight, 1080)
         val picture = castable(s.video).any { it.height <= cap }
         val sound = s.audio.any { it.indexRange != null && it.codecFamily == "aac" }
         if (picture && sound) return s
+        return online(s)
+    }
+
+    private suspend fun online(s: Stream): Stream {
         val online = YouTube.stream(s.id)
         if (stream?.id != s.id) return online
         stream = online

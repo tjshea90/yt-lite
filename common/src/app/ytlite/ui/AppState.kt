@@ -274,8 +274,11 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
             platform.openExternal(u); return
         }
         Regex("/hashtag/([^/?#]+)").find(u)?.let { go(Screen.Search("#" + urlDecode(it.groupValues[1]))); return }
+        // M32 F24: a page changed while the link was looked up: the answer does not open on top of where you went
+        val at = stack.size to current
         scope.launch {
-            val r = runCatching { YouTube.resolve(u) }.getOrNull()
+            val r = try { YouTube.resolve(u) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+            if (stack.size != at.first || current != at.second) return@launch
             when (r?.first) {
                 "video" -> watch(Video(r.second, ""))
                 "playlist" -> go(Screen.Playlist(r.second))

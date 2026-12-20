@@ -48,7 +48,8 @@ internal class CastChannel(host: String, port: Int) {
     private val ids = AtomicInteger(1)
     private val waiting = ConcurrentHashMap<Int, CompletableDeferred<JsonObject>>()
     @Volatile private var heard = System.currentTimeMillis()
-    @Volatile var closed = false; private set
+    private val closing = java.util.concurrent.atomic.AtomicBoolean(false)
+    val closed: Boolean get() = closing.get()
 
     /** every message from the device: namespace, who sent it (receiver-0, or the media app), the JSON */
     @Volatile var onMessage: (String, String, JsonObject) -> Unit = { _, _, _ -> }
@@ -59,14 +60,21 @@ internal class CastChannel(host: String, port: Int) {
         val ctx = SSLContext.getInstance("TLS")
         ctx.init(null, arrayOf(TrustAny), SecureRandom())
         val raw = Socket()
-        raw.connect(InetSocketAddress(host, port), 6000)
-        raw.tcpNoDelay = true
-        socket = ctx.socketFactory.createSocket(raw, host, port, true) as SSLSocket
-        socket.soTimeout = 6000
-        socket.startHandshake()
-        socket.soTimeout = 0
-        out = DataOutputStream(socket.outputStream.buffered())
-        inp = DataInputStream(socket.inputStream.buffered())
+        try {
+            raw.connect(InetSocketAddress(host, port), 6000)
+            raw.tcpNoDelay = true
+            socket = ctx.socketFactory.createSocket(raw, host, port, true) as SSLSocket
+            socket.soTimeout = 6000
+            socket.startHandshake()
+            socket.soTimeout = 0
+            out = DataOutputStream(socket.outputStream.buffered())
+            inp = DataInputStream(socket.inputStream.buffered())
+        } catch (e: Throwable) {
+            // M32 F20: a handshake that fails leaves no open socket and no writer thread behind
+            runCatching { raw.close() }
+            writer.shutdownNow()
+            throw e
+        }
         thread(isDaemon = true, name = "cast-read") { readLoop() }
         writer.scheduleWithFixedDelay({
             if (System.currentTimeMillis() - heard > 20_000) fail("The device stopped answering")
@@ -88,14 +96,16 @@ internal class CastChannel(host: String, port: Int) {
         waiting[id] = d
         try {
             send(ns, dest, JsonObject(payload + ("requestId" to JsonPrimitive(id))))
-            return withTimeout(timeoutMs) { d.await() }
+            // M32 F20: a device that does not answer is an error, not a cancellation: the callers' catch (Exception) then clear
+            // "loading" / "connecting" (a TimeoutCancellationException went past them as a cancellation and left the spinner)
+            return try { withTimeout(timeoutMs) { d.await() } } catch (e: kotlinx.coroutines.TimeoutCancellationException) { throw IOException("The TV did not answer") }
         } finally { waiting.remove(id) }
     }
 
     fun close() {
-        if (closed) return
-        closed = true
-        writer.execute { runCatching { socket.close() } }
+        // M32 F20: once, atomically (the read thread and the caller may both close; a second execute after shutdown threw)
+        if (!closing.compareAndSet(false, true)) return
+        runCatching { writer.execute { runCatching { socket.close() } } }.onFailure { runCatching { socket.close() } }
         writer.shutdown()
         waiting.values.forEach { it.completeExceptionally(IOException("closed")) }
     }

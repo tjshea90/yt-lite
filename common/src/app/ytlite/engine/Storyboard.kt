@@ -39,7 +39,8 @@ class Storyboard private constructor(
             if (f.size < 8) return null
             return try {
                 Storyboard(parts[0], level, f[0].toInt(), f[1].toInt(), f[2].toInt(), f[3].toInt(), f[4].toInt(), f[5].toLong(), f[6], f[7])
-                    .takeIf { it.cols > 0 && it.rows > 0 && it.count > 0 }
+                    // M32 F23: cols x rows in Int could overflow to 0 (then frame() divided by it)
+                    .takeIf { it.cols > 0 && it.rows > 0 && it.count > 0 && it.cols.toLong() * it.rows in 1..10_000 }
             } catch (e: NumberFormatException) {
                 null
             }

@@ -15,6 +15,7 @@ import app.ytlite.engine.YouTube
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -322,24 +323,60 @@ class Feed(private val store: Store) {
     private val cache = Sys.concurrentMap<String, Pair<Long, List<Video>>>()
     @Volatile var updated = 0L
         private set
+    /** M32 F37: channels of the last [all] that failed with nothing kept from before (a page can then say "couldn't load", not "nothing new") */
+    @Volatile var failed = 0
+        private set
+    /** M32 F31: one more each time [all] has finished (the bell follows this instead of looking every 3 minutes) */
+    val revision = kotlinx.coroutines.flow.MutableStateFlow(0)
+    /** M32 F31: one gate for every [all] (Home, the bell, Subscriptions and smart downloads each made their own 8: up to 32 fetches at once) */
+    private val gate = Semaphore(8)
+    private val running = java.util.concurrent.atomic.AtomicInteger()
+    /** an [all] is under way */
+    val busy: Boolean get() = running.get() > 0
 
-    suspend fun channel(cid: String, maxAge: Long = 900): List<Video> {
+    init {
+        // M32 F32: on memory pressure the channels nobody subscribes to go (Home's own rows ask again when they need them)
+        app.ytlite.ui.Caches.register { trimTo(store.lib.value.subs.keys, 0) }
+    }
+
+    suspend fun channel(cid: String, maxAge: Long = 900): List<Video> = fetch(cid, maxAge) ?: emptyList()
+
+    /** null: the channel could not be read and nothing was kept from before */
+    private suspend fun fetch(cid: String, maxAge: Long): List<Video>? {
         cache[cid]?.let { (t, v) -> if (now() - t < maxAge) return v }
         return try {
-            YouTube.feed(cid).also { cache[cid] = now() to it }
+            YouTube.feed(cid).also { cache[cid] = now() to it; trimTo(store.lib.value.subs.keys, 60) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e     // M32 F24: a cancelled fetch is not a failure
         } catch (e: Exception) {
-            cache[cid]?.second ?: emptyList()
+            cache[cid]?.second
+        }
+    }
+
+    /** M32 F32: at most [extra] channels beyond the subscribed ones are kept (liked, neighbour and Shorts channels grew it for the whole run) */
+    private fun trimTo(subs: Set<String>, extra: Int) {
+        var over = cache.size - subs.size - extra
+        if (over <= 0) return
+        for (e in cache.entries.filter { it.key !in subs }.sortedBy { it.value.first }) {
+            if (over-- <= 0) break
+            cache.remove(e.key)
         }
     }
 
     suspend fun all(force: Boolean = false): List<Video> = withContext(Sys.IO) {
         val subs = store.lib.value.subs
-        val gate = Semaphore(8)
-        val lists = coroutineScope {
-            subs.keys.map { cid -> async { gate.withPermit { channel(cid, if (force) 60 else 900) } } }.awaitAll()
-        }
-        updated = now()
-        lists.flatten().map { v ->
+        running.incrementAndGet()
+        val lists = try {
+            coroutineScope {
+                subs.keys.map { cid -> async { gate.withPermit { fetch(cid, if (force) 60 else 900) } } }.awaitAll()
+            }
+        } finally { running.decrementAndGet() }
+        val bad = lists.count { it == null }
+        failed = bad
+        // M32 F37: not "up to date" when every channel failed
+        if (subs.isEmpty() || bad < subs.size) updated = now()
+        revision.value = revision.value + 1
+        lists.filterNotNull().flatten().map { v ->
             // the feed has no avatar; the subscription remembers one
             if (v.avatar.isEmpty()) v.copy(avatar = subs[v.channelId]?.thumb ?: "") else v
         }.sortedByDescending { it.publishedAt }
@@ -442,11 +479,19 @@ class Recommender(private val store: Store, private val feed: Feed) {
      * Each showing lowers it, four (still unfaded) and it's left out, so a refresh brings different videos.
      */
     private val impressions = Sys.concurrentMap<String, Int>()
+    init {
+        // M32 F32: the session's own counts and the hours-long pools go on memory pressure (Taste.shown keeps the real counts)
+        app.ytlite.ui.Caches.register { impressions.clear(); slowPools.clear() }
+    }
     /** [list]: the first screenful of a fresh Home (what is actually seen), not the pages loaded below it */
     private fun shown(list: List<Video>) {
+        // M32 F24: nothing counted while the performance test runs (its Home pages are not seen by anyone)
+        if (store.quiet) return
+        // M32 F32: bounded (timesShown takes the larger of this and the stored count, so clearing only forgets this session's extra)
+        if (impressions.size > 2000) impressions.clear()
         for (v in list) impressions[v.id] = (impressions[v.id] ?: 0) + 1
         val set = store.settings.value
-        if (list.isEmpty() || store.quiet || set.learnOff || set.historyOff) return
+        if (list.isEmpty() || set.learnOff || set.historyOff) return
         val ids = list.map { it.id }
         store.taste.update { it.copy(shown = Shows.add(it.shown, ids, now())) }
     }
@@ -462,7 +507,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
         cache: MutableMap<String, Pair<Long, List<Cand>>>, key: String, ttl: Long, fetch: suspend () -> List<Cand>,
     ): List<Cand> {
         cache[key]?.let { (t, v) -> if (now() - t < ttl) return v }
-        val items = try { fetch() } catch (e: Exception) { return cache[key]?.second ?: emptyList() }   // a failure isn't kept
+        val items = try { fetch() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { return cache[key]?.second ?: emptyList() }   // a failure isn't kept (M32 F24: a cancel is no failure)
         cache[key] = now() to items
         if (cache.size > 120) cache.entries.minByOrNull { it.value.first }?.let { cache.remove(it.key) }
         return items
@@ -521,7 +566,9 @@ class Recommender(private val store: Store, private val feed: Feed) {
         val subsJob = async {
             val all = if (now() - feed.updated < 1800) feed.cached().ifEmpty { null } else null
             // with something kept already, Home waits at most 6 s for the new ask (on a slow day the kept list is used)
-            val fresh = if (all != null) null else if (feed.cached().isNotEmpty()) withTimeoutOrNull(6_000) { runCatching { feed.all() }.getOrNull() } else runCatching { feed.all() }.getOrNull()
+            // M32 F24: a cancel (Home left) passes through, a failure falls back to what is kept
+            suspend fun ask() = try { feed.all() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+            val fresh = if (all != null) null else if (feed.cached().isNotEmpty()) withTimeoutOrNull(6_000) { ask() } else ask()
             (all ?: fresh ?: feed.cached())
                 .filter { it.channelId in lib.subs && !it.short && now() - it.publishedAt < 14 * 86400 }
         }
@@ -613,6 +660,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
         }
         if (sources.size > 4000) sources.clear()
         for (c in cands) if (c.v.id !in sources) sources[c.v.id] = c.src to (c.tag ?: "")
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()     // M32 F24: Home was left: nothing is counted as shown
         rank(cands, n, skip, t, lib.hist.associate { it.id to it }, shorts = false)
             .also { if (skip.isEmpty()) shown(it.take(SEEN_FIRST)) }
     }

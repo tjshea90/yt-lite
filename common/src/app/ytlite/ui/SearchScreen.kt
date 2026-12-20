@@ -70,6 +70,8 @@ fun SearchScreen(app: AppState, initial: String) {
     var refine by remember { mutableStateOf(memo?.refine ?: SearchRefine()) }
     var filters by remember { mutableStateOf(false) }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+    /** M32 F46: a pasted link is being looked up (it took seconds with nothing on the screen) */
+    var resolving by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -97,12 +99,18 @@ fun SearchScreen(app: AppState, initial: String) {
         // a pasted link opens what it points to
         if (t.startsWith("http") || t.startsWith("@") || t.contains("youtube.com") || t.contains("youtu.be")) {
             scope.launch {
-                val r = runCatching { YouTube.resolve(t) }.getOrNull()
+                resolving = true
+                // M32 F24: leaving the page cancels the look-up and nothing opens late (runCatching took the cancel for a failure)
+                val r = try { YouTube.resolve(t) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null } finally { resolving = false }
                 when (r?.first) {
                     "video" -> app.watch(Video(r.second, ""))
                     "playlist" -> app.go(Screen.Playlist(r.second))
                     "channel" -> app.go(Screen.Channel(r.second))
-                    else -> runSearch()   // looked like a link but is not one: an ordinary search
+                    else -> {
+                        // looked like a link but is not one: an ordinary search (M32 F46: and it says so)
+                        if (t.startsWith("http")) app.toast(tr("That didn't open - searching instead"))
+                        runSearch()
+                    }
                 }
             }
             return
@@ -140,6 +148,7 @@ fun SearchScreen(app: AppState, initial: String) {
         val recent = prefs.recentSearches.filter { text.isBlank() || (it.startsWith(text.trim(), true) && !it.equals(text.trim(), true)) }
             .take(if (text.isBlank()) 30 else 3)
         val typing = text.isNotBlank() && text != query
+        if (resolving) { Busy(Modifier.fillMaxWidth().padding(32.dp)); return@Column }
         if (suggestions.isNotEmpty() || (recent.isNotEmpty() && (text.isBlank() || typing))) {
             LazyColumn(Modifier.fillMaxSize()) {
                 if (text.isBlank()) item {

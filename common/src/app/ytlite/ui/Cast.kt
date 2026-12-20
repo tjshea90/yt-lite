@@ -133,7 +133,10 @@ class Casting(private val app: AppState) {
     var connecting by mutableStateOf<CastDevice?>(null); private set
     /** the list of devices is open */
     var picking by mutableStateOf(false)
-    private var job: Job? = null
+    /** M32 F21: connecting and watching are two jobs: a new connect cancels only an earlier connect, never the watch of the link in use
+     *  (a failed switch to another TV left the first one unwatched); leaving a link ends its watch */
+    private var connectJob: Job? = null
+    private var watchJob: Job? = null
 
     fun open() {
         picking = true
@@ -144,8 +147,8 @@ class Casting(private val app: AppState) {
         val c = caster ?: return
         picking = false
         if (link?.device?.id == d.id) return
-        job?.cancel()
-        job = app.scope.launch {
+        connectJob?.cancel()
+        connectJob = app.scope.launch {
             connecting = d
             val l = try {
                 c.connect(d)
@@ -165,10 +168,12 @@ class Casting(private val app: AppState) {
             app.player.local.stop()
             app.playback.replay(pos)
             // until the device goes away by itself
-            val why = l.lost.filterNotNull().first()
-            if (link === l) {
-                leave(l, resume = true)
-                app.toast(tr("Lost the connection to {d}").replace("{d}", d.name) + " (" + tr(why) + ")")
+            watchJob = app.scope.launch {
+                val why = l.lost.filterNotNull().first()
+                if (link === l) {
+                    leave(l, resume = true)
+                    app.toast(tr("Lost the connection to {d}").replace("{d}", d.name) + " (" + tr(why) + ")")
+                }
             }
         }
     }
@@ -180,6 +185,7 @@ class Casting(private val app: AppState) {
         if (link !== l) return
         val pos = l.state.value.positionMs
         link = null
+        watchJob?.cancel(); watchJob = null
         caster?.casting(null)
         app.player.target.value = app.player.local
         l.disconnect()

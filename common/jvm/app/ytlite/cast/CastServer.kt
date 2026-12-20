@@ -106,9 +106,15 @@ internal object CastServer {
                 val method = parts[0].uppercase()
                 val path = parts[1].substringBefore('?')
                 val headers = HashMap<String, String>()
+                // M32 F22: at most 64 header lines, 64 KB in all, read within 10 s (each line was capped, their number was not)
+                val until = System.currentTimeMillis() + 10_000
+                var count = 0
+                var bytes = first.length
                 while (true) {
                     val l = line(inp) ?: return
                     if (l.isEmpty()) break
+                    bytes += l.length
+                    if (++count > MAX_HEADERS || bytes > MAX_HEAD_BYTES || System.currentTimeMillis() > until) return
                     val colon = l.indexOf(':')
                     if (colon > 0) headers[l.substring(0, colon).trim().lowercase()] = l.substring(colon + 1).trim()
                 }
@@ -121,6 +127,9 @@ internal object CastServer {
             // this connection ends, the TV asks again, and the app goes on
         }
     }
+
+    private const val MAX_HEADERS = 64
+    private const val MAX_HEAD_BYTES = 64 * 1024
 
     private fun line(inp: InputStream): String? {
         val sb = StringBuilder()
