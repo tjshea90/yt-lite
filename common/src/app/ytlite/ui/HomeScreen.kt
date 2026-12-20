@@ -113,6 +113,8 @@ fun HomeScreen(app: AppState) {
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // M32 F39: which load failed while a list was on screen (the next page, or a fresh Home), for the Try again button below
+    var failedMore by remember { mutableStateOf(false) }
     // the list was dragged during this visit: a fresh Home that loads by itself then waits behind the "New videos" button
     var touched by remember { mutableStateOf(false) }
     val drags = remember {
@@ -152,8 +154,10 @@ fun HomeScreen(app: AppState) {
             else swapIn(got)
             HomeCache.at = Sys.nowMs()
             if (!more && !discover) app.saveHomeSnap(HomeCache.pending ?: HomeCache.items.toList())
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            error = e.message ?: tr("Something went wrong")
+            error = e.message ?: tr("Something went wrong"); failedMore = more
         } finally {
             loading = false
             // (a fresh Home asked for during a load of the next page is loaded now)
@@ -193,6 +197,11 @@ fun HomeScreen(app: AppState) {
                     else ResumeCard(app)
                 },
             )
+            // M32 F39: a failed load under a list on screen was silent (the end of the list just stopped); it says so and can try again
+            if (error != null && !loading) androidx.compose.material3.FilledTonalButton(
+                onClick = { val more = failedMore; error = null; scope.launch { load(more) } },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
+            ) { Text(tr(if (failedMore) "Couldn't load more. Try again" else "Couldn't refresh. Try again")) }
             // the fresh Home waits here until it is asked for: tapped, it takes the list's place and the list goes back to the top
             HomeCache.pending?.let { fresh ->
                 androidx.compose.material3.FilledTonalButton(

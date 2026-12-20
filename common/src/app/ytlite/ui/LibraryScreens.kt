@@ -65,7 +65,8 @@ fun SubsScreen(app: AppState) {
         loading = true
         try { items = app.feed.all(force) } finally { loading = false }
     }
-    LaunchedEffect(lib.subs.size) { if (!app.store.settings.value.subsFeedOff) load(false) }
+    // M32 F37: keyed on WHICH channels (one swapped for another kept the size and loaded nothing)
+    LaunchedEffect(lib.subs.keys.hashCode()) { if (!app.store.settings.value.subsFeedOff) load(false) }
     // groups: one tab each; "All" first unless it's switched off
     val set by app.store.settings.state.collectAsState()
     val hideAll = set.subsHideAll && lib.groups.isNotEmpty()
@@ -79,7 +80,8 @@ fun SubsScreen(app: AppState) {
     var only by remember { mutableStateOf<String?>(null) }
     // YouTube's chips over the feed: what kind, how new, watched or not
     var kind by remember { mutableStateOf("All") }
-    if (only != null && only !in lib.subs) only = null
+    // M32 F37: a channel picked in the row leaves when it is no longer in the row (another group, or unsubscribed)
+    if (only != null && (only !in lib.subs || only !in shown)) only = null
     if (lib.subs.isEmpty()) {
         // in the middle with a big picture, as YouTube's empty pages: go find channels
         Column(Modifier.fillMaxSize().padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally,
@@ -136,18 +138,25 @@ fun SubsScreen(app: AppState) {
             .sortedWith(compareByDescending<Map.Entry<String, app.ytlite.data.Sub>> { latest[it.key] ?: 0L }.thenByDescending { it.value.at }).toList()
     }
     val kinds = SUB_KINDS.filter { it != "Shorts" || !app.noShorts }
+    // M32 F37: a kind whose chip is not shown (a group, or Shorts switched off) no longer narrows the feed unseen
+    val kindNow = if (group != null || kind !in kinds) "All" else kind
     val today = Sys.today()
     // the resume points only matter to "Continue watching"; each title is lowercased once; the day of an upload is worked out with the clock read once
-    val posKey = if (kind == "Continue watching") lib.pos else null
-    val picked = remember(feed, only, kind, query, today, watchedIds, posKey) {
-        val off = if (kind == "Today") localOffset() else null
-        feed.filter { v -> (only == null || v.channelId == only) && subKind(v, kind, today, watchedIds, lib.pos, off) &&
+    val posKey = if (kindNow == "Continue watching") lib.pos else null
+    val picked = remember(feed, only, kindNow, query, today, watchedIds, posKey) {
+        val off = if (kindNow == "Today") localOffset() else null
+        feed.filter { v -> (only == null || v.channelId == only) && subKind(v, kindNow, today, watchedIds, lib.pos, off) &&
             (words.isEmpty() || (v.title.lowercase() + "\n" + v.author.lowercase()).let { t -> words.all { it in t } }) }
     }
     // "Most viewed": the whole feed is loaded (each channel's recent uploads), so this order is complete for it
     ItemGrid(
         if (set.sortViews) remember(picked) { sortByViews(picked) } else picked, app, loading = loading,
         refresh = { load(true) },
+        empty = when {
+            items.isEmpty() && app.feed.failed > 0 -> tr("Couldn't load your subscriptions. Check the connection and tap Refresh.")
+            items.isEmpty() -> tr("No videos from your subscriptions yet. Tap Refresh to look again.")
+            else -> tr("Nothing to show with your current filters")
+        },
         header = {
             Column {
                 if (lib.groups.isNotEmpty()) tabs()
@@ -190,7 +199,7 @@ fun SubsScreen(app: AppState) {
                 LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     // the order first, then what kind (a group's own feed has no kinds, but can still be sorted)
                     item { MostViewedChip(app) }
-                    if (group == null) items(kinds) { k -> Chip(kind == k, { kind = k }, tr(k)) }
+                    if (group == null) items(kinds) { k -> Chip(kindNow == k, { kind = k }, tr(k)) }
                 }
                 // the picked channel: its name, the way to its page, and back to everyone
                 val pickedSub = only?.let { lib.subs[it] }
@@ -626,7 +635,8 @@ fun LocalListScreen(app: AppState, key: String) {
     }
     SplitList({ header(true) }) { inList -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = if (inList) 0.dp else 8.dp)) {
         if (inList) item { header(false) }
-        if (all.size > 8) item {
+        // M32 F41: the box stays while it holds words (a list cut to 8 by removals hid the filter that still narrowed it)
+        if (all.size > 8 || query.isNotEmpty()) item {
             OutlinedTextField(
                 query, { query = it }, singleLine = true,
                 placeholder = { Text(tr("Search this list")) },
@@ -727,7 +737,7 @@ fun PlaylistPicker(v: Video, app: AppState, dismiss: () -> Unit) {
                 TextButton(onClick = { making = true }) {
                     Icon(Sym.Add.outline, null, Modifier.size(18.dp)); Text(tr("New playlist"), Modifier.padding(start = 6.dp))
                 }
-                if (lib.playlists.size > 8) OutlinedTextField(
+                if (lib.playlists.size > 8 || find.isNotEmpty()) OutlinedTextField(
                     find, { find = it }, singleLine = true, placeholder = { Text(tr("Search")) },
                     leadingIcon = { Icon(Sym.Search.outline, null) }, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
                 )

@@ -674,10 +674,10 @@ private fun SettingsRows(
         r.group("data", tr("People on this device"))
         r.row("data", tr("People on this device") + " family household profile account switch user") { PeopleItems(app) }
         // ------------------------------------------------------------------ about
-        r.row("about", tr("Check for updates") + " update") {
+        r.row("about", tr("Check for updates") + " update fixes youtube") {
             Toggle(tr("Check for YouTube fixes"), tr("Once a day at most, when the app opens: a small file from this app's GitHub page with fixes for when YouTube changes something. Nothing about you is sent."), s.checkUpdates) { b -> set { it.copy(checkUpdates = b) } }
         }
-        r.row("about", tr("Check now") + " update") { SItem(tr("Check now"), tr("Fetch the latest YouTube fixes")) { app.checkForUpdates(now = true, quiet = false) } }
+        r.row("about", tr("Check now") + " update fixes youtube") { SItem(tr("Check now"), tr("Fetch the latest YouTube fixes")) { app.checkForUpdates(now = true, quiet = false) } }
         r.row("about", "YT Lite version source code github") {
             SItem("YT Lite ${app.platform.version}".trim(), tr("It talks to YouTube directly, with no tracking and no account of its own. The extras in Settings > Integrations (SponsorBlock, DeArrow, dislike counts, LRCLIB lyrics) are other people's services and can each be switched off; the sign-in is never sent to them. An optional YouTube sign-in stays encrypted on this device. Your library and recommendations never leave it.")) {
                 app.platform.openExternal("https://github.com/tjshea90/yt-lite")
@@ -686,7 +686,7 @@ private fun SettingsRows(
         r.row("about", tr("Performance test") + " speed smooth frames benchmark measure report") {
             SItem(tr("Performance test"), tr("The app tests itself (speed, about 10 minutes; a picture comparison, about 4) and writes one report to send to Claude, for tuning it to this tablet. Nothing is added to your history.")) { app.perf.asking = true }
         }
-        r.row("about", tr("Disclaimer")) { SItem(tr("Disclaimer"), tr("YT Lite is independent, free, open-source software (GPL-3.0, a modified copy of TubeHaus by biolend83), not affiliated with YouTube or Google. It doesn't host any videos and comes with no warranty. Downloaded videos are for your own viewing: sharing or re-uploading them is your own responsibility. Use it in line with your local laws and the terms of the services it connects to.")) {} }
+        r.row("about", tr("Disclaimer")) { SItem(tr("Disclaimer"), tr("YT Lite is independent, free, open-source software (GPL-3.0, a modified copy of TubeHaus by biolend83), not affiliated with YouTube or Google. It doesn't host any videos and comes with no warranty. Downloaded videos are for your own viewing: sharing or re-uploading them is your own responsibility. Use it in line with your local laws and the terms of the services it connects to."), null) }
         if (q.isNotEmpty() && r.count == 0) item { Empty(tr("No setting matches \"{q}\"").replace("{q}", q)) }
     }
     when (dialog) {
@@ -787,8 +787,9 @@ private fun Words(title: String, sub: String, modifier: Modifier) {
 }
 
 @Composable
-private fun SItem(title: String, sub: String, onClick: () -> Unit) {
-    Box(Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
+private fun SItem(title: String, sub: String, onClick: (() -> Unit)?) {
+    // M32 F43: a row that does nothing (the disclaimer) is not drawn as a button that ripples
+    Box(Modifier.fillMaxWidth().heightIn(min = 60.dp).let { if (onClick != null) it.clickable(onClick = onClick) else it }.padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
         Words(title, sub, Modifier.fillMaxWidth())
     }
 }
@@ -836,11 +837,12 @@ internal fun Choice(title: String, value: String, options: List<Pair<String, Str
         Box {
             val box = RoundedCornerShape(12.dp)
             Row(
-                Modifier.height(40.dp).widthIn(min = if (phone) 0.dp else 180.dp, max = if (phone) 170.dp else 260.dp).clip(box)
-                    .background(c.surfaceContainerHigh).border(1.dp, c.outline, box).padding(start = 14.dp, end = 10.dp),
+                // M32 F43: at font scale 1.2 on the 600 dp panel one line of 170 dp cut most values; two lines and a little more room
+                Modifier.heightIn(min = 40.dp).widthIn(min = if (phone) 0.dp else 180.dp, max = if (phone) 200.dp else 260.dp).clip(box)
+                    .background(c.surfaceContainerHigh).border(1.dp, c.outline, box).padding(start = 14.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(value, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = !phone))
+                Text(value, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = !phone))
                 Icon(Sym.KeyboardArrowDown.outline, null, Modifier.padding(start = 6.dp).size(18.dp), tint = c.onSurfaceVariant)
             }
             menu()

@@ -174,7 +174,12 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
                 header = {
                     Column {
                         header()
-                        if (pager.items.isEmpty() && pager.started && !pager.loading) Empty(tr(if (query != null) "No results" else "Nothing here"))
+                        // M32 F38: a tab that failed under a loaded header said "Nothing here"; it says what happened and can try again
+                        if (pager.items.isEmpty() && pager.error != null && !pager.loading) Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(pager.error!!, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            TextButton(onClick = { scope.launch { pager.load() } }) { Text(tr("Try again")) }
+                        }
+                        else if (pager.items.isEmpty() && pager.started && !pager.loading) Empty(tr(if (query != null) "No results" else "Nothing here"))
                     }
                 },
             )

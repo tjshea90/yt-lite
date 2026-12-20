@@ -727,6 +727,8 @@ fun ItemGrid(
     /** a full-width row (a shelf) after the first [shelfAt] items */
     shelf: (@Composable () -> Unit)? = null,
     shelfAt: Int = 4,
+    /** M32 F37/F42: said under the header when nothing is left to show and nothing is loading (null: an empty page, as before) */
+    empty: String? = null,
 ) {
     val look = LocalLook.current
     val scope = rememberCoroutineScope()
@@ -782,10 +784,15 @@ fun ItemGrid(
         // contentType: a card's composition is reused for a card of its own kind (a video's for a video), not for a channel's row
         itemsIndexed(list.take(cut), key = { _, it -> it.id }, span = { i, it -> if (it is Video && !rows && !(hero && i == 0)) GridItemSpan(1) else GridItemSpan(maxLineSpan) },
             contentType = { i, it -> if (hero && i == 0) "hero" else kindOf(it) }) { i, it -> cell(i, it) }
-        if (shelf != null && list.isNotEmpty()) item(key = "shelf", span = { GridItemSpan(maxLineSpan) }) { shelf() }
+        // M32 F42: the shelf also when every other result was filtered out (a search of only Shorts showed an empty page)
+        if (shelf != null) item(key = "shelf", span = { GridItemSpan(maxLineSpan) }) { shelf() }
         itemsIndexed(list.drop(cut), key = { _, it -> it.id }, span = { i, it -> if (it is Video && !rows && !(hero && i + cut == 0)) GridItemSpan(1) else GridItemSpan(maxLineSpan) },
             contentType = { i, it -> if (hero && i + cut == 0) "hero" else kindOf(it) }) { i, it -> cell(i + cut, it) }
         if (loading) item(span = { GridItemSpan(maxLineSpan) }) { Busy() }
+        else if (list.isEmpty() && empty != null) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+            Text(empty, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp))
+        }
     }
     }
     }

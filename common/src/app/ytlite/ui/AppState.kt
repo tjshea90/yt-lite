@@ -104,10 +104,12 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
             if (!set.checkUpdates || Sys.nowMs() - set.checkedAt < Remote.DAY) return
             if (Sys.nowMs() - lastFixTry < 3_600_000L) return
         }
-        if (!fixCheckRunning.compareAndSet(false, true)) return
+        // M32 F48: a tap on "Check now" said nothing until the answer came (and nothing at all while a check was already running)
+        if (!fixCheckRunning.compareAndSet(false, true)) { if (!quiet) toast(tr("Checking for YouTube fixes…")); return }
         lastFixTry = Sys.nowMs()
+        if (!quiet) toast(tr("Checking for YouTube fixes…"))
         scope.launch {
-            val ok = try { Remote.refreshClients() } finally { fixCheckRunning.set(false) }
+            val ok = try { Remote.refreshClients() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false } finally { fixCheckRunning.set(false) }
             if (ok) store.settings.update { it.copy(checkedAt = Sys.nowMs()) }
             if (!quiet) toast(tr(if (ok) "YouTube fixes are up to date" else "Couldn't check for YouTube fixes"))
         }

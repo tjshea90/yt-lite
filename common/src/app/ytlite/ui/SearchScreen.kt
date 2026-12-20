@@ -248,6 +248,7 @@ fun SearchScreen(app: AppState, initial: String) {
                 shelf = if (shelfShorts.isEmpty()) null else ({ SearchShorts(app, shelfShorts) }),
                 loading = pager.loading, onEnd = if (refine.active) null else ({ pager.loadMore() }),
                 rows = !compact && !grid && !TV, wideRows = true,
+                empty = if (refine.active || shelfShorts.isNotEmpty()) null else tr("Nothing to show with your current filters"),
                 header = if (!refine.active) null else ({
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                         val videos = loaded.count { it is Video }
