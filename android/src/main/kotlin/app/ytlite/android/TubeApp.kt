@@ -44,7 +44,9 @@ class TubeApp : Application(), coil3.SingletonImageLoader.Factory {
     @Volatile private var loaderMade = false
     lateinit var platform: AndroidPlatform
         private set
-    val state: AppState by lazy { AppState(platform, Store(platform.dataDir)) }
+    // M32 F34: the store (it reads the eight JSON files in its constructor) is warmed on a thread of its own; the main thread then only waits for what is left
+    private val store by lazy { Store(platform.dataDir) }
+    val state: AppState by lazy { AppState(platform, store) }
 
     override fun onCreate() {
         super.onCreate()
@@ -52,6 +54,7 @@ class TubeApp : Application(), coil3.SingletonImageLoader.Factory {
         CrashTrail.install(this)
         // the one HTTP client (building it reads the system's certificate store) is made here, beside the start-up, not by whoever asks first on the main thread
         Thread({ runCatching { Net.client } }, "net-warm").apply { isDaemon = true }.start()
+        Thread({ runCatching { store } }, "store-warm").apply { isDaemon = true }.start()
     }
 
     /** the picture loader, tuned for this device; Coil asks for it on first use (never made just to be cleared: see onTrimMemory) */

@@ -343,10 +343,13 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 else -> false
             }
         }.getOrDefault(false)
-        if (!ok) return false
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { java.io.File(path).apply { parentFile?.mkdirs() }.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } }.getOrDefault(false)
-        }
+        // M32 F35: the copy has finished here (a cancelled PixelCopy may still write, so only a finished one frees it): a 1080p frame is 8 MB of native memory
+        if (!ok) { bmp.recycle(); return false }
+        return try {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { java.io.File(path).apply { parentFile?.mkdirs() }.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } }.getOrDefault(false)
+            }
+        } finally { bmp.recycle() }
     }
 
     override val canGrabPicture get() = true

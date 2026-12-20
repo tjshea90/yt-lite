@@ -140,12 +140,14 @@ fun HomeScreen(app: AppState) {
         val profile = app.store.settings.value.profile
         var again = false
         try {
-            val skip = if (more) HomeCache.items.map { it.id }.toSet() else emptySet()
+            // M32 F33: one id set per page (the add below was a list scan per new video), and Home stops growing at 500
+            val skip: HashSet<String> = if (more) HomeCache.items.mapTo(HashSet()) { it.id } else HashSet()
+            if (more && skip.size >= 500) return
             val got = if (discover) app.rec.discover(40, skip) else app.rec.home(40, skip)
             if (discover != app.discover || profile != app.store.settings.value.profile) { again = !more; return }
             val waited = asked
             if (!more) asked = false
-            if (more) HomeCache.items.addAll(got.filter { g -> HomeCache.items.none { it.id == g.id } })
+            if (more) HomeCache.items.addAll(got.filter { skip.add(it.id) })
             else if (auto && !waited && touched && HomeCache.items.isNotEmpty()) HomeCache.pending = got.distinctBy { it.id }
             else swapIn(got)
             HomeCache.at = Sys.nowMs()
