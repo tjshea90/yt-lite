@@ -170,12 +170,15 @@ object Account {
     /** true when the vault kept [value]; false when it could not, or did not answer in time (the sign-in then lasts until the app closes) */
     private suspend fun keep(value: String): Boolean {
         val v = vault ?: return false
+        val gen = generation.get()
         val job = scope.async { runCatching { v.save(value) }.getOrDefault(false) }
         val done = withTimeoutOrNull(vaultPatienceMs) { job.await() }
         if (done == null) {
             note("the vault did not answer within $vaultPatienceMs ms: this sign-in lasts until the app closes")
-            // slow, not stuck: when it does finish, the flag follows
-            scope.launch { if (runCatching { job.await() }.getOrDefault(false)) kept = true }
+            // slow, not stuck: when it does finish, the flag follows. M32 F7: a sign-out meanwhile wins: what it wrote late is deleted
+            scope.launch {
+                if (runCatching { job.await() }.getOrDefault(false)) { if (gen == generation.get()) kept = true else runCatching { v.save(null) } }
+            }
         }
         return done ?: false
     }
