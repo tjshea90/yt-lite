@@ -576,7 +576,7 @@ private fun SettingsRows(
         }
         r.row("music", tr("Lyrics") + " lyrics lrclib") {
             Column {
-                Note(tr("Lyrics are looked for on YouTube Music first (only the song's video id is sent), and only when you open the lyrics."))
+                Note(tr("Lyrics are looked for on YouTube Music first (only the song's video id is sent). Nothing is asked until you open lyrics; once you have, the next songs' are looked up too."))
             }
         }
         r.row("music", tr("Clear music history") + " recent") {

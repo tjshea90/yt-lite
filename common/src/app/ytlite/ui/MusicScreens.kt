@@ -656,8 +656,9 @@ private val lyricsCache = object : LinkedHashMap<String, Lyrics.Found?>(16, 0.75
 /** switching LRCLIB on or off asks again, so the switch shows at once */
 private fun lyricsKey(app: AppState, s: Song) = if (app.store.settings.value.lyricsLrclib) s.id + "+" else s.id
 /** one lookup; a cancelled one (the song changed meanwhile) is not "none there", so it isn't remembered as that */
-private suspend fun lyricsOf(app: AppState, s: Song): Lyrics.Found? =
-    try { Lyrics.find(s, app.store.settings.value.lyricsLrclib) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+/** M32 F49: a lookup that failed (offline) is not kept as "none" for the session: it is asked again (and the panel offers Try again) */
+private suspend fun lyricsOf(app: AppState, s: Song): Lyrics.Lookup =
+    try { Lyrics.lookup(s, app.store.settings.value.lyricsLrclib) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { Lyrics.Lookup(null, true) }
 @Composable
 private fun lrclibOn(app: AppState): Boolean = app.store.settings.state.collectAsState().value.lyricsLrclib
 /** lyrics were opened this session: from then on the next songs' are looked up too, for the mini player's line */
@@ -682,7 +683,8 @@ fun MiniLyricLine(app: AppState, s: Song, fallback: String, modifier: Modifier =
     val lrclibOn = lrclibOn(app)
     LaunchedEffect(s.id, lyricsWanted, lrclibOn) {
         if (!lyricsWanted || lyricsCache.containsKey(lyricsKey(app, s))) return@LaunchedEffect
-        lyricsCache[lyricsKey(app, s)] = lyricsOf(app, s); lyricsCached++
+        val r = lyricsOf(app, s)
+        if (!r.failed) { lyricsCache[lyricsKey(app, s)] = r.found; lyricsCached++ }
     }
     val f = remember(s.id, lyricsCached, lrclibOn) { lyricsCache[lyricsKey(app, s)]?.takeIf { it.synced } }
     val st by app.player.state.collectAsState()
@@ -966,7 +968,8 @@ private fun LyricsCard(app: AppState, s: Song, tone: Color, open: () -> Unit) {
     LaunchedEffect(s.id, lrclibOn) {
         lyricsWanted = true
         if (lyricsCache.containsKey(lyricsKey(app, s))) return@LaunchedEffect
-        lyricsCache[lyricsKey(app, s)] = lyricsOf(app, s); lyricsCached++
+        val r = lyricsOf(app, s)
+        if (!r.failed) { lyricsCache[lyricsKey(app, s)] = r.found; lyricsCached++ }
     }
     val f = remember(s.id, lyricsCached, lrclibOn) { lyricsCache[lyricsKey(app, s)] }
     if (f == null || f.lines.isEmpty()) return
@@ -1352,15 +1355,23 @@ private fun LyricsPanel(app: AppState, s: Song, tone: Color? = null) {
     val lrclibOn = lrclibOn(app)
     var found by remember(s.id, lrclibOn) { mutableStateOf(lyricsCache[lyricsKey(app, s)]) }
     var done by remember(s.id, lrclibOn) { mutableStateOf(lyricsCache.containsKey(lyricsKey(app, s))) }
-    LaunchedEffect(s.id, lrclibOn) {
+    var failed by remember(s.id, lrclibOn) { mutableStateOf(false) }
+    var attempt by remember(s.id, lrclibOn) { mutableStateOf(0) }
+    LaunchedEffect(s.id, lrclibOn, attempt) {
         lyricsWanted = true
         if (done) return@LaunchedEffect
-        val f = lyricsOf(app, s)
-        lyricsCache[lyricsKey(app, s)] = f; lyricsCached++
-        found = f; done = true
+        failed = false
+        val r = lyricsOf(app, s)
+        if (r.failed) { failed = true; return@LaunchedEffect }
+        lyricsCache[lyricsKey(app, s)] = r.found; lyricsCached++
+        found = r.found; done = true
     }
     val f = found
     when {
+        failed -> Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(tr("Couldn't load the lyrics"), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            TextButton(onClick = { attempt++ }, Modifier.padding(top = 6.dp)) { Text(tr("Try again")) }
+        }
         !done -> Busy(Modifier.fillMaxWidth().padding(32.dp))
         f == null || f.lines.isEmpty() -> Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(tr("No lyrics found for this song"), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)

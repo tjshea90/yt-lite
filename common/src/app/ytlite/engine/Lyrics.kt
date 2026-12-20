@@ -1,6 +1,8 @@
 package app.ytlite.engine
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 
 /**
@@ -36,22 +38,33 @@ object Lyrics {
      * null: none found (or no connection). [lrclib] false asks YouTube Music only; what LRCLIB gave earlier this
      * session is then not shown either.
      */
-    suspend fun find(s: Song, lrclib: Boolean = true): Found? {
-        cache[s.id]?.takeIf { lrclib || it.youTube }?.let { return it }
-        if (isMissing(s.id, lrclib)) return null
+    suspend fun find(s: Song, lrclib: Boolean = true): Found? = lookup(s, lrclib).found
+
+    /** M32 F49: what [find] found, and whether a request failed with nothing found ([failed]: "couldn't load", not "none there") */
+    data class Lookup(val found: Found?, val failed: Boolean)
+
+    suspend fun lookup(s: Song, lrclib: Boolean = true): Lookup {
+        cache[s.id]?.takeIf { lrclib || it.youTube }?.let { return Lookup(it, false) }
+        if (isMissing(s.id, lrclib)) return Lookup(null, false)
+        val (f, failed) = ask(s, lrclib)
+        return Lookup(f, failed && f == null)
+    }
+
+    // (the caches above stay on the caller's thread; only the requests and the tree walks are on Dispatchers.Default: M32 F28)
+    private suspend fun ask(s: Song, lrclib: Boolean): Pair<Found?, Boolean> {
         // a failed request (offline) is asked again next time; "none there" is remembered
         var failed = false
         // YouTube Music's own first: asked for by video id, so they can't belong to another song.
         // Its plain text (no times) only if LRCLIB has nothing better
-        val yt = try { youTube(s.id) } catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true; null }
-        if (yt != null && (yt.synced || !lrclib)) return keep(s.id, yt)
+        val yt = try { withContext(Dispatchers.Default) { youTube(s.id) } } catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true; null }
+        if (yt != null && (yt.synced || !lrclib)) return keep(s.id, yt) to failed
         if (lrclib) {
-            val l = try { lrclib(s) } catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true; null }
-            if (l != null && (l.synced || yt == null)) return keep(s.id, l)
+            val l = try { withContext(Dispatchers.Default) { lrclib(s) } } catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true; null }
+            if (l != null && (l.synced || yt == null)) return keep(s.id, l) to failed
         }
-        if (yt != null) return keep(s.id, yt)
+        if (yt != null) return keep(s.id, yt) to failed
         if (!failed) miss(s.id, lrclib)
-        return null
+        return null to failed
     }
 
     /** LRCLIB's lyrics for the song, null when it has none; a request that fails throws (asked again next time) */
