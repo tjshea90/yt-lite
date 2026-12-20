@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
@@ -96,8 +97,11 @@ class QuickSolver(private val context: Context) : JsSolver {
     /** the engine with the solver's scripts in it; made at first use, and again after it was given back; null when QuickJS can't run here */
     private suspend fun engine(): QuickJs? {
         engine?.let { return it }
-        val q = try { QuickJs.create(thread) } catch (e: Throwable) { return null }    // no library for this processor, or it would not start
-        return try {
+        // M32 F17: quickjs-kt 1.0.5 runs evaluate() on the CALLER's thread (the dispatcher given to create() is only for async callbacks):
+        // every engine call is put on [thread] here, the 24 MB stack the 16 MB JS stack limit needs, never the main thread or a 1 MB pool thread.
+        // 1.0.5 cannot interrupt a native eval: a timeout leaves this thread busy and the next call waits behind it.
+        val q = try { withContext(thread) { QuickJs.create(thread) } } catch (e: CancellationException) { throw e } catch (e: Throwable) { return null }    // no library for this processor, or it would not start
+        return try { withContext(thread) {
             q.memoryLimit = MEMORY
             q.maxStackSize = STACK_JS
             q.function("__cacheSet") { a ->
@@ -112,19 +116,20 @@ class QuickSolver(private val context: Context) : JsSolver {
             q.evaluate<Any?>(src, "solver.js", false)
             engine = q
             q
-        } catch (e: CancellationException) {
-            runCatching { q.close() }
+        } } catch (e: CancellationException) {
+            withContext(NonCancellable + thread) { runCatching { q.close() } }
             throw e
         } catch (e: Throwable) {
-            runCatching { q.close() }
+            withContext(thread) { runCatching { q.close() } }
             null
         }
     }
 
-    private fun drop() {
-        runCatching { engine?.close() }
+    private suspend fun drop() {
+        val e = engine
         engine = null
         playerLoaded = false
+        if (e != null) withContext(NonCancellable + thread) { runCatching { e.close() } }
     }
 
     /** the engine is given back after [IDLE_MS] without use */
@@ -145,7 +150,7 @@ class QuickSolver(private val context: Context) : JsSolver {
             "__thLoad(" + (player?.let { JsonPrimitive(it).toString() } ?: "null") + "," + (pre?.let { JsonPrimitive(it).toString() } ?: "null") + ")"
         }
         return try {
-            val r = withTimeoutOrNull(LOAD_MS) { q.evaluate<Any?>(code, "load.js", false) }
+            val r = withTimeoutOrNull(LOAD_MS) { withContext(thread) { q.evaluate<Any?>(code, "load.js", false) } }
             (((r as? Number)?.toInt() ?: 0) and 1) != 0
         } catch (e: CancellationException) {
             throw e
@@ -183,7 +188,7 @@ class QuickSolver(private val context: Context) : JsSolver {
         touch()
         val code = "__thSolve(${JsonArray(n.map { JsonPrimitive(it) })},${JsonArray(sig.map { JsonPrimitive(it) })})"
         val r = try {
-            withTimeoutOrNull(SOLVE_MS) { q.evaluate<Any?>(code, "solve.js", false) } as? String
+            withTimeoutOrNull(SOLVE_MS) { withContext(thread) { q.evaluate<Any?>(code, "solve.js", false) } } as? String
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
