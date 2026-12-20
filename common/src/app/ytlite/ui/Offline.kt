@@ -258,6 +258,7 @@ fun DownloadsScreen(app: AppState) {
             // where the files are, and a button to keep them somewhere else (the system's folder picker)
             DownloadFolder(app)
             SmartDownloadsCard(app, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            AutoSavedChannels(app)
             if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp))
         }
@@ -280,6 +281,28 @@ fun DownloadsScreen(app: AppState) {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 16.dp, bottom = 6.dp),
             )
+        }
+    }
+}
+
+/** M32 F53: the channels whose new videos are saved by themselves, in one place (each was only seen on its own page), each can be stopped here */
+@Composable
+private fun AutoSavedChannels(app: AppState) {
+    if (!app.platform.canDownload) return
+    val auto = app.store.settings.state.collectAsState().value.autoSave
+    if (auto.isEmpty()) return
+    val subs = app.store.lib.state.collectAsState().value.subs
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Text(tr("Saved automatically from channels"), style = MaterialTheme.typography.titleSmall)
+        Text(tr("New videos from these channels download by themselves on Wi-Fi, in the download quality from Settings."),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        for (cid in auto.keys.sortedBy { (subs[it]?.name ?: it).lowercase() }) {
+            val name = subs[cid]?.name ?: tr("A channel")
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).clickable { app.go(Screen.Channel(cid, subs[cid]?.name ?: "")) }.padding(vertical = 10.dp))
+                TextButton(onClick = { app.setAutoSave(cid, false); app.toast(tr("New videos won't be saved anymore")) }) { Text(tr("Stop")) }
+            }
         }
     }
 }
