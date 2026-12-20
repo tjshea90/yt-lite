@@ -282,14 +282,16 @@ fun AppState.bellShown(): Boolean {
 @Composable
 fun NotifBell(app: AppState) {
     val set by app.store.settings.state.collectAsState()
-    var tick by remember { mutableIntStateOf(0) }
+    // M32 F31: counted again when the feed was fetched (by anyone) or what it reads changed, not every 3 minutes (no polling)
+    val rev by app.feed.revision.collectAsState()
+    val subs = app.store.lib.state.collectAsState().value.subs
+    val hidden = app.store.taste.state.collectAsState().value.hiddenVideos
     LaunchedEffect(Unit) {
         delay(8000)
-        if (app.feed.cached().isEmpty()) runCatching { app.feed.all() }
-        while (true) { tick++; delay(180_000) }
+        if (app.feed.cached().isEmpty() && !app.feed.busy) runCatching { app.feed.all() }
     }
     val seen = remember(set.notifSeen) { app.notifSeen() }
-    val n = remember(tick, seen) { app.notifItems(app.feed.cached()).count { it.publishedAt > seen } }
+    val n = remember(rev, seen, set.bellMuted, subs, hidden) { app.notifItems(app.feed.cached()).count { it.publishedAt > seen } }
     Box {
         IconButton(onClick = { app.go(Screen.Notifications) }) {
             Icon(if (n > 0) Sym.Notifications.fill else Sym.Notifications.outline, tr("Notifications"))
@@ -321,16 +323,19 @@ fun NotificationsScreen(app: AppState) {
     var loading by remember { mutableStateOf(items.isEmpty()) }
     var failed by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
+    /** M32 F25: the page showed what there is (a list, or a load that worked and found nothing): only then does leaving mark it read */
+    var shownOnce by remember { mutableStateOf(items.isNotEmpty()) }
     LaunchedEffect(reload) {
         loading = items.isEmpty()
         failed = false
         runCatching { app.feed.all(force = reload > 0) }
-            .onSuccess { items = app.notifItems(it) }
-            .onFailure { failed = items.isEmpty() }
+            .onSuccess { items = app.notifItems(it); failed = items.isEmpty() && app.feed.failed > 0 }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; failed = items.isEmpty() }
         loading = false
+        if (!failed) shownOnce = true
     }
-    // whatever was on the page when it is left is read now
-    DisposableEffect(Unit) { onDispose { app.store.settings.update { it.copy(notifSeen = nowSec()) } } }
+    // whatever was on the page when it is left is read now (not after a load that failed, or a page left while it loaded)
+    DisposableEffect(Unit) { onDispose { if (shownOnce) app.store.settings.update { it.copy(notifSeen = nowSec()) } } }
     var read by remember { mutableStateOf(false) }
     val (fresh, older) = items.partition { !read && it.publishedAt > seen }
     val c = MaterialTheme.colorScheme
