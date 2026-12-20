@@ -613,7 +613,7 @@ class Playback(private val app: AppState) {
         var l = list
         var i = at.coerceIn(0, list.size - 1)
         // M32 F13: only the song at [i] is taken out (List.minus took every copy of an equal song away)
-        if (shuffled) { val first = l[i]; val at = i; l = listOf(first) + l.filterIndexed { j, _ -> j != at }.shuffled(); i = 0 }
+        if (shuffled) { l = shuffledFrom(l, i); i = 0 }
         // M32 F13: a radio still asking for the queue that was replaced adds nothing to this one
         queueGen++; radioJob?.cancel()
         music = true; songs = l; songAt = i; this.radio = radio; shuffle = shuffled
@@ -760,3 +760,7 @@ fun heightCap(s: Stream, q: Int): Int {
     val f = s.video.filter { it.width > 0 && it.height > it.width }.maxByOrNull { it.height } ?: return q
     return q * f.height / f.width
 }
+
+/** M32 F13: the song at [i] first, then every OTHER entry in a random order (a song that is in the list twice keeps its second copy) */
+internal fun <T> shuffledFrom(list: List<T>, i: Int, rnd: kotlin.random.Random = kotlin.random.Random): List<T> =
+    listOf(list[i]) + list.filterIndexed { j, _ -> j != i }.shuffled(rnd)

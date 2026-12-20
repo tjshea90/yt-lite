@@ -80,7 +80,7 @@ class Offline(private val app: AppState) {
         if (!to.isDirectory && !to.mkdirs() || !to.canWrite()) return@withContext false
         val ids = index.value.items.keys.filter { File(from, it).exists() }
         // M32 F3: a folder already there under a video's name is never written over or deleted (it is not ours to touch)
-        if (ids.any { File(to, it).exists() }) { moveError = tr("A folder with that name is already there"); return@withContext false }
+        if (takenIn(ids, to).isNotEmpty()) { moveError = tr("A folder with that name is already there"); return@withContext false }
         moving = true
         try {
             val moved = ArrayList<String>()
@@ -412,6 +412,9 @@ class Offline(private val app: AppState) {
 
     companion object {
         private const val CHUNK = 10L shl 20
+
+        /** M32 F3: the videos of [ids] that already have a folder of that name in [to] (a move never writes over those) */
+        internal fun takenIn(ids: Collection<String>, to: File): List<String> = ids.filter { File(to, it).exists() }
 
         /** the short side: a portrait video's height is its long side */
         private fun size(f: Format) = if (f.width > 0) minOf(f.width, f.height) else f.height

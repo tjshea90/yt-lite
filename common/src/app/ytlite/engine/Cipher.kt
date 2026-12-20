@@ -76,6 +76,8 @@ object Cipher {
     private const val RETRY_S = 20 * 60L
     /** where the player's id and script come from; the tests point it at a local server */
     internal var origin = "https://www.youtube.com"
+    /** tests: the last check [sec] seconds earlier than it was */
+    internal fun ageCheckForTest(sec: Long) { checkedAt -= sec }
     internal fun resetForTest(s: JsSolver?) { solver = s; player = null; sts = 0; checkedAt = 0; failedAt = 0; quickSts = 0; quickAt = 0 }
     private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
 
