@@ -1,0 +1,56 @@
+// Speed profile (docs in tools/SpeedProfile.java): every release build carries a profile of the WHOLE app, made from its final dex files, so
+// Android turns the app into machine code while it installs instead of interpreting it until it has warmed up.
+//   assets/art-profile/baseline.prof   Android 14+ reads it by itself at every install (the phone)
+//   assets/speed/primary.prof          Android 9 to 11: SpeedUp hands it over right after an update (the tablet)
+// Applied from the app module's build file. No library is added to the app. The build fails if the profile does not cover the whole app;
+// the release workflow checks the finished APK once more with: java tools/SpeedProfile.java check APP.apk
+
+abstract class SpeedProfileTask extends DefaultTask {
+    @InputFiles @PathSensitive(PathSensitivity.RELATIVE)
+    abstract ConfigurableFileCollection getDexDirs()
+
+    @InputFiles @PathSensitive(PathSensitivity.NONE)
+    abstract ConfigurableFileCollection getRules()
+
+    @InputFile @PathSensitive(PathSensitivity.NONE)
+    abstract RegularFileProperty getTool()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOut()
+
+    @Inject
+    abstract ExecOperations getExecOps()
+
+    @TaskAction
+    void make() {
+        def dex = dexDirs.asFileTree.files.findAll { it.name ==~ /classes\d*\.dex/ }
+        if (dex.isEmpty()) {
+            throw new GradleException("speed profile: no classes.dex in ${dexDirs.files}")
+        }
+        if (dex.collect { it.parentFile }.unique().size() > 1) {
+            throw new GradleException("speed profile: the final dex files are in more than one folder: ${dex}")
+        }
+        def dir = out.get().asFile
+        dir.deleteDir()
+        dir.mkdirs()
+        def args = [new File(System.getProperty('java.home'), 'bin/java').path, tool.get().asFile.path, 'make', dir.path]
+        rules.files.findAll { it.isFile() }.each { args += ['--rules', it.path] }
+        args += dex.collect { it.path }
+        execOps.exec { it.commandLine(args) }
+    }
+}
+
+def components = project.extensions.getByName('androidComponents')
+components.onVariants(components.selector().withBuildType('release')) { variant ->
+    def name = variant.name.capitalize()
+    // The Android plugin's own profile step knows the final dex files (after R8, when it runs) and the start-up rules renamed to match them.
+    def art = project.provider { project.tasks.getByName("compile${name}ArtProfile") }
+    def task = project.tasks.register("speedProfile${name}", SpeedProfileTask) { t ->
+        t.dexDirs.from(art.map { it.dexFolders })
+        if (project.file('src/main/baseline-prof.txt').isFile()) {
+            t.rules.from(art.map { it.mergedArtProfile })
+        }
+        t.tool.set(project.rootProject.file('tools/SpeedProfile.java'))
+    }
+    variant.sources.assets.addGeneratedSourceDirectory(task) { it.out }
+}

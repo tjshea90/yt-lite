@@ -155,6 +155,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(navigationBarStyle = androidx.activity.SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         super.onCreate(savedInstanceState)
+        SpeedUp.later(this, null) // a first install; nothing to do once this version is compiled
         tube.platform.activity = this
         if (Build.VERSION.SDK_INT >= 31) lifecycleScope.launch {
             // the window's "go small on Home" follows what plays: a video yes, music (only sound) no

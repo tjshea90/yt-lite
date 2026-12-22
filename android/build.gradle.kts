@@ -129,3 +129,6 @@ dependencies {
     // QuickJS: runs the link solver where the system WebView is too old for its script (QuickSolver); armeabi-v7a library 0.6 MB
     implementation("io.github.dokar3:quickjs-kt:1.0.5")
 }
+
+// Speed profile: Android turns the whole app into machine code when it is installed (see the script and tools/SpeedProfile.java); no library is added.
+apply(from = rootProject.file("gradle/speed-profile.gradle"))
