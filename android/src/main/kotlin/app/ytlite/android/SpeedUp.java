@@ -174,12 +174,47 @@ final class SpeedUp {
 
     /** After {@link #afterUpdate}: nobody has used this process yet, no screen of the app and no lasting service (an open receiver does not count). */
     static boolean unused() {
-        ActivityManager.RunningAppProcessInfo i = new ActivityManager.RunningAppProcessInfo();
-        ActivityManager.getMyMemoryState(i);
-        return !opened && i.importance >= ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE;
+        return !opened && importance() >= ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE;
     }
 
-    private static final class Screens implements Application.ActivityLifecycleCallbacks {
+    private static int importance() {
+        ActivityManager.RunningAppProcessInfo i = new ActivityManager.RunningAppProcessInfo();
+        ActivityManager.getMyMemoryState(i);
+        return i.importance;
+    }
+
+    /**
+     * Compiled while the app was in use: its process still runs the slow code. Once every screen has been closed for a minute and Android counts
+     * the process as cached (no screen, no service, nothing playing: Android itself may end it at any moment), it ends, so that the next start is
+     * the fast one. Happens at most once per install.
+     */
+    static void endWhenCached(Context c) {
+        if (!(c.getApplicationContext() instanceof Application)) {
+            return;
+        }
+        Handler main = new Handler(Looper.getMainLooper());
+        Runnable check = () -> {
+            if (importance() >= ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED) {
+                Log.i(TAG, "fresh start with the compiled code");
+                Process.killProcess(Process.myPid());
+            }
+        };
+        main.post(() -> {
+            ((Application) c.getApplicationContext()).registerActivityLifecycleCallbacks(new Screens() {
+                @Override public void onActivityStarted(Activity a) {
+                    main.removeCallbacks(check);
+                }
+
+                @Override public void onActivityStopped(Activity a) {
+                    main.removeCallbacks(check);
+                    main.postDelayed(check, 60_000L);
+                }
+            });
+            main.postDelayed(check, 60_000L); // the screens may be closed already
+        });
+    }
+
+    private static class Screens implements Application.ActivityLifecycleCallbacks {
         @Override public void onActivityCreated(Activity a, Bundle b) { opened = true; }
         @Override public void onActivityStarted(Activity a) { opened = true; }
         @Override public void onActivityResumed(Activity a) { }
