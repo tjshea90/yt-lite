@@ -702,7 +702,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
         rank(cands.filter { it.v.id !in seen }, n, skip, t, emptyMap(), shorts = true)
     }
 
-    private fun rank(
+    internal fun rank(
         items: List<Cand>, n: Int, skip: Set<String>, t: Taste, hist: Map<String, Meta>, shorts: Boolean, personal: Boolean = true,
     ): List<Video> {
         val lib = store.lib.value
