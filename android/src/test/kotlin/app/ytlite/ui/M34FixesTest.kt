@@ -22,8 +22,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import mockwebserver3.MockResponse
-import mockwebserver3.MockWebServer
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import okio.Path.Companion.toOkioPath
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -129,9 +129,9 @@ class M34FixesTest {
             assertEquals(0, server.requestCount)
             assertTrue(part.isFile); assertFalse(out.exists())
             part.writeText("0123")
-            server.enqueue(MockResponse.Builder().code(206).setHeader("Content-Range", "bytes 4-9/10").body("456789").build())
+            server.enqueue(MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 4-9/10").setBody("456789"))
             assertEquals(10L, Offline.fetch("abcdefghijk", f, out, keepPart = true) {})
-            assertEquals("bytes=4-9", server.takeRequest().headers["Range"])
+            assertEquals("bytes=4-9", server.takeRequest().getHeader("Range"))
             assertEquals("0123456789", part.readText())
             // without keepPart (a song): the finished file, as before
             Offline.fetch("abcdefghijk", f, out) {}
@@ -139,7 +139,7 @@ class M34FixesTest {
             // a part of another size is nothing to carry on from
             part.writeText("0123456789ABC")
             assertEquals(0L, Offline.have(f, part))
-        } finally { server.close() }
+        } finally { server.shutdown() }
     }
 
     // ---- F20: the two inputs may go as soon as the joined file is whole, before the index is written

@@ -469,7 +469,7 @@ object Kinds {
     }
 }
 
-private data class Cand(val v: Video, val src: String, val tag: String? = null)
+internal data class Cand(val v: Video, val src: String, val tag: String? = null)
 
 class Recommender(private val store: Store, private val feed: Feed) {
     private val pools = Sys.concurrentMap<String, Pair<Long, List<Cand>>>()
