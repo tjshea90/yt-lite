@@ -384,7 +384,10 @@ internal class GlPicture(private val dir: File, private val onFailed: (GlPicture
         if (EGL14.eglSwapBuffers(dpy, w)) {
             stats.redraw()
             // the call came back: the first draw into a window did not stop the app (a GL error is still looked at on the first picture of the video)
-            if (!firstDone && GLES20.glGetError() == GLES20.GL_NO_ERROR) firstDone = true
+            if (!firstDone && GLES20.glGetError() == GLES20.GL_NO_ERROR) {
+                firstDone = true
+                runCatching { File(dir, STRIKE).delete() }      // M34 F17: as after a first picture in onFrame()
+            }
             disarm()
         } else { disarm(); onSwapFailed() }
     }

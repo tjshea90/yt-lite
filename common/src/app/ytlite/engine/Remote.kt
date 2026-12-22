@@ -18,8 +18,16 @@ object Remote {
     /** where the last good client list is kept; set by the app */
     @Volatile var clientsFile: okio.Path? = null
 
-    /** the list saved by an earlier check, if any; called once at start */
-    fun restoreClients() {
+    /** this app's version; set by the app, kept beside the list ([versionFile]) */
+    @Volatile var appVersion = ""
+    private val versionFile: okio.Path? get() = clientsFile?.let { f -> f.parent?.div("clients.ver") }
+
+    /**
+     * the list saved by an earlier check, if any; called once at start. M34 F15: [sameVersion] (the checks are off, so it is never refreshed):
+     * only a list this very version saved: an older one would hide the newer one built into an update
+     */
+    fun restoreClients(sameVersion: Boolean = false) {
+        if (sameVersion && runCatching { versionFile?.readTextOrNull() }.getOrNull() != appVersion) return
         runCatching { clientsFile?.readTextOrNull()?.let(::clients) }.getOrNull()?.let { Clients.PLAYERS = it }
     }
 
@@ -28,7 +36,7 @@ object Remote {
         val text = runCatching { Net.get(CLIENTS_URL) }.getOrNull() ?: return false
         val list = runCatching { clients(text) }.getOrNull() ?: return false
         Clients.PLAYERS = list
-        runCatching { clientsFile?.writeText(text) }
+        runCatching { clientsFile?.writeText(text); versionFile?.writeText(appVersion) }
         return true
     }
 

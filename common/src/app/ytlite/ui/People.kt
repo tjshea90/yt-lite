@@ -129,7 +129,7 @@ fun SetPinDialog(app: AppState, close: () -> Unit) {
 
 /** a name for someone new; the first time, a name for the person whose library is here already too */
 @Composable
-fun AddPersonDialog(app: AppState, close: () -> Unit) {
+fun AddPersonDialog(app: AppState, onAdded: () -> Unit = {}, close: () -> Unit) {
     val p = app.store.people.value
     var name by remember { mutableStateOf("") }
     var first by remember { mutableStateOf(p.firstName) }
@@ -151,6 +151,7 @@ fun AddPersonDialog(app: AppState, close: () -> Unit) {
             TextButton(enabled = name.isNotBlank(), onClick = {
                 if (p.names.isEmpty()) app.store.people.update { it.copy(firstName = first.trim()) }
                 val id = app.store.addPerson(name.trim())
+                onAdded()
                 close()
                 val n = name.trim()
                 app.scope.launch { if (app.switchPerson(id)) app.toast(tr("Now using the app: {n}").replace("{n}", n)) }
@@ -185,7 +186,7 @@ internal fun WhoIsWatching(app: AppState, people: People) {
         }
     }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
-    if (adding) AddPersonDialog(app) { adding = false; if (app.store.people.value.names.isNotEmpty()) app.whoAsked = true }
+    if (adding) AddPersonDialog(app, onAdded = { app.whoAsked = true }) { adding = false }     // M34 F19: Cancel leaves this question open
     PersonSwitch(app, picking, cancel = { picking = null }) { picking = null; app.whoAsked = true }
 }
 

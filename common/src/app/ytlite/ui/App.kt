@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -338,7 +339,8 @@ private fun Shell(app: AppState) {
                     Spacer(Modifier.windowInsetsBottomHeight(androidx.compose.foundation.layout.WindowInsets.navigationBars))
             }
         },
-        snackbarHost = { SnackbarHost(app.snackbar) },
+        // M34 F5: the open video page lies over this one and hid every message; it has a host of its own (below). One at a time
+        snackbarHost = { if (!(sheet && now is Screen.Watch)) SnackbarHost(app.snackbar) },
     ) { pad ->
         Row(Modifier.fillMaxSize().padding(pad).let { if (autoHide) it.nestedScroll(navScroll) else it }) {
             // tablets: the side rail steps aside while watching, so the video gets the room
@@ -498,6 +500,7 @@ private fun Shell(app: AppState) {
         }
     }
     if (sheet && cur !is Screen.Shorts) WatchSheet(app, expanded = now is Screen.Watch, barPx = barPx)
+    if (sheet && now is Screen.Watch) SnackbarHost(app.snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }
 }
 
@@ -655,6 +658,8 @@ private fun FullscreenWatch(app: AppState) {
                 }
             }
         }
+        // M34 F5: messages in full screen too (speed, A-B repeat, "Screen locked"), above the seek bar
+        SnackbarHost(app.snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp))
     }
 }
 
@@ -767,7 +772,7 @@ private fun FloatingPlayer(app: AppState, move: (Offset, IntSize) -> Unit) {
                     Text(v.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
                 if (song != null) IconButton(onClick = { app.playback.previous() }) { Icon(Sym.SkipPrevious.fill, tr("Previous")) }
-                IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
+                IconButton(onClick = { app.playback.playPause() }) {
                     Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"))
                 }
                 if (song != null) IconButton(onClick = { app.playback.skipNext() }) { Icon(Sym.SkipNext.fill, tr("Next")) }
@@ -836,7 +841,8 @@ private fun MiniPlayer(app: AppState) {
             else Spacer(Modifier.width(4.dp))
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (song != null) MiniLyricLine(app, song, v.author, color = Color.White.copy(alpha = 0.72f))
+                if (song != null && app.playback.error != null) Text(tr("Couldn't play this song"), style = MaterialTheme.typography.bodySmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                else if (song != null) MiniLyricLine(app, song, v.author, color = Color.White.copy(alpha = 0.72f))
                 else Text(v.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
             if (song != null) {
@@ -845,7 +851,7 @@ private fun MiniPlayer(app: AppState) {
                     Icon(if (liked) Sym.Favorite.fill else Sym.Favorite.outline, tr("Like"), tint = if (liked) Red else Color.White)
                 }
             }
-            IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
+            IconButton(onClick = { app.playback.playPause() }) {
                 Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"))
             }
             if (song == null) IconButton(onClick = { app.playback.close() }) { Icon(Sym.Close.fill, tr("Close")) }

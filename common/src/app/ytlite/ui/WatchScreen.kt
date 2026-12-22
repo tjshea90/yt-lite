@@ -800,7 +800,7 @@ private fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.d
                         (tr("Move up") to { pb.moveInQueue(v, at - 1) }).takeIf { at > 0 },
                         (tr("Move down") to { pb.moveInQueue(v, at + 1) }).takeIf { at < queue.lastIndex },
                         tr("Remove from queue") to { pb.unqueue(v) },
-                    ), thumbWidth = minOf(thumb, 168.dp)) { pb.open(v, queue.dropWhile { it.id != v.id }.drop(1)); app.stack[app.stack.size - 1] = Screen.Watch(v.id) }
+                    ), thumbWidth = minOf(thumb, 168.dp)) { pb.openFromQueue(v); app.stack[app.stack.size - 1] = Screen.Watch(v.id) }
                 }
                 if (queue.size > 1) Icon(Sym.DragHandle.outline, tr("Move up") + " / " + tr("Move down"), tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(44.dp).padding(10.dp).pointerInput(v.id, at, queue.size) {

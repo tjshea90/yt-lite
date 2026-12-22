@@ -631,14 +631,7 @@ private fun idOf(x: Any?): Any? = (x as? Item)?.id ?: (x as? app.ytlite.engine.C
 @Composable
 fun <T> AutoLoad(pager: Pager<T>, enabled: Boolean, max: Int) {
     LaunchedEffect(pager, enabled) {
-        if (!enabled) return@LaunchedEffect
-        while (pager.next != null && pager.items.size < max) {
-            androidx.compose.runtime.snapshotFlow { pager.started && !pager.loading }.first { it }
-            if (pager.next == null || pager.items.size >= max) break
-            val t = pager.next; val n = pager.items.size
-            pager.loadMore()
-            if (pager.next == t && pager.items.size == n) break       // no progress (a failure): the next scroll asks again
-        }
+        if (enabled) pager.keepLoading(max)
     }
 }
 
@@ -692,10 +685,29 @@ class Pager<T>(private val first: suspend () -> Page<T>, private val more: suspe
     /** M32 F51: every page up to [max] items (a whole playlist for Save / Play all); stops at the end, at [max], or when a page adds nothing */
     suspend fun loadAll(max: Int) {
         if (!started) load()
-        while (next != null && items.size < max) {
+        while (true) {
+            // M34 F2: a page already asked for (a scroll, the automatic loading) lands first: loadMore() does nothing meanwhile, which read as "no more"
+            snapshotFlow { loading }.first { !it }
+            if (next == null || items.size >= max) break
+            if (loading) continue
             val t = next; val n = items.size
             loadMore()
-            if (next == t && items.size == n) break
+            if (next == t && items.size == n) break       // the page failed: what there is
+        }
+    }
+
+    /**
+     * [AutoLoad]'s loop: pages by themselves up to [max] items. M34 F3: it waits for the first page too (while that was on its way [next] is null,
+     * and the loop ended there for good), and on a list that has ended it only sleeps until the screen goes.
+     */
+    suspend fun keepLoading(max: Int) {
+        while (items.size < max) {
+            snapshotFlow { !loading && next != null }.first { it }
+            if (items.size >= max) break
+            if (loading) continue
+            val t = next; val n = items.size
+            loadMore()
+            if (next == t && items.size == n) break       // no progress (a failure): the next scroll asks again
         }
     }
 }

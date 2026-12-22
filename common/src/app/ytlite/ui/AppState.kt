@@ -77,7 +77,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         // the YouTube visitor identity is kept with the app's data (never in backups or exports)
         InnerTube.identityFile = platform.dataDir / "identity.json"
         Remote.clientsFile = platform.dataDir / "clients.json"
-        Remote.restoreClients()
+        Remote.appVersion = platform.version
+        Remote.restoreClients(sameVersion = !store.settings.value.checkUpdates)
         // the scroll boost: the processor's clock stays up while a list is being scrolled (one hook for the whole app: the first window sets it);
         // letting go is always passed on, so a switch turned off in the middle of a scroll cannot leave it up
         if (parent == null) ScrollGate.onMoving = { on -> if (!on || scrollBoostOn()) platform.boostCpu(on) }

@@ -176,6 +176,8 @@ data class Settings(
     val smartCount: Int = 5,
     /** the downloads smart downloads made itself (the only ones it ever takes away) */
     val smartIds: List<String> = emptyList(),
+    /** downloads you removed or cancelled, the latest last: automatic downloads don't bring them back (M34 F8) */
+    val removedDownloads: List<String> = emptyList(),
     /** with groups: Subscriptions shows only the groups' tabs, not the feed of every channel */
     val subsHideAll: Boolean = false,
     /** the tab Subscriptions opens on: a group's name, "" = all */

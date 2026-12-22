@@ -1127,6 +1127,9 @@ internal fun Track(
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val active = hover || held != null
     val shown = held ?: value
+    // M34 F6: the gesture below starts once and keeps running: it calls what the bar is given NOW (it kept the first video's length)
+    val dragNow by androidx.compose.runtime.rememberUpdatedState(onDrag)
+    val doneNow by androidx.compose.runtime.rememberUpdatedState(onDone)
     BoxWithConstraints(
         modifier.height(24.dp)
             .semantics {
@@ -1155,7 +1158,7 @@ internal fun Track(
                     val down = awaitFirstDown()
                     down.consume()
                     var f = at(down.position.x)
-                    held = f; onDrag(f)
+                    held = f; dragNow(f)
                     if (down.type == androidx.compose.ui.input.pointer.PointerType.Touch) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate)
                     while (true) {
                         val e = awaitPointerEvent()
@@ -1163,10 +1166,10 @@ internal fun Track(
                         if (!c.pressed) break
                         c.consume()
                         f = at(c.position.x)
-                        held = f; onDrag(f)
+                        held = f; dragNow(f)
                     }
                     held = null
-                    onDone(f)
+                    doneNow(f)
                 }
             },
         contentAlignment = Alignment.CenterStart,

@@ -30,6 +30,9 @@ fun AppState.setAutoSave(cid: String, on: Boolean) = store.settings.update { s -
     else s.copy(autoSave = s.autoSave - cid)
 }
 
+/** M34 F8: [id] was removed or cancelled by hand: the newest 300 are remembered */
+internal fun app.ytlite.data.Settings.withRemovedDownload(id: String) = copy(removedDownloads = (removedDownloads - id + id).takeLast(300))
+
 /** at the top of the app: the half-hourly look */
 @Composable
 fun AutoSaveRunner(app: AppState) {
@@ -51,9 +54,11 @@ private suspend fun autoSaveOnce(app: AppState) {
     for ((cid, since) in s.autoSave) {
         val fresh = runCatching { app.feed.channel(cid, 1800) }.getOrNull() ?: continue
         // M32 F4: switched off for this channel (or quality changed) while its videos were asked for
-        if (cid !in app.store.settings.value.autoSave || app.platform.metered()) continue
+        val now = app.store.settings.value
+        if (cid !in now.autoSave || app.platform.metered()) continue
         fresh.asSequence()
             .filter { it.publishedAt > since && !it.short && !it.live && !it.members }
+            .filter { it.id !in now.removedDownloads }
             .filter { !app.offline.has(it.id) && !app.offline.downloading(it.id) }
             .sortedBy { it.publishedAt }.take(3)
             .forEach { app.offline.start(it, s.offlineHeight) }

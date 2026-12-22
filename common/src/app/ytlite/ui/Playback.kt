@@ -99,6 +99,9 @@ class Playback(private val app: AppState) {
     var repeat by mutableStateOf(0)
     var shuffle by mutableStateOf(false)
         private set
+    /** M34 F4: songs in a row that could not be played and were passed over by themselves; a run of them ends, see [skipsSong] */
+    private var songFails = 0
+    private var songSkip: Job? = null
     /** the queue comes from a radio and grows by itself near its end */
     private var radio = false
     /** "Watch video" in music: this song with its picture */
@@ -278,6 +281,7 @@ class Playback(private val app: AppState) {
     private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, asSong: Boolean, implicit: Boolean = false) {
         if (upNextJob?.isActive == true && upNext?.id != v.id) cancelUpNext()
         upNext = null
+        songSkip?.cancel(); songSkip = null
         finishCurrent()
         // M32 F11: the video that was playing stops now, not when the new one's stream arrives (or never, if it fails);
         // not between songs (the media notification would flicker) and not for the same video opened again
@@ -338,6 +342,7 @@ class Playback(private val app: AppState) {
                 val s = app.offline.stream(v.id) ?: Streams.get(app.scope, v.id)
                 if (video?.id != v.id) return@launch
                 stream = s
+                songFails = 0
                 // the player response knows the exact title, channel and length
                 video = v.copy(
                     title = s.title.ifEmpty { v.title }, author = s.author.ifEmpty { v.author },
@@ -362,17 +367,40 @@ class Playback(private val app: AppState) {
                     val at = v.id
                     app.scope.launch { delay(4000); if (video?.id == at && error != null && queue.isNotEmpty()) skipNext() }
                 }
+                if (asSong && coroutineContext[kotlinx.coroutines.Job]?.isActive != false) songFailed(v, e.kind)
             } catch (e: Exception) {
                 // a cancellation from inside (a timeout) while this video is still the one wanted is no reason
                 // to show "StandaloneCoroutine was cancelled" (#94)
                 if (e is kotlinx.coroutines.CancellationException && coroutineContext[kotlinx.coroutines.Job]?.isActive == false) throw e
                 error = if (e is kotlinx.coroutines.CancellationException) tr("The server didn't answer") else e.message ?: e.toString()
+                if (asSong) songFailed(v, null)
             } finally {
                 // a job cancelled by the next open (or the same video opened again) ends after that one began:
                 // it leaves the spinner and the error to the job that replaced it
                 if (coroutineContext[kotlinx.coroutines.Job]?.isActive != false) loading = false
             }
         }
+    }
+
+    /**
+     * M34 F4: the song that was asked for can't be played ([error] is set). The one before it stops (it went on under the new title), a message says
+     * why, and one that is unavailable for good gives way to the next song after a moment. stop(), not pause(): a paused player would keep a Play
+     * button (the notification's too) that brings back the wrong song.
+     */
+    private fun songFailed(v: Video, kind: YtError.Kind?) {
+        if (!music || video?.id != v.id) return
+        player.stop()
+        app.toast(error?.ifEmpty { null } ?: tr("Couldn't play this song"))
+        if (!skipsSong(kind, songAt, songs.size, songFails)) return
+        songSkip = app.scope.launch {
+            delay(4000)
+            if (music && video?.id == v.id && error != null) { songFails++; playSongAt(songAt + 1) }
+        }
+    }
+
+    /** the music player's play button: a song that failed has nothing to resume, so it is asked for again */
+    fun playPause() {
+        if (music && error != null) retry() else if (player.state.value.playing) player.pause() else player.play()
     }
 
     /** the same video again from [posMs] on whichever player is in use now (casting started or stopped) */
@@ -482,15 +510,24 @@ class Playback(private val app: AppState) {
             ?: list.firstOrNull { it.lang.substringBefore('-') == want }
             ?: list.firstOrNull { !it.auto } ?: list.firstOrNull()
 
-    fun retry() { video?.let { Streams.forget(it.id); open(it, queue) } }
+    fun retry() { video?.let { Streams.forget(it.id); reopen(null) } }
+
+    /** M34 F13: the same video or song again, with its queue as it was: a feed's queue stays one ([queueImplicit]), and the songs stay */
+    private fun reopen(startSec: Long?) {
+        val v = video ?: return
+        if (music) { val wv = withVideo; openVideo(v, emptyList(), startSec, asSong = true); withVideo = wv }   // (it loads later on this thread)
+        else openVideo(v, queue, startSec, asSong = false, implicit = queueImplicit)
+    }
+
+    /** M34 F13: a row of "Up next" was tapped: the rest of the same queue follows it, of the same kind */
+    fun openFromQueue(v: Video) = open(v, queue.dropWhile { it.id != v.id }.drop(1), implicit = queueImplicit)
 
     /** plays this and the next videos the [method] way ("" the usual order), from where this one is */
     fun playWith(method: String) {
         store.settings.update { it.copy(playMethod = method) }
         YouTube.force = method
         Streams.clear()
-        val v = video ?: return
-        open(v, queue, startSec = player.state.value.positionMs / 1000)
+        reopen(player.state.value.positionMs / 1000)
     }
 
     private fun onEnded() {
@@ -556,6 +593,7 @@ class Playback(private val app: AppState) {
     /** close the video entirely */
     fun close() {
         cancelUpNext()
+        songSkip?.cancel(); songSkip = null
         finishCurrent()
         job?.cancel()
         queueGen++; radioJob?.cancel()
@@ -617,6 +655,7 @@ class Playback(private val app: AppState) {
         // M32 F13: a radio still asking for the queue that was replaced adds nothing to this one
         queueGen++; radioJob?.cancel()
         music = true; songs = l; songAt = i; this.radio = radio; shuffle = shuffled
+        songFails = 0
         playSongAt(i)
         // a single song: its radio follows it
         if (radio && l.size < 3) moreRadio()
@@ -760,6 +799,13 @@ fun heightCap(s: Stream, q: Int): Int {
     val f = s.video.filter { it.width > 0 && it.height > it.width }.maxByOrNull { it.height } ?: return q
     return q * f.height / f.width
 }
+
+/**
+ * M34 F4: whether a song that failed with [kind] gives way to the next one by itself: only one YouTube won't play here at all (an age check,
+ * unavailable), never for a dropped connection or a sign-in check (the next would fail too), and after five in a row it stops (a radio never ends)
+ */
+internal fun skipsSong(kind: YtError.Kind?, at: Int, size: Int, fails: Int): Boolean =
+    (kind == YtError.Kind.AGE || kind == YtError.Kind.UNAVAILABLE) && at + 1 < size && fails < 5
 
 /** M32 F13: the song at [i] first, then every OTHER entry in a random order (a song that is in the list twice keeps its second copy) */
 internal fun <T> shuffledFrom(list: List<T>, i: Int, rnd: kotlin.random.Random = kotlin.random.Random): List<T> =

@@ -336,7 +336,12 @@ class MainActivity : ComponentActivity() {
         if (landscape && state.store.settings.value.rotateFull && !state.fullscreen && state.current is Screen.Watch && state.playback.video != null) {
             state.fullscreen = true; bars(false)
         } else if (!landscape && state.fullscreen && !(full && fullPortrait)) {
-            state.fullscreen = false; bars(!immersive)
+            // M34 F9: all of full screen ends here, as when its button ends it: the tilt sensor, and a brightness set by a swipe on the video
+            // (the direction is not touched: a lock set here could keep the next turn out)
+            state.fullscreen = false; full = false
+            tilt.disable()
+            window.attributes = window.attributes.apply { screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
+            bars(!immersive)
         }
     }
 

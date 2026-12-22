@@ -233,13 +233,14 @@ private class SmartWant(val videos: List<Video>, /** the feed was asked for and 
 private suspend fun smartWanted(app: AppState): SmartWant {
     val lib = app.store.lib.value
     val n = app.store.settings.value.smartCount.coerceIn(1, 50)
+    val removed = app.store.settings.value.removedDownloads.toHashSet()      // M34 F8: taken off the device by hand: not again
     val watched = lib.hist.mapTo(HashSet()) { it.id }
     val out = LinkedHashMap<String, Video>()
     var feedMissing = false
     for (m in lib.wl) {
         if (out.size >= n) break
         val v = m.video()
-        if (v.live || watchedToEnd(lib.pos[v.id])) continue
+        if (v.live || v.id in removed || watchedToEnd(lib.pos[v.id])) continue
         out[v.id] = v
     }
     if (out.size < n && lib.subs.isNotEmpty() && !app.store.settings.value.subsFeedOff) {
@@ -248,7 +249,7 @@ private suspend fun smartWanted(app: AppState): SmartWant {
         feedMissing = feed.isEmpty()
         for (v in feed) {
             if (out.size >= n) break
-            if (v.live || v.short || v.members || v.id in watched || v.publishedAt < since) continue
+            if (v.live || v.short || v.members || v.id in removed || v.id in watched || v.publishedAt < since) continue
             if (v.id !in out) out[v.id] = v
         }
     }
@@ -280,7 +281,7 @@ suspend fun smartPass(app: AppState) {
         // (nothing is taken away while the feed could not be had: every video would look "not wanted")
         if (!wanted.feedMissing) for (id in s.smartIds) {
             if (id in wantIds || app.offline.downloading(id)) continue
-            if (app.offline.has(id)) app.offline.remove(id)
+            if (app.offline.has(id)) app.offline.remove(id, byUser = false)
             removed += id
         }
         val height = minOf(s.offlineHeight, 720)
@@ -315,7 +316,7 @@ fun SmartDownloads(app: AppState) {
 /** turning it off: what it downloaded goes too (your own downloads stay) */
 fun smartOff(app: AppState) {
     val ids = app.store.settings.value.smartIds
-    for (id in ids) if (app.offline.downloading(id)) app.offline.cancel(id) else if (app.offline.has(id)) app.offline.remove(id)
+    for (id in ids) if (app.offline.downloading(id)) app.offline.cancel(id, byUser = false) else if (app.offline.has(id)) app.offline.remove(id, byUser = false)
     app.store.settings.update { it.copy(smartDownloads = false, smartIds = emptyList()) }
 }
 

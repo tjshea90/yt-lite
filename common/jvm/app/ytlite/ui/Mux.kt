@@ -10,14 +10,15 @@ import java.io.RandomAccessFile
  * WebM into one WebM. The pieces are copied as they are and laid out in time order.
  */
 object Mux {
-    fun join(video: File, audio: File, out: File) {
-        val webm = video.name.endsWith(".webm")
+    /** [onJoined]: [out] is whole; the two inputs may go before the index is written, which needs room for a second copy (M34 F20) */
+    fun join(video: File, audio: File, out: File, webm: Boolean = video.name.endsWith(".webm"), onJoined: () -> Unit = {}) {
         val tmp = File(out.path + ".part")
         try {
             tmp.outputStream().buffered(1 shl 20).use { o -> if (webm) webm(video, audio, o) else mp4(video, audio, o) }
             if (out.exists()) out.delete()
             if (!tmp.renameTo(out)) error("rename")
         } finally { tmp.delete() }
+        onJoined()
         // and the index that lets a player jump in it
         if (MuxIndex.ensure(out) && out.parentFile?.name == out.nameWithoutExtension) runCatching { File(out.parentFile, ".seekable").createNewFile() }
     }

@@ -182,7 +182,9 @@ fun ShortsScreen(app: AppState) {
                 if (current?.id != v.id) return@collectLatest
                 watchStart = Sys.nowMs()
                 val set = app.store.settings.value
-                player.load(s, PlayOptions(maxHeight = heightCap(s, set.quality), quality = set.quality, codec = set.codec, loop = true, volume = app.store.settings.value.volume, title = s.title, artist = s.author, artwork = v.thumb))
+                // M34 F10: an answer that comes after the app left the screen waits paused (it played, and looped, unseen); a TV plays on
+                val seen = app.platform.appOnScreen || app.player.target.value !== app.player.local
+                player.load(s, PlayOptions(autoplay = seen, maxHeight = heightCap(s, set.quality), quality = set.quality, codec = set.codec, loop = true, volume = app.store.settings.value.volume, title = s.title, artist = s.author, artwork = v.thumb))
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) { if (current?.id == v.id) current = null; throw e }
                 app.toast(if ((e as? YtError)?.kind == YtError.Kind.LOGIN) tr(BOT_CHECK) else e.message ?: tr("This video can't be played"))
@@ -279,6 +281,7 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
     }.collectAsState(player.state.value.let { ShortView(it.videoId, it.playing, it.buffering) })
     val lib by app.store.lib.state.collectAsState()
     val full = s?.asVideo() ?: v
+    val fullNow by androidx.compose.runtime.rememberUpdatedState(full)      // M34 F18: the double tap below started before the title was known
     val liked = lib.likes.any { it.id == v.id }
     val disliked = v.id in lib.dislikes
     // a double tap's hearts, each where the finger was (a quick run of taps sends one each)
@@ -310,7 +313,7 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                     // it send more hearts
                     var runUntil = 0L
                     fun like(at: Offset, t: Long) {
-                        if (!app.store.inList("likes", v.id)) app.store.setInList("likes", full, true)
+                        if (!app.store.inList("likes", v.id)) app.store.setInList("likes", fullNow, true)
                         hearts.add(heartNo++ to at)
                         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
                         runUntil = t + 600

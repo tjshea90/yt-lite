@@ -47,6 +47,18 @@ fun continuationOf(root: JsonElement?): String? {
     return renderers.mapNotNull { it.findFirst("token").str }.lastOrNull()
 }
 
+/**
+ * M34 F1: a playlist's "more videos" token: the one in the section that holds the videos. After that section YouTube puts a second token, for a
+ * shelf of OTHER playlists: following it (the last one on the page) stopped every playlist at 100 videos. A video section without a token is the
+ * whole list, so then there is no more to ask for (checked against live answers, 2026-12-22). Only a page without such a section falls back.
+ */
+fun playlistContinuationOf(contents: JsonElement?): String? {
+    val videos = contents?.findAll("itemSectionRenderer")?.firstOrNull {
+        it.findFirst("playlistVideoRenderer") != null || it.findFirst("lockupViewModel") != null
+    } ?: return continuationOf(contents)
+    return continuationOf(videos)
+}
+
 fun parseItem(kind: String, v: JsonElement): Item? = try {
     when (kind) {
         "videoRenderer", "compactVideoRenderer", "gridVideoRenderer", "playlistVideoRenderer", "playlistPanelVideoRenderer" -> videoRenderer(v)

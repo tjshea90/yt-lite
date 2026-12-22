@@ -671,6 +671,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             // refusal does not count against the client: links that ran out, or a new network, are refused as well,
             // and fresh links from the same client then play.)
             fun refused() = exo.playerError?.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+            // M34 F16: it plays again, or it is paused by you and ready to (waiting on for a picture kept the spinner up 15 to 20 s)
+            fun up() = exo.isPlaying || (!intent && exo.playbackState == Player.STATE_READY)
             val avoid = mutableSetOf<String>()
             // at most 14 tries (about 4 minutes with the waits): then the error stays on the screen for the person to act on
             while (stream?.id == s.id && exo.playerError != null && n < 14) {
@@ -689,7 +691,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                         exo.playWhenReady = intent
                         needFresh = false
                         // the answer of this try before the next one
-                        kotlinx.coroutines.withTimeoutOrNull(20_000L) { while (exo.playerError == null && !exo.isPlaying) delay(300) }
+                        kotlinx.coroutines.withTimeoutOrNull(20_000L) { while (exo.playerError == null && !up()) delay(300) }
                         if (exo.playerError == null) break
                         if (refused()) {
                             avoid += got.client
@@ -699,7 +701,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     }
                 } else {
                     exo.prepare(); exo.playWhenReady = intent
-                    kotlinx.coroutines.withTimeoutOrNull(15_000L) { while (exo.playerError == null && !exo.isPlaying) delay(300) }
+                    kotlinx.coroutines.withTimeoutOrNull(15_000L) { while (exo.playerError == null && !up()) delay(300) }
                     if (exo.playerError == null) break
                 }
             }

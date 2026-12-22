@@ -706,8 +706,11 @@ class Recommender(private val store: Store, private val feed: Feed) {
         items: List<Cand>, n: Int, skip: Set<String>, t: Taste, hist: Map<String, Meta>, shorts: Boolean, personal: Boolean = true,
     ): List<Video> {
         val lib = store.lib.value
-        val hiddenV = t.hiddenVideos.toSet() + lib.dislikes + skip
-        val hiddenC = t.hiddenChannels.toSet()
+        // what Home showed before counts in Discover too, so it reads the stored counts rather than [t] (empty there);
+        // M34 F14: so do "Not interested" and "Don't recommend this channel"
+        val shownT = store.taste.value
+        val hiddenV = t.hiddenVideos.toSet() + shownT.hiddenVideos + lib.dislikes + skip
+        val hiddenC = t.hiddenChannels.toSet() + shownT.hiddenChannels
         // in a profile of its own, a subscription counts only as much as the profile likes its channel
         val subBonus = if (Profiles.active(store).isEmpty()) 0.6 else 0.0
         val bonus = mapOf("sub" to subBonus, "subpop" to subBonus * 0.6, "rel" to 0.5, "reel" to 0.5, "chan" to 0.4,
@@ -716,8 +719,6 @@ class Recommender(private val store: Store, private val feed: Feed) {
         // (only the words that say what a search is about: "how to" alone would match half of YouTube)
         val searches = if (personal && !shorts) recentSearches().map { Learn.words(it).toSet() }.filter { it.isNotEmpty() } else emptyList()
         val nowSec = now()
-        // what Home showed before counts in Discover too, so it reads the stored counts rather than [t] (empty there)
-        val shownT = store.taste.value
         val kinds = if (shorts || !personal) null else Kinds.shares(lib.hist, lib.pos)
         // the words you favour at this time of the week
         val nowKw = t.kwTime[Learn.bucket()].orEmpty()

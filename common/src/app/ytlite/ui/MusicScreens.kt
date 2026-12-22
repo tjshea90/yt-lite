@@ -914,7 +914,7 @@ private fun NowStickyBar(app: AppState, s: Song, tone: Color, up: () -> Unit) {
             IconButton(onClick = { toggleSongLike(app, s) }) {
                 Icon(if (liked) Sym.Favorite.fill else Sym.Favorite.outline, tr("Like"), tint = if (liked) Red else Color.White)
             }
-            IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
+            IconButton(onClick = { app.playback.playPause() }) {
                 Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"), tint = Color.White)
             }
         }
@@ -1143,7 +1143,7 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
                 Text(s.artist, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1)
             }
             IconButton(onClick = { pb.previous() }) { Icon(Sym.SkipPrevious.fill, tr("Previous")) }
-            IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
+            IconButton(onClick = { app.playback.playPause() }) {
                 Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"))
             }
             IconButton(onClick = { pb.skipNext() }) { Icon(Sym.SkipNext.fill, tr("Next")) }
@@ -1180,6 +1180,13 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
                     style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             RoundIcon(if (liked) Sym.Favorite.fill else Sym.Favorite.outline, tr("Like"), 48.dp, tint = if (liked) Red else Color.Unspecified) { like() }
+        }
+        // M34 F4: this song can't be played (only the video page said so)
+        pb.error?.let { why ->
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Text(why, color = c.error, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                TextButton(onClick = { pb.retry() }) { Text(tr("Try again")) }
+            }
         }
         SeekRow(app)
         // the five buttons in one row, as on the web: shuffle, previous, the big round play, next, repeat
@@ -1350,7 +1357,7 @@ private fun BigPlay(app: AppState, size: androidx.compose.ui.unit.Dp) {
     val down by press.collectIsPressedAsState()
     val dip by animateFloatAsState(if (down) 0.9f else 1f, if (down) tween(90) else spring(dampingRatio = 0.5f, stiffness = 500f))
     Box(Modifier.size(size).graphicsLayer { scaleX = dip; scaleY = dip }.clip(CircleShape).background(c.onBackground)
-        .clickable(interactionSource = press, indication = androidx.compose.material3.ripple()) { if (st.playing) app.player.pause() else app.player.play() }, contentAlignment = Alignment.Center) {
+        .clickable(interactionSource = press, indication = androidx.compose.material3.ripple()) { app.playback.playPause() }, contentAlignment = Alignment.Center) {
         if (st.buffering && !st.playing) CircularProgressIndicator(Modifier.size(size * 0.4f), color = c.background, strokeWidth = 3.dp)
         else Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"), Modifier.size(size * 0.52f), tint = c.background)
     }
