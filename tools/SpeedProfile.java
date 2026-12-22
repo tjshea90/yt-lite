@@ -27,7 +27,7 @@ import java.util.zip.ZipFile;
  *
  *   java SpeedProfile.java make  OUTDIR [--rules FILE] classes.dex [classes2.dex ...]
  *       Writes two asset files made from the final dex files of the build:
- *         OUTDIR/art-profile/baseline.prof  format 015: Android 14 and newer read this very path in the APK at EVERY install (also a
+ *         OUTDIR/art-profile/baseline.prof  format 015: Android 16 and newer read this very path in the APK at EVERY install (also a
  *                                           sideloaded one) and compile the app from it before the install ends.
  *         OUTDIR/speed/primary.prof         format 010: Android 9 to 11. SpeedUp.java (in the app) hands it to Android after an update, and
  *                                           an updater can hand it over with the APK.

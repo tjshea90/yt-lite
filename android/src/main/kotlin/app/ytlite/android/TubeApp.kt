@@ -311,7 +311,8 @@ class AndroidPlatform(private val app: Application) : Platform {
     override fun profileBegin() = UiSampler.begin()
     override fun profileEnd() = UiSampler.end()
     override fun screenReaders() = ScreenReaders.line(activity ?: app)
-    override fun compilation() = Compilation.line() + " (" + SpeedUp.status(app) + ")"
+    override fun compilation() = if (SpeedUp.slowRun) "Compilation of the app's code: " + SpeedUp.status(app).removePrefix("speed: ") + "; run the test again after that."
+        else Compilation.line() + " (" + SpeedUp.status(app) + ")"
     override fun holdCpu(on: Boolean) = CpuHold.set(on)
     override fun boostCpu(on: Boolean) = CpuHold.scroll(on, app)
 
