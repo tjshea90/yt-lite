@@ -20,6 +20,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Unit tests + release APK (R8 + resource shrink, armeabi-v7a)
         run: ./gradlew --no-daemon :android:testDebugUnitTest :android:assembleRelease
+      - name: The speed profile in the APK covers the whole app
+        run: java tools/SpeedProfile.java check android/build/outputs/apk/release/*.apk
       - name: APK size report
         run: ls -l android/build/outputs/apk/release/*.apk
       - uses: actions/upload-artifact@v4
