@@ -385,6 +385,7 @@ class Offline(private val app: AppState) {
                     val to = if (len > 0) minOf(len - 1, have + CHUNK - 1) else have + CHUNK - 1
                     val r = Net.client.newCall(Request.Builder().url(url).header("Range", "bytes=$have-$to").build()).execute()
                     val code = r.code
+                    println("DEBUG-SEQ code=" + code + " from=" + have + " proto=" + r.protocol + " ua=" + r.request.header("User-Agent"))
                     if (code == 403 || code == 410) {
                         r.close()
                         if (renewed++ >= 3) error("HTTP $code")

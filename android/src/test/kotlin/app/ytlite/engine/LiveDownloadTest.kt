@@ -27,17 +27,22 @@ class LiveDownloadTest {
                 // Big Buck Bunny (10 minutes, open film), the smallest picture: tens of MB, enough for many pieces
                 val s = YouTube.stream("aqz-KE-bpKQ")
                 val f = Offline.pickVideo(s.video, 360)!!
+                println("DEBUG-SEQ client=" + s.client + " " + f.url.substringAfter('?').split('&').map { it.substringBefore('=') }.joinToString(","))
                 suspend fun run(name: String, size: Int): Long {
                     RangeFetch.piece = size
                     val t = System.currentTimeMillis()
                     Offline.fetch(s.id, f, File(dir, name)) {}
                     return System.currentTimeMillis() - t
                 }
+                // the parallel path itself reaches the end (it must not be the one-connection loop behind it doing the work)
+                val alone = File(dir, "pieces.bin")
+                alone.outputStream().use { sink -> assertEquals(f.contentLength, RangeFetch.append(f.url, 0, f.contentLength, sink, { false }) {}) }
                 val many = run("many.mp4", piece)
                 val one = run("one.mp4", Int.MAX_VALUE)          // the old way: 10 MB ranges, one connection
                 println("live download ${f.contentLength / 1e6} MB (${f.height}p): several $many ms, one $one ms")
                 assertEquals(f.contentLength, File(dir, "many.mp4").length())
                 assertArrayEquals(sha(File(dir, "one.mp4")), sha(File(dir, "many.mp4")))
+                assertArrayEquals(sha(File(dir, "one.mp4")), sha(alone))
             }
         } finally { RangeFetch.piece = piece; dir.deleteRecursively() }
     }

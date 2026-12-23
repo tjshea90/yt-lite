@@ -29,6 +29,8 @@ class RangeFetchTest {
     private lateinit var server: MockWebServer
     private val content = ByteArray(20_500) { (it * 31 + it / 256).toByte() }
     private val starts = Collections.synchronizedList(ArrayList<Int>())
+    /** connections opened: a request that is the first of its connection */
+    private val connections = AtomicInteger()
     private val now = AtomicInteger()
     private val most = AtomicInteger()
     private var wait = 60L
@@ -48,6 +50,7 @@ class RangeFetchTest {
                 val start = a.toInt()
                 val end = minOf(b.toInt(), content.size - 1)
                 starts += start
+                if (request.sequenceNumber == 0) connections.incrementAndGet()
                 most.accumulateAndGet(now.incrementAndGet(), ::maxOf)
                 Thread.sleep(wait)
                 now.decrementAndGet()
@@ -80,6 +83,7 @@ class RangeFetchTest {
         assertTrue("several at once: ${most.get()}", most.get() >= 3)
         assertTrue("never more than the shared four: ${most.get()}", most.get() <= RangeFetch.MAX)
         assertEquals("one request a piece", 21, starts.size)
+        assertTrue("the connections are used again, not opened for every piece: ${connections.get()}", connections.get() <= RangeFetch.MAX + 1)
         assertEquals("", File(dir, "a.mp4.137.${content.size}..part").let { if (it.exists()) "left" else "" })
     }
 
