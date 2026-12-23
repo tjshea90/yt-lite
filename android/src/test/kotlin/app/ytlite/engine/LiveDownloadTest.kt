@@ -24,25 +24,18 @@ class LiveDownloadTest {
         val piece = RangeFetch.piece
         try {
             runBlocking {
-                // Big Buck Bunny (10 minutes, open film): 720p H.264 is about 160 MB
+                // Big Buck Bunny (10 minutes, open film), the smallest picture: tens of MB, enough for many pieces
                 val s = YouTube.stream("aqz-KE-bpKQ")
-                val f = Offline.pickVideo(s.video, 720)!!
-                fun mbs(ms: Long) = "%.1f MB/s".format(f.contentLength / 1e6 / (ms / 1000.0))
-                // one warm-up, then turns, so neither way has the cold start to itself
+                val f = Offline.pickVideo(s.video, 360)!!
                 suspend fun run(name: String, size: Int): Long {
                     RangeFetch.piece = size
                     val t = System.currentTimeMillis()
                     Offline.fetch(s.id, f, File(dir, name)) {}
                     return System.currentTimeMillis() - t
                 }
-                run("warm.mp4", piece)
-                val many = ArrayList<Long>(); val one = ArrayList<Long>()
-                repeat(3) {
-                    File(dir, "many.mp4").delete(); File(dir, "one.mp4").delete()
-                    one += run("one.mp4", Int.MAX_VALUE)          // the old way: 10 MB ranges, one connection
-                    many += run("many.mp4", piece)
-                }
-                println("live download ${f.contentLength / 1e6} MB (${f.height}p ${f.codecs}): several ${many.map { mbs(it) }}, one ${one.map { mbs(it) }}")
+                val many = run("many.mp4", piece)
+                val one = run("one.mp4", Int.MAX_VALUE)          // the old way: 10 MB ranges, one connection
+                println("live download ${f.contentLength / 1e6} MB (${f.height}p): several $many ms, one $one ms")
                 assertEquals(f.contentLength, File(dir, "many.mp4").length())
                 assertArrayEquals(sha(File(dir, "one.mp4")), sha(File(dir, "many.mp4")))
             }
