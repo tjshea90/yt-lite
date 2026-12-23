@@ -147,20 +147,20 @@ object Mux {
 
     // ------------------------------------------------------------------ WebM
 
-    private const val SEGMENT = 0x18538067L
+    internal const val SEGMENT = 0x18538067L
     private const val INFO = 0x1549A966L
-    private const val TRACKS = 0x1654AE6BL
-    private const val ENTRY = 0xAEL
-    private const val NUMBER = 0xD7L
+    internal const val TRACKS = 0x1654AE6BL
+    internal const val ENTRY = 0xAEL
+    internal const val NUMBER = 0xD7L
     private const val UID = 0x73C5L
-    private const val CLUSTER = 0x1F43B675L
+    internal const val CLUSTER = 0x1F43B675L
     private const val TIMESTAMP = 0xE7L
     private const val SIMPLE = 0xA3L
     private const val GROUP = 0xA0L
     private const val BLOCK = 0xA1L
 
     /** an element: id, where its data starts, its data length (-1 unknown), where it ends */
-    private class El(val id: Long, val at: Long, val data: Long, val len: Long) { val end get() = data + len }
+    internal class El(val id: Long, val at: Long, val data: Long, val len: Long) { val end get() = data + len }
 
     private fun vint(f: RandomAccessFile, p: Long, keepMarker: Boolean): Pair<Long, Int> {
         f.seek(p)
@@ -173,13 +173,13 @@ object Mux {
         return (if (!keepMarker && ones) -1L else v) to n
     }
 
-    private fun el(f: RandomAccessFile, p: Long): El {
+    internal fun el(f: RandomAccessFile, p: Long): El {
         val (id, a) = vint(f, p, true)
         val (len, b) = vint(f, p + a, false)
         return El(id, p, p + a + b, len)
     }
 
-    private fun children(f: RandomAccessFile, from: Long, to: Long): List<El> {
+    internal fun children(f: RandomAccessFile, from: Long, to: Long): List<El> {
         val l = ArrayList<El>()
         var p = from
         while (p < to) {
@@ -190,19 +190,19 @@ object Mux {
         return l
     }
 
-    private fun idBytes(id: Long): ByteArray {
+    internal fun idBytes(id: Long): ByteArray {
         val n = when { id > 0xFFFFFF -> 4; id > 0xFFFF -> 3; id > 0xFF -> 2; else -> 1 }
         return ByteArray(n) { (id shr (8 * (n - 1 - it))).toByte() }
     }
-    private fun sizeBytes(len: Long): ByteArray {
+    internal fun sizeBytes(len: Long): ByteArray {
         val b = ByteArray(8); b[0] = 0x01
         for (i in 1..7) b[i] = (len shr (8 * (7 - i))).toByte()
         return b
     }
-    private fun ebml(id: Long, data: ByteArray) = idBytes(id) + sizeBytes(data.size.toLong()) + data
+    internal fun ebml(id: Long, data: ByteArray) = idBytes(id) + sizeBytes(data.size.toLong()) + data
 
     /** a TrackEntry with its number and UID changed */
-    private fun entry(f: RandomAccessFile, e: El, number: Int): ByteArray {
+    internal fun entry(f: RandomAccessFile, e: El, number: Int): ByteArray {
         val out = java.io.ByteArrayOutputStream()
         for (c in children(f, e.data, e.end)) when (c.id) {
             NUMBER -> out.write(ebml(NUMBER, byteArrayOf(number.toByte())))
