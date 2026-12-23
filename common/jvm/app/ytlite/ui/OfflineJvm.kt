@@ -64,13 +64,12 @@ class Offline(private val app: AppState) {
     /** one at a time: the saved videos are moved, mended, or removed */
     private val files = Mutex()
 
-    init {
-        // a little after start: what killed downloads left is swept, and the videos of earlier versions are mended, once each
-        io.launch {
-            delay(15_000)
-            runCatching { cleanOrphans() }
-            mendAll()
-        }
+    init { io.launch { delay(15_000); tidy() } }
+
+    /** a little after start: what killed downloads left is swept, and the videos of earlier versions are mended, once each */
+    internal suspend fun tidy() {
+        runCatching { cleanOrphans() }
+        mendAll()
     }
 
     // ------------------------------------------------------------------ videos saved by earlier versions
@@ -117,8 +116,7 @@ class Offline(private val app: AppState) {
                 // on the disk before the old one goes: a battery that dies now must not leave neither
                 java.io.RandomAccessFile(made, "rw").use { it.fd.sync() }
                 near = SavedFiles.bring(made, folder) ?: return
-            }
-            else if (old != sound) return
+            } else if (old != sound) return
             val to = if ('/' in s.video.file) SavedFiles.claim(folder, s.title, id, old.extension).also { claimed = it } else old
             val captions = s.caption?.let { keepCaptions(id, it, File(folder, it.file)) }
             // on the main thread, where a video is opened: either it opened the old file and keeps it, or it opens the new one
@@ -258,9 +256,9 @@ class Offline(private val app: AppState) {
         // M35: while the player needs the line, a download keeps to one connection (read on the IO threads; the player is made here, on the main one)
         val player = app.player.state
         val busy = { needsLine(player.value, saved = app.playback.stream?.client == "offline") }
-        // M36: the Wi-Fi and the processor stay awake for it (counted: until the last download has ended)
-        app.platform.keepAwake(true)
         jobs[v.id] = app.scope.launch {
+            // M36: the Wi-Fi and the processor stay awake for it (counted: until the last download has ended)
+            app.platform.keepAwake(true)
             val place = File(work, v.id)             // (as the folder is now; it can't be changed while a download runs)
             try {
                 val (got, written) = slots.withPermit { withContext(Dispatchers.IO) {
@@ -348,7 +346,7 @@ class Offline(private val app: AppState) {
         val vPart = partFile(video, vFile)
         val aPart = partFile(audio, aFile)
         // M34 F20: room for twice the video, and some for the system: the two parts and the finished file. What an earlier try left of the parts is there already
-        checkSpace(2 * (video.contentLength + audio.contentLength) - have(video, vPart) - have(audio, aPart))
+        checkSpace(2 * (video.contentLength + audio.contentLength) - have(video, vPart) - have(audio, aPart), video.contentLength + audio.contentLength)
         // the captions, cleaned as the player shows them; without them the video is still saved
         val captions = File(place, "captions.vtt")
         val cap = caption?.let { want ->
@@ -398,7 +396,7 @@ class Offline(private val app: AppState) {
         val audio = (main.filter { it.mime.endsWith("mp4") }.ifEmpty { main }).maxByOrNull { it.bitrate } ?: error(tr("This video can't be downloaded"))
         log.links(s.client, "sound")
         ready(place)
-        checkSpace(2 * audio.contentLength)
+        checkSpace(2 * audio.contentLength, audio.contentLength)
         val got = File(place, "audio.${ext(audio)}")
         val total = audio.contentLength.coerceAtLeast(1)
         fetch(v.id, audio, got, busy = busy, log = log) { n -> report(v.id, n, total) }
@@ -420,7 +418,11 @@ class Offline(private val app: AppState) {
 
     /** makes a download's working folder, with nothing in it but the unfinished parts of an earlier try (also one an earlier version left in the chosen folder) */
     private fun ready(place: File) {
+        // (it is written to only at the end: better said now than after an hour)
+        if (!dir.isDirectory && !dir.mkdirs() || !dir.canWrite()) error(tr("YT Lite can't write to that folder."))
         place.clearButParts(); place.mkdirs()
+        // half a joined file, left by a kill: never carried on, only in the way
+        place.listFiles().orEmpty().filter { it.name.startsWith(place.name) }.forEach { it.delete() }
         val old = File(dir, place.name)
         if (old.isDirectory && abandoned(old, Long.MAX_VALUE, emptyToo = false)) {
             old.listFiles().orEmpty().filter { it.name.endsWith(".part") }.forEach { it.renameTo(File(place, it.name)) }
@@ -449,10 +451,10 @@ class Offline(private val app: AppState) {
     /** false while the disk is still about as full as when the last download was refused: automatic downloads wait, nothing is asked of the network */
     fun roomToTry(): Boolean = lowAt == 0L || work.usableSpace > lowAt + (100L shl 20)
 
-    /** refuses a download that would not fit: [need] bytes and 200 MB for the system */
-    private fun checkSpace(need: Long) {
+    /** refuses a download that would not fit: [need] bytes where it is put together, [size] in the chosen folder (usually the same storage), and 200 MB for the system */
+    private fun checkSpace(need: Long, size: Long) {
         val free = work.apply { mkdirs() }.usableSpace
-        if (free > 0 && free < need + (200L shl 20)) { lowAt = free; error(tr("Not enough free space on this device")) }
+        if (free > 0 && free < need + (200L shl 20) || dir.usableSpace.let { it > 0 && it < size + (200L shl 20) }) { lowAt = free; error(tr("Not enough free space on this device")) }
         lowAt = 0L
     }
 
