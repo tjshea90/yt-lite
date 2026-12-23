@@ -19,6 +19,7 @@ jobs:
           ./gradlew --no-daemon --continue :android:testDebugUnitTest > test.log 2>&1 || { grep -nE "^e: |^w: .*M36|FAILED|error:" test.log | head -60; tail -30 test.log; }
       - if: always()
         run: |
+          cat android/build/temp-speed.txt || true
           python3 - <<'PY'
           import glob, xml.etree.ElementTree as E, sys
           n=f=s=0

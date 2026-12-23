@@ -11,7 +11,7 @@ import kotlin.concurrent.thread
 /** TEMPORARY (M36): the pieces as 1.20.1 asked for them and as they are asked for now, on lines of several kinds; prints the speeds */
 class TempSpeedTest {
     /** a server whose line carries [line] bytes a second in all and [each] on one connection, [trip] ms away; [hop]: every request to /v is sent on to /w first */
-    private class Line(val line: Long, val each: Long, val trip: Long, val hop: Boolean, val size: Int) : AutoCloseable {
+    private class Line(val line: Long, val each: Long, val trip: Long, val hop: Boolean, @Volatile var size: Int) : AutoCloseable {
         val s = ServerSocket(0); val url = "http://127.0.0.1:${s.localPort}/v"; @Volatile var open = 0; var most = 0
         private var free = 0L                    // when the shared line is free again, ns
         init { thread(isDaemon = true) { while (true) { val c = try { s.accept() } catch (e: Exception) { break }; thread(isDaemon = true) { try { serve(c) } catch (_: Exception) {} } } } }
@@ -58,7 +58,7 @@ class TempSpeedTest {
         for ((what, l) in rows) l.use {
             for (video in listOf(false, true)) {
                 fun run(name: String, n: Int, block: suspend (FileOutputStream, Long) -> Long): String {
-                    val f = File(dir, "temp-speed"); l.most = 0
+                    val f = File(dir, "temp-speed"); l.most = 0; l.size = n
                     val t = System.nanoTime()
                     val got = FileOutputStream(f).use { o -> runBlocking { block(o, n.toLong()) } }
                     val s = (System.nanoTime() - t) / 1e9
@@ -69,13 +69,12 @@ class TempSpeedTest {
                 val old = if (video) minOf(size.toLong(), l.each * 6, l.line * 6).toInt() else minOf(size.toLong(), l.each * 40, l.line * 10).toInt()
                 RangeFetch.forget()
                 out.append("SPEED $what${if (video) ", a video playing with 40 s loaded ahead" else ""}: ")
-                    .append(run("1.20.1", old) { o, n -> OldRangeFetch.append(l.url, 0, l.size.toLong().coerceAtMost(n).let { l.sizeAs(it) }, o, { video && (playing.playing || playing.buffering) }) {} }).append(", ")
+                    .append(run("1.20.1", old) { o, n -> OldRangeFetch.append(l.url, 0, n, o, { video && (playing.playing || playing.buffering) }) {} }).append(", ")
                 RangeFetch.forget()
                 val now = minOf(size.toLong(), l.each * 60, l.line * 10).toInt()
-                out.append(run("now", now) { o, n -> RangeFetch.append(l.url, 0, l.sizeAs(n), o, { video && Offline.needsLine(playing, saved = false) }) {} }).append('\n')
+                out.append(run("now", now) { o, n -> RangeFetch.append(l.url, 0, n, o, { video && Offline.needsLine(playing, saved = false) }) {} }).append('\n')
             }
         }
         println(out); File("build/temp-speed.txt").writeText(out.toString())
     }
-    private fun Line.sizeAs(n: Long): Long { asSize = n; return n }
 }
