@@ -23,9 +23,9 @@ object Mux {
         if (MuxIndex.ensure(out) && out.parentFile?.name == out.nameWithoutExtension) runCatching { File(out.parentFile, ".seekable").createNewFile() }
     }
 
-    private fun RandomAccessFile.bytes(at: Long, n: Int): ByteArray { seek(at); return ByteArray(n).also { readFully(it) } }
+    internal fun RandomAccessFile.bytes(at: Long, n: Int): ByteArray { seek(at); return ByteArray(n).also { readFully(it) } }
 
-    private fun copy(f: RandomAccessFile, at: Long, len: Long, o: OutputStream) {
+    internal fun copy(f: RandomAccessFile, at: Long, len: Long, o: OutputStream) {
         f.seek(at)
         val buf = MuxIndex.copyBuf.get()   // M32 F29
         var left = len
@@ -36,16 +36,16 @@ object Mux {
         }
     }
 
-    private fun u32(b: ByteArray, i: Int) = ((b[i].toLong() and 0xff) shl 24) or ((b[i + 1].toLong() and 0xff) shl 16) or
+    internal fun u32(b: ByteArray, i: Int) = ((b[i].toLong() and 0xff) shl 24) or ((b[i + 1].toLong() and 0xff) shl 16) or
         ((b[i + 2].toLong() and 0xff) shl 8) or (b[i + 3].toLong() and 0xff)
-    private fun put32(b: ByteArray, i: Int, v: Long) { for (k in 0..3) b[i + k] = (v shr (24 - 8 * k)).toByte() }
-    private fun u64(b: ByteArray, i: Int) = (u32(b, i) shl 32) or u32(b, i + 4)
+    internal fun put32(b: ByteArray, i: Int, v: Long) { for (k in 0..3) b[i + k] = (v shr (24 - 8 * k)).toByte() }
+    internal fun u64(b: ByteArray, i: Int) = (u32(b, i) shl 32) or u32(b, i + 4)
 
     // ------------------------------------------------------------------ MP4
 
-    private class Box(val type: String, val at: Long, val size: Long, val head: Int)
+    internal class Box(val type: String, val at: Long, val size: Long, val head: Int)
 
-    private fun boxes(f: RandomAccessFile, from: Long, to: Long): List<Box> {
+    internal fun boxes(f: RandomAccessFile, from: Long, to: Long): List<Box> {
         val l = ArrayList<Box>()
         var p = from
         while (p + 8 <= to) {
@@ -61,7 +61,7 @@ object Mux {
     }
 
     /** children of a box held in memory: (type, start, end) */
-    private fun kids(b: ByteArray, from: Int, to: Int): List<Triple<String, Int, Int>> {
+    internal fun kids(b: ByteArray, from: Int, to: Int): List<Triple<String, Int, Int>> {
         val l = ArrayList<Triple<String, Int, Int>>()
         var p = from
         while (p + 8 <= to) {

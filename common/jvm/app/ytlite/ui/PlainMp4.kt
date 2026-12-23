@@ -42,6 +42,8 @@ internal object PlainMp4 {
         var runAt = LongArray(64)
         var start = -1L
         var end = 0L
+        /** when the last picture has been shown (pictures are not decoded in the order they are shown) */
+        var shown = 0L
 
         fun run(at: Long) {
             if (runs == runFirst.size) { runFirst = runFirst.copyOf(runs * 2); runAt = runAt.copyOf(runs * 2) }
@@ -51,6 +53,7 @@ internal object PlainMp4 {
             if (bytes < 0 || bytes > Int.MAX_VALUE || ticks < 0 || ticks > Int.MAX_VALUE) error("odd sample")
             if (n == size.size) { size = size.copyOf(n * 2); dur = dur.copyOf(n * 2); shift = shift.copyOf(n * 2) }
             size[n] = bytes.toInt(); dur[n] = ticks.toInt(); shift[n] = cts; sync.set(n, key)
+            shown = maxOf(shown, end + cts + ticks)
             n++; end += ticks
         }
     }
@@ -222,10 +225,10 @@ internal object PlainMp4 {
         ftyp(o, tracks, "isom")
         val offsets = ArrayList<Pair<Int, Int>>()          // where the tables of places are, and how many there are in each
         o.box("moov") {
-            mvhd(o, tracks.indices.maxOf { movieLength(tracks[it], all[it].end) }, tracks.size + 1)
+            mvhd(o, tracks.indices.maxOf { movieLength(tracks[it], all[it].shown) }, tracks.size + 1)
             for ((i, t) in tracks.withIndex()) {
                 val s = all[i]
-                trak(o, t, i + 1, s.end) { tables(o, t, s, i, chunks, at, wide, offsets) }
+                trak(o, t, i + 1, s) { tables(o, t, s, i, chunks, at, wide, offsets) }
             }
         }
         val head = o.p + if (wide) 16 else 8
@@ -268,7 +271,7 @@ internal object PlainMp4 {
         o.name("mp41")
     }
 
-    /** (start in the track's clock or -1 for a pause, length in the movie's clock) */
+    /** (start in the track's clock or -1 for a pause, length in the movie's clock); [end]: when the track has been shown to its end */
     private fun edits(t: Track, end: Long): List<Pair<Long, Long>> {
         val (_, s, _) = path(t.trak, "edts", "elst") ?: return emptyList()
         val b = t.trak
@@ -292,9 +295,10 @@ internal object PlainMp4 {
         o.zeros(24); o.u32(nextId)
     }
 
-    /** the source's track box under the number [id] and [end] ticks long, with [tables] in the place of its (empty) ones */
-    private fun trak(o: Buf, t: Track, id: Int, end: Long, tables: () -> Unit) = o.box("trak") {
+    /** the source's track box under the number [id] and as long as [all] (its samples, or the last of them), with [tables] in the place of its (empty) ones */
+    private fun trak(o: Buf, t: Track, id: Int, all: Samples, tables: () -> Unit) = o.box("trak") {
         val b = t.trak
+        val end = all.end
         for ((k, s, e) in Mux.kids(b, 8, b.size)) when (k) {
             "tkhd" -> {
                 val p = o.p
@@ -303,10 +307,10 @@ internal object PlainMp4 {
                 val v1 = b[s + 8].toInt() == 1
                 put32(o.b, p + if (v1) 28 else 20, id.toLong())
                 if (v1) put32(o.b, p + 36, 0)
-                put32(o.b, p + if (v1) 40 else 28, movieLength(t, end))
+                put32(o.b, p + if (v1) 40 else 28, movieLength(t, all.shown))
             }
             "mdia" -> {
-                edits(t, end).let { l -> if (l.isNotEmpty()) o.box("edts") { o.box("elst") {
+                edits(t, all.shown).let { l -> if (l.isNotEmpty()) o.box("edts") { o.box("elst") {
                     o.u32(0); o.u32(l.size)
                     for ((from, len) in l) { o.u32(len); o.u32(from); o.u32(0x10000) }
                 } } }
@@ -379,14 +383,15 @@ internal object PlainMp4 {
         val times = mine.map { starts(v, it)!! }
         if (mine.isEmpty() || mine.size > 0xffff || times[0] != 0L) error("odd fragments")
         // how long it all is: the last fragment of each track
-        val end = Samples().also { read(v, mine.last(), it) }.end
-        val soundEnd = a?.let { t -> t.moofs.lastOrNull { starts(t, it) != null }?.let { m -> Samples().also { read(t, m, it) }.end } } ?: 0L
+        val last = Samples().also { read(v, mine.last(), it) }
+        val end = last.end
+        val lastSound = a?.let { t -> t.moofs.lastOrNull { starts(t, it) != null }?.let { m -> Samples().also { read(t, m, it) } } ?: error("no sound") }
         val o = Buf(1 shl 16)
         ftyp(o, tracks, "iso5")
-        val length = maxOf(movieLength(v, end), a?.let { movieLength(it, soundEnd) } ?: 0L)
+        val length = maxOf(movieLength(v, last.shown), a?.let { movieLength(it, lastSound!!.shown) } ?: 0L)
         o.box("moov") {
             mvhd(o, length, tracks.size + 1)
-            for ((i, t) in tracks.withIndex()) trak(o, t, i + 1, if (i == 0) end else soundEnd) {
+            for ((i, t) in tracks.withIndex()) trak(o, t, i + 1, if (i == 0) last else lastSound!!) {
                 for (k in listOf("stts", "stsc")) o.box(k) { o.zeros(8) }
                 o.box("stsz") { o.zeros(12) }
                 o.box("stco") { o.zeros(8) }
@@ -430,7 +435,7 @@ internal object PlainMp4 {
         }
         // the sizes are known now: into the index
         RandomAccessFile(out, "rw").use { f ->
-            if (f.length() != index + 44L + 12L * sizes.size - 4 + sizes.sum()) error("short file")
+            if (f.length() != index + 40L + 12L * sizes.size + sizes.sum()) error("short file")
             val n = ByteArray(4)
             for (k in sizes.indices) { put32(n, 0, sizes[k]); f.seek(index + 40L + 12L * k); f.write(n) }
         }
