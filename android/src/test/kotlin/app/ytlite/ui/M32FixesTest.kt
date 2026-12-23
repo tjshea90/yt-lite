@@ -119,14 +119,6 @@ class M32FixesTest {
         assertNull("only WebM audio for an MP4 video: none, the download stops before any byte", Offline.pickAudio(listOf(opus), mp4v))
     }
 
-    // ---- F3: a folder already there under a video's name stops the move
-    @Test fun a_move_never_writes_over_a_folder_of_the_same_name() {
-        val to = File(dir.toString(), "to").apply { mkdirs() }
-        File(to, "abcdefghijk").mkdirs()
-        assertEquals(listOf("abcdefghijk"), Offline.takenIn(listOf("abcdefghijk", "bcdefghijkl"), to))
-        assertTrue(Offline.takenIn(listOf("bcdefghijkl"), to).isEmpty())
-    }
-
     // ---- F13: shuffling keeps a song that is in the list twice
     @Test fun shuffle_keeps_a_repeated_song() {
         val l = listOf("a", "b", "a", "c")

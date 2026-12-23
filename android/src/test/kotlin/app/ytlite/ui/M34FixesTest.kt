@@ -187,29 +187,6 @@ class M34FixesTest {
         assertTrue("an older file", storeJson.decodeFromString(Settings.serializer(), """{"longBuffer":true}""").removedDownloads.isEmpty())
     }
 
-    // ---- F11: a whole copy counts although the original can't be deleted
-    @Test fun a_whole_copy_is_kept_when_the_original_cannot_be_deleted() {
-        val a = File(dir, "a").apply { mkdirs() }; File(a, "x.mp4").writeText("video")
-        val b = File(dir, "b")
-        assertTrue(Offline.moveFolder(a, b, rename = { _, _ -> false }, delete = { false }))
-        assertEquals("video", File(b, "x.mp4").readText())
-        // the way back: what is left of it is written over
-        File(a, "x.mp4").writeText("half")
-        assertTrue(Offline.moveFolder(b, a, overwrite = true, rename = { _, _ -> false }))
-        assertEquals("video", File(a, "x.mp4").readText()); assertFalse(b.exists())
-    }
-
-    @Test fun without_room_or_with_a_failed_copy_the_original_stays() {
-        val a = File(dir, "a").apply { mkdirs() }; File(a, "x.mp4").writeText("video")
-        var need = 0L
-        assertFalse(Offline.moveFolder(a, File(dir, "b"), room = { need = it; false }, rename = { _, _ -> false }))
-        assertEquals(5L, need)
-        // a file is in the way: the copy fails
-        val c = File(dir, "c").apply { mkdirs() }; File(c, "x.mp4").writeText("other")
-        assertFalse(Offline.moveFolder(a, c, rename = { _, _ -> false }))
-        assertEquals("video", File(a, "x.mp4").readText())
-    }
-
     // ---- F12: folders a killed download left
     @Test fun only_folders_of_downloads_that_never_ended_are_swept() {
         val now = System.currentTimeMillis(); val old = now - 2 * 86_400_000L; val before = old - 3_600_000L

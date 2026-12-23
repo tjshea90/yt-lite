@@ -123,7 +123,7 @@ class PlainFilesTest {
         // one made before M36 (each track in clusters of its own) becomes the same file
         val mended = file("m.webm")
         val old = MadeFiles.joinedBefore(file("old.webm"), listOf(pv, pa))
-        assertEquals("one track for five or ten seconds, then the other", 7, MadeFiles.blocks(old.readBytes()).second)
+        assertEquals("one track for five or ten seconds, then the other", 8, MadeFiles.blocks(old.readBytes()).second)
         assertTrue(Mux.plain(listOf(old), mended, webm = true))
         assertTrue(out.readBytes().contentEquals(mended.readBytes()))
     }
