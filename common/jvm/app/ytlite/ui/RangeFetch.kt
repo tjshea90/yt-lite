@@ -38,17 +38,21 @@ internal object RangeFetch {
     const val MAX = 4
     private val slots = Semaphore(MAX)
 
+    /** pieces in memory in all (12 MB): two more than the connections, so a slow one does not stop the others at once */
+    private const val HELD = 6
+    private val room = Semaphore(HELD)
+
     /** one connection for each request (HTTP/2 would put them all down one), in a pool of its own that lets go after half a minute */
     private val client: OkHttpClient by lazy {
         Net.client.newBuilder().protocols(listOf(Protocol.HTTP_1_1)).connectionPool(ConnectionPool(MAX, 30, TimeUnit.SECONDS)).build()
     }
 
-    /** buffers for the pieces in flight, at most [MAX] of them; emptied when no download is left */
+    /** buffers for the pieces, at most [HELD] of them; emptied when no download is left */
     private val pool = ArrayList<ByteArray>()
     private var downloads = 0
 
     private fun buffer(size: Int): ByteArray = synchronized(pool) { pool.removeLastOrNull()?.takeIf { it.size == size } } ?: ByteArray(size)
-    private fun giveBack(b: ByteArray) = synchronized(pool) { if (pool.size < MAX) pool += b }
+    private fun giveBack(b: ByteArray) = synchronized(pool) { if (pool.size < HELD) pool += b }
 
     /** the server answered something this path does not handle (a refused or stale link, no ranges): the caller's loop does */
     private class Refused : Exception()
@@ -68,24 +72,31 @@ internal object RangeFetch {
         synchronized(pool) { downloads++ }
         try {
             coroutineScope {
-                repeat(minOf(MAX, count)) { worker ->
+                repeat(minOf(HELD, count)) { worker ->
                     launch(Dispatchers.IO) {
                         while (next.get() < count) {
                             if (worker > 0 && busy()) { delay(500); continue }
-                            // the buffer and the connection are taken before the piece: the lowest piece not yet written always has both
-                            slots.withPermit {
-                                val i = next.getAndIncrement()
-                                if (i < count) {
-                                    val start = from + i.toLong() * size
-                                    val end = minOf(len, start + size)
-                                    val buf = buffer(size)
-                                    try {
-                                        val n = read(url, start, end, len, buf) { got -> progress(from + received.addAndGet(got.toLong())) }
+                            // room, then a connection, then the piece: the lowest piece not yet written is always able to arrive
+                            room.withPermit {
+                                slots.acquire()
+                                var connected = true
+                                var buf: ByteArray? = null
+                                try {
+                                    val i = next.getAndIncrement()
+                                    if (i < count) {
+                                        val start = from + i.toLong() * size
+                                        val end = minOf(len, start + size)
+                                        val b = buffer(size).also { buf = it }
+                                        val n = read(url, start, end, len, b) { got -> progress(from + received.addAndGet(got.toLong())) }
+                                        slots.release(); connected = false      // (not held while the pieces before are awaited)
                                         turn.first { it == i }
-                                        sink.write(buf, 0, n)
+                                        sink.write(b, 0, n)
                                         done = end
                                         turn.value = i + 1
-                                    } finally { giveBack(buf) }
+                                    }
+                                } finally {
+                                    if (connected) slots.release()
+                                    buf?.let(::giveBack)
                                 }
                             }
                         }
