@@ -1,0 +1,44 @@
+package app.ytlite.engine
+
+import app.ytlite.ui.Offline
+import app.ytlite.ui.RangeFetch
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+import java.security.MessageDigest
+
+/**
+ * M35 against YouTube itself: a stream downloaded in several pieces at once is byte for byte the one downloaded on one
+ * connection. Skipped unless `YTLITE_LIVE=1`: `YTLITE_LIVE=1 ./gradlew :android:testDebugUnitTest --tests '*LiveDownloadTest*' -i`.
+ */
+class LiveDownloadTest {
+    private fun sha(f: File) = MessageDigest.getInstance("SHA-256").run { f.inputStream().use { s -> val b = ByteArray(1 shl 16); while (true) { val n = s.read(b); if (n < 0) break; update(b, 0, n) } }; digest() }
+
+    @Test fun several_connections_give_the_same_file_as_one() {
+        assumeTrue("set YTLITE_LIVE=1 to talk to YouTube", System.getenv("YTLITE_LIVE") == "1")
+        val dir = Files.createTempDirectory("ytlite-live").toFile()
+        val piece = RangeFetch.piece
+        try {
+            runBlocking {
+                // Big Buck Bunny (10 minutes, open film): 720p H.264 is about 160 MB
+                val s = YouTube.stream("aqz-KE-bpKQ")
+                val f = Offline.pickVideo(s.video, 720)!!
+                fun mbs(ms: Long) = "%.1f MB/s".format(f.contentLength / 1e6 / (ms / 1000.0))
+                var t = System.currentTimeMillis()
+                Offline.fetch(s.id, f, File(dir, "many.mp4")) {}
+                val many = System.currentTimeMillis() - t
+                RangeFetch.piece = Int.MAX_VALUE          // the old way: 10 MB ranges, one connection
+                t = System.currentTimeMillis()
+                Offline.fetch(s.id, f, File(dir, "one.mp4")) {}
+                val one = System.currentTimeMillis() - t
+                println("live download ${f.contentLength / 1e6} MB (${f.height}p ${f.codecs}): several ${many} ms (${mbs(many)}), one ${one} ms (${mbs(one)})")
+                assertEquals(f.contentLength, File(dir, "many.mp4").length())
+                assertArrayEquals(sha(File(dir, "one.mp4")), sha(File(dir, "many.mp4")))
+            }
+        } finally { RangeFetch.piece = piece; dir.deleteRecursively() }
+    }
+}
