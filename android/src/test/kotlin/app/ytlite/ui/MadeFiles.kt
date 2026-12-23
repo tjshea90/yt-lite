@@ -172,7 +172,7 @@ object MadeFiles {
         for ((k, x) in webms.withIndex()) {
             val b = x.readBytes(); val seg = els(b)[1]
             for ((id, s, e) in els(b, seg.second, seg.third)) when (id) {
-                0x1654AE6BL -> { val t = els(b, s, e)[0]; entries += b.copyOfRange(t.second, t.third).also { it[9] = (k + 1).toByte(); it[19] = (k + 1).toByte() } }
+                0x1654AE6BL -> { val t = els(b, s, e)[0]; entries += b.copyOfRange(t.second, t.third).also { it[9] = (k + 1).toByte(); it[20] = (k + 1).toByte() } }
                 0x1F43B675L -> {
                     val c = b.copyOfRange(s, e); val inside = els(c)
                     for ((id2, s2, _) in inside) if (id2 == 0xA3L) c[s2] = (0x81 + k).toByte()

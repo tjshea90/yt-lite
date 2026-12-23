@@ -115,6 +115,7 @@ class OfflineFlowTest {
         File(root, "data").mkdirs()
         open()
         app.store.settings.update { it.copy(offlineDir = picked.absolutePath) }
+        app.store.settings.flushNow()
         // someone else's, in the folder that was picked
         File(picked, "My holiday.mp4").writeText("not ours")
         File(picked, "holidays-22").apply { mkdirs() }.let { File(it, "beach.mp4").writeText("not ours") }      // (named as a video's id could be)
@@ -193,7 +194,7 @@ class OfflineFlowTest {
     }
 
     @Test fun a_cancelled_or_failed_download_leaves_nothing_in_the_folder_and_carries_on() {
-        odd = { path, from -> if (path == "/a" && from > 0) MockResponse().setResponseCode(500) else null }
+        odd = { path, _ -> if (path == "/a") MockResponse().setResponseCode(500) else null }
         download()
         assertEquals(shown, files()); assertFalse(offline.has(one))
         val parts = work()
