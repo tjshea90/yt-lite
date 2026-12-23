@@ -88,7 +88,7 @@ interface Platform {
      * installed, or the platform has no such thing
      */
     fun externalDownload(url: String): Boolean = false
-    /** asks for a folder, starting at [start] (the system's folder picker); null when cancelled */
+    /** asks for a folder, starting at [start] (the system's folder picker); null when cancelled, "" for a picked place that is no folder the app can write files in */
     fun pickFolder(start: String, done: (String?) -> Unit) { done(null) }
 
     // ---- what the performance test (Settings → About, PerfTest.kt) measures; a platform that cannot says so with the defaults ----

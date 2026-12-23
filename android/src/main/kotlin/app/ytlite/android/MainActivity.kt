@@ -53,42 +53,62 @@ class MainActivity : ComponentActivity() {
     private var pendingOpen: ((String?) -> Unit)? = null
     /** the download folder: what to tell once it is picked (and, if needed, all files access is given) */
     private var pendingFolder: ((String?) -> Unit)? = null
-    /** a folder picked that needs all files access: answered when the user comes back from that setting */
-    private var pendingAccess: Pair<String, (String?) -> Unit>? = null
+    /** a folder picked that needs access first: answered when the user comes back from that setting */
+    private var pendingAccess: Pair<android.net.Uri, (String?) -> Unit>? = null
     private var accessLeft = false
     private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         val done = pendingFolder ?: return@registerForActivityResult
         pendingFolder = null
-        val path = uri?.let { treePath(it) } ?: return@registerForActivityResult done(null)
-        if (writable(path)) return@registerForActivityResult done(path)
+        if (uri == null) return@registerForActivityResult done(null)
+        val path = folderPath(uri)
+        if (path != null && writable(path)) return@registerForActivityResult done(path)
+        // a folder that only the media database knows (a subfolder in the Downloads place) is read once access is given
+        if (path == null && !runCatching { isMediaStoreId(treeId(uri)) }.getOrDefault(false)) return@registerForActivityResult done("")
         if (Build.VERSION.SDK_INT >= 30 && !android.os.Environment.isExternalStorageManager()) {
             // the downloads are written as plain files (and indexed in place, MuxIndex), which a folder outside
             // this app's own needs all files access for; Android asks for it on its settings page
-            pendingAccess = path to done
+            pendingAccess = uri to done
             val pkg = android.net.Uri.parse("package:$packageName")
             runCatching { startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, pkg)) }
                 .recoverCatching { startActivity(Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
-                .onFailure { pendingAccess = null; done(path) }
+                .onFailure { pendingAccess = null; done(path ?: "") }
         } else if (Build.VERSION.SDK_INT < 30 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            pendingAccess = path to done
+            pendingAccess = uri to done
             askWrite.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-        } else done(path)
+        } else done(path ?: "")
     }
     private val askWrite = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        val (path, done) = pendingAccess ?: return@registerForActivityResult
+        val (uri, done) = pendingAccess ?: return@registerForActivityResult
         pendingAccess = null
         // M32 F3: refused = no folder (it used to go on and fail later, or write where it may not)
-        done(if (granted) path else null)
+        done(if (granted) folderPath(uri) ?: "" else null)
     }
 
-    /** a folder picked in the system's picker as a file path: "primary:Movies" is the phone's, "1A2B-3C4D:Videos" a card's */
-    private fun treePath(uri: android.net.Uri): String? = runCatching {
-        val id = android.provider.DocumentsContract.getTreeDocumentId(uri)
-        val volume = id.substringBefore(':')
-        val rel = id.substringAfter(':', "")
-        val base = if (volume.equals("primary", ignoreCase = true)) android.os.Environment.getExternalStorageDirectory() else java.io.File("/storage/$volume")
-        if (rel.isEmpty()) base.path else java.io.File(base, rel).path
+    private fun treeId(uri: android.net.Uri): String = android.provider.DocumentsContract.getTreeDocumentId(uri)
+
+    /** a folder picked in the system's picker as a file path (see [pickedPath]); null when there is none */
+    private fun folderPath(uri: android.net.Uri): String? = runCatching {
+        val env = android.os.Environment.getExternalStorageDirectory()
+        pickedPath(
+            uri.authority, treeId(uri), env,
+            android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),
+            android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS),
+            ::mediaPath,
+        )
     }.getOrNull()
+
+    /** the file path the media database has for row [id] (the Downloads place names its folders by it); null when it can't be read */
+    @Suppress("DEPRECATION") // DATA is what the Downloads provider itself reads, and the app keeps plain file access
+    private fun mediaPath(id: Long): String? {
+        for (table in listOf(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, android.provider.MediaStore.Files.getContentUri("external"))) {
+            val path = runCatching {
+                contentResolver.query(android.content.ContentUris.withAppendedId(table, id), arrayOf(android.provider.MediaStore.MediaColumns.DATA), null, null, null)
+                    ?.use { if (it.moveToFirst()) it.getString(0) else null }
+            }.getOrNull()
+            if (path != null) return path
+        }
+        return null
+    }
 
     private fun writable(path: String): Boolean = runCatching {
         val d = java.io.File(path)
@@ -318,7 +338,7 @@ class MainActivity : ComponentActivity() {
         if (full && tilt.canDetectOrientation()) tilt.enable()
         // back from the all files access setting: moving there is tried either way, and says if it can't write
         // (the activity also resumes once before the setting covers it: only after it was left)
-        if (Build.VERSION.SDK_INT >= 30 && accessLeft) pendingAccess?.let { (path, done) -> pendingAccess = null; accessLeft = false; done(path) }
+        if (Build.VERSION.SDK_INT >= 30 && accessLeft) pendingAccess?.let { (uri, done) -> pendingAccess = null; accessLeft = false; done(folderPath(uri) ?: "") }
     }
 
     override fun onPause() {

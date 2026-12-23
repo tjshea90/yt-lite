@@ -128,7 +128,8 @@ class Offline(private val app: AppState) {
 
     private val jobs = HashMap<String, Job>()
     // four at a time, the rest wait their turn: more would only split the same connection, and many
-    // parallel streams from one address is what makes YouTube ask for a sign-in
+    // parallel streams from one address is what makes YouTube ask for a sign-in (M35: their pieces share
+    // RangeFetch.MAX connections, so one download alone uses them all)
     private val slots = Semaphore(4)
 
     fun has(id: String) = id in index.value.items
@@ -173,9 +174,12 @@ class Offline(private val app: AppState) {
         progress[v.id] = 0f
         pending[v.id] = v
         app.toast(tr("Downloading: {t}").replace("{t}", v.title))
+        // M35: while a video streams, a download keeps to one connection (read on the IO threads; the player is made here, on the main one)
+        val player = app.player.state
+        val busy = { player.value.let { it.playing || it.buffering } }
         jobs[v.id] = app.scope.launch {
             try {
-                val got = slots.withPermit { withContext(Dispatchers.IO) { if (audioOnly) downloadSound(v) else download(v, maxHeight, track, caption) } }
+                val got = slots.withPermit { withContext(Dispatchers.IO) { if (audioOnly) downloadSound(v, busy) else download(v, maxHeight, track, caption, busy) } }
                 index.update { it.copy(items = it.items + (v.id to got)) }
                 val written = withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {   // not cancellable: the folder is in the list now
                     flush().also { if (it) File(dir, "${v.id}/$UNFINISHED").delete() }
@@ -222,7 +226,7 @@ class Offline(private val app: AppState) {
 
     // ------------------------------------------------------------------ downloading
 
-    private suspend fun download(v: Video, maxHeight: Int, track: String?, caption: Caption?): SavedVideo {
+    private suspend fun download(v: Video, maxHeight: Int, track: String?, caption: Caption?, busy: () -> Boolean): SavedVideo {
         val s = YouTube.stream(v.id)
         if (s.live) error(tr("Live streams can't be downloaded"))
         val video = pickVideo(s.video, maxHeight) ?: error(tr("This video can't be downloaded"))
@@ -251,9 +255,9 @@ class Offline(private val app: AppState) {
         val total = (video.contentLength + audio.contentLength).coerceAtLeast(1)
         var before = 0L
         // M34 F7: both stay parts until they are joined: a sound that failed took the finished picture with it, and the next try fetched it again
-        val vSize = fetch(v.id, video, File(dir, vName), keepPart = true) { got -> report(v.id, (before + got).toFloat() / total) }
+        val vSize = fetch(v.id, video, File(dir, vName), keepPart = true, busy = busy) { got -> report(v.id, (before + got).toFloat() / total) }
         before = vSize
-        fetch(v.id, audio, File(dir, aName), keepPart = true) { got -> report(v.id, (before + got).toFloat() / total) }
+        fetch(v.id, audio, File(dir, aName), keepPart = true, busy = busy) { got -> report(v.id, (before + got).toFloat() / total) }
         if (!folder.isDirectory) error("folder gone")
         // always one file: the picture and the sound put together, the two parts removed
         try {
@@ -275,7 +279,7 @@ class Offline(private val app: AppState) {
     }
 
     /** a song's sound alone: the best mp4 (AAC) track, which every player opens, saved as one file */
-    private suspend fun downloadSound(v: Video): SavedVideo {
+    private suspend fun downloadSound(v: Video, busy: () -> Boolean): SavedVideo {
         val s = YouTube.stream(v.id)
         if (s.live) error(tr("Live streams can't be downloaded"))
         val usable = s.audio.filter { it.indexRange != null && !it.drc }
@@ -285,7 +289,7 @@ class Offline(private val app: AppState) {
         val folder = File(dir, v.id).apply { clearButParts(); mkdirs(); File(this, UNFINISHED).createNewFile() }
         val name = "${v.id}/${v.id}.${ext(audio)}"
         val total = audio.contentLength.coerceAtLeast(1)
-        val size = fetch(v.id, audio, File(dir, name)) { got -> report(v.id, got.toFloat() / total) }
+        val size = fetch(v.id, audio, File(dir, name), busy = busy) { got -> report(v.id, got.toFloat() / total) }
         if (!folder.isDirectory) error("folder gone")
         val f = saved(audio, size, name).copy(init = null, index = null)
         return SavedVideo(
@@ -330,7 +334,8 @@ class Offline(private val app: AppState) {
         for (d in dir.listFiles().orEmpty()) {
             // only this app's own folders (named by the 11-character video id): the folder may be one you picked, with other apps' files in it
             if (!d.isDirectory || !ID_FOLDER.matches(d.name) || d.name in index.value.items || d.name in progress) continue
-            if (abandoned(d, old)) d.deleteRecursively()
+            // (an empty folder only in the app's own: in Downloads or Movies it may be anyone's)
+            if (abandoned(d, old, emptyToo = dir == home)) d.deleteRecursively()
         }
     }
 
@@ -358,11 +363,12 @@ class Offline(private val app: AppState) {
             if (f.contentLength > 0 && part.isFile && part.length() in 1..f.contentLength) part.length() else 0L
 
         /**
-         * Downloads one stream file in 10 MB pieces (one long request is slowed down by YouTube).
-         * When the link expires or is refused part way, a fresh one is asked for and it carries on
-         * where it stopped. Returns the size. [keepPart]: the whole file stays under its part's name ([partFile]).
+         * Downloads one stream file in ranges (one long request is slowed down by YouTube), several at once
+         * ([RangeFetch]; one while [busy] = a video is streaming), then in 10 MB pieces on one connection for
+         * whatever that could not get. When the link expires or is refused part way, a fresh one is asked for
+         * and it carries on where it stopped. Returns the size. [keepPart]: the whole file stays under its part's name ([partFile]).
          */
-        internal suspend fun fetch(id: String, f: Format, out: File, keepPart: Boolean = false, progress: (Long) -> Unit): Long {
+        internal suspend fun fetch(id: String, f: Format, out: File, keepPart: Boolean = false, busy: () -> Boolean = { false }, progress: (Long) -> Unit): Long {
             val part = partFile(f, out)
             var url = f.url
             var len = f.contentLength
@@ -370,6 +376,10 @@ class Offline(private val app: AppState) {
             if (have == 0L) part.delete()
             var renewed = 0
             FileOutputStream(part, have > 0).use { sink ->
+                if (len - have > RangeFetch.piece) {
+                    have = RangeFetch.append(url, have, len, sink, busy, progress)
+                    if (sink.channel.size() > have) sink.channel.truncate(have)    // (a write that failed half way)
+                }
                 while (len <= 0 || have < len) {
                     coroutineContext.ensureActive()
                     val to = if (len > 0) minOf(len - 1, have + CHUNK - 1) else have + CHUNK - 1
@@ -442,10 +452,11 @@ class Offline(private val app: AppState) {
 
         /**
          * M34 F12: whether [d], the folder of a video that is not in the list, was left by a download that never ended: it carries the mark
-         * [UNFINISHED] or holds nothing but pieces, and nothing in it changed since [old] (ms)
+         * [UNFINISHED] or holds nothing but pieces, and nothing in it changed since [old] (ms). [emptyToo]: an empty one counts
          */
-        internal fun abandoned(d: File, old: Long): Boolean {
+        internal fun abandoned(d: File, old: Long, emptyToo: Boolean = true): Boolean {
             val files = d.listFiles().orEmpty()
+            if (files.isEmpty() && !emptyToo) return false
             val left = files.any { it.name == UNFINISHED } || files.all { it.name.endsWith(".part") || it.name.endsWith(".idx") || it.name == "captions.vtt" }
             // an empty folder counts by its own age (a download may have just made it)
             return left && (files.isNotEmpty() || d.lastModified() < old) && files.all { it.lastModified() < old }

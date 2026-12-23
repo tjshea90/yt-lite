@@ -199,7 +199,8 @@ private fun DownloadFolder(app: AppState) {
         }
         TextButton(onClick = {
             app.platform.pickFolder(folder) { picked ->
-                if (picked != null) scope.launch {
+                if (picked == "") note = tr("YT Lite can't use that folder. Try picking it under the tablet's own storage.")
+                else if (picked != null) scope.launch {
                     note = tr("Moving...")
                     val ok = app.offline.moveTo(picked)
                     folder = app.offline.folder
