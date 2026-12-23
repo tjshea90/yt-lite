@@ -22,7 +22,7 @@ object DownloadLog {
         fun links(client: String, picture: String) { links = now() - t0; what = "$picture from $client" }
         fun begin(have: Long) { since = now(); from = have }
         fun end(have: Long) { ms += now() - since; bytes += have - from }
-        fun renewed(@Suppress("UNUSED_PARAMETER") code: Int) { fresh++ }
+        fun renewed() { fresh++ }
         inline fun join(block: () -> Unit) { val t = System.currentTimeMillis(); block(); joinedIn(System.currentTimeMillis() - t) }
         fun joinedIn(t: Long) { joined = t }
 

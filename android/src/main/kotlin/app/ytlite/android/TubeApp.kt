@@ -135,7 +135,7 @@ class AndroidPlatform(private val app: Application) : Platform {
     override val workDir: Path? get() = runCatching { app.getExternalFilesDir("unfinished") }.getOrNull()?.toOkioPath()
 
     private val awake = java.util.concurrent.atomic.AtomicInteger()
-    @Suppress("DEPRECATION") // the newer low-latency lock works only on the screen, and needs Android 10 hardware support; this one is what CastService uses
+    @Suppress("DEPRECATION") // (as in CastService: the newer low-latency lock works only while the app is on the screen)
     private val awakeWifi by lazy {
         (app.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager)
             .createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "ytlite:download").apply { setReferenceCounted(false) }

@@ -534,7 +534,7 @@ class Offline(private val app: AppState) {
                     if (code == 403 || code == 410) {
                         r.close()
                         if (renewed++ >= 3) error("HTTP $code")
-                        log?.renewed(code)
+                        log?.renewed()
                         url = renew() ?: error("HTTP $code")
                         several = true
                         continue
