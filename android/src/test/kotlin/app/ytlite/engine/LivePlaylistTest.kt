@@ -14,16 +14,16 @@ class LivePlaylistTest {
     @Test fun a_playlist_of_more_than_100_videos_is_read_to_its_end() {
         assumeTrue("set YTLITE_LIVE=1 to talk to YouTube", System.getenv("YTLITE_LIVE") == "1")
         runBlocking {
-            // about 180 videos (2026-12-22)
-            val p = YouTube.playlist("PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI")
+            // 314 videos in four pages (2026-12-22); a list of music videos is no good here: YouTube leaves out what the region can't play
+            val p = YouTube.playlist("PL1UIy7xJUY-EIipnBksbCPbSwhMTp61sf")
             val all = ArrayList<Item>(p.items.items)
             var next = p.items.next; var pages = 1
             while (next != null && pages < 10) { val m = YouTube.browseMore(next); all += m.items; next = m.next; pages++ }
             println("live playlist: ${p.items.items.size} on the first page, ${all.size} in $pages pages, not videos: ${all.count { it !is Video }}")
-            assertTrue("${all.size}", all.size > 120)
+            assertTrue("${all.size}", all.size > 250)
             assertTrue(all.all { it is Video })
-            // about 75 videos: one page, and the page's own token (other playlists) is not taken for more of it
-            val short = YouTube.playlist("PLMC9KNkIncKtPzgY-5rmhvj7fax8fdxoj")
+            // 47 videos: one page, and the page's own token (other playlists) is not taken for more of it
+            val short = YouTube.playlist("PL8dPuuaLjXtN0ge7yDk_UA0ldZJdhwkoV")
             println("live playlist: short one ${short.items.items.size}")
             assertTrue(short.items.items.size in 20..100)
             assertNull(short.items.next)

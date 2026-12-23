@@ -358,12 +358,14 @@ class AccountTest {
         val gate = CountDownLatch(1)
         @Volatile var data: String? = null
         @Volatile var writing = false
+        @Volatile var written = false
         override fun load(): String? = data
         override fun save(value: String?): Boolean {
             if (value == null) { data = null; return true }
             writing = true
             gate.await(30, TimeUnit.SECONDS)
             data = value
+            written = true
             return true
         }
     }
@@ -385,6 +387,9 @@ class AccountTest {
             job.join()
         }
         val end = System.currentTimeMillis() + 3_000
+        // the late write has landed first (looking before it did, the check below could meet it on its way: a failure now and then)
+        while (!v.written && System.currentTimeMillis() < end) Thread.sleep(5)
+        assertTrue("the late write landed", v.written)
         while (v.data != null && System.currentTimeMillis() < end) Thread.sleep(20)
         assertNull("nothing is left to sign in with at the next start", v.data)
         assertFalse(Account.isSignedIn)
