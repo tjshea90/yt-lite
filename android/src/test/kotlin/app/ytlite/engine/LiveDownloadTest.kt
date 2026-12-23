@@ -28,14 +28,21 @@ class LiveDownloadTest {
                 val s = YouTube.stream("aqz-KE-bpKQ")
                 val f = Offline.pickVideo(s.video, 720)!!
                 fun mbs(ms: Long) = "%.1f MB/s".format(f.contentLength / 1e6 / (ms / 1000.0))
-                var t = System.currentTimeMillis()
-                Offline.fetch(s.id, f, File(dir, "many.mp4")) {}
-                val many = System.currentTimeMillis() - t
-                RangeFetch.piece = Int.MAX_VALUE          // the old way: 10 MB ranges, one connection
-                t = System.currentTimeMillis()
-                Offline.fetch(s.id, f, File(dir, "one.mp4")) {}
-                val one = System.currentTimeMillis() - t
-                println("live download ${f.contentLength / 1e6} MB (${f.height}p ${f.codecs}): several ${many} ms (${mbs(many)}), one ${one} ms (${mbs(one)})")
+                // one warm-up, then turns, so neither way has the cold start to itself
+                suspend fun run(name: String, size: Int): Long {
+                    RangeFetch.piece = size
+                    val t = System.currentTimeMillis()
+                    Offline.fetch(s.id, f, File(dir, name)) {}
+                    return System.currentTimeMillis() - t
+                }
+                run("warm.mp4", piece)
+                val many = ArrayList<Long>(); val one = ArrayList<Long>()
+                repeat(3) {
+                    File(dir, "many.mp4").delete(); File(dir, "one.mp4").delete()
+                    one += run("one.mp4", Int.MAX_VALUE)          // the old way: 10 MB ranges, one connection
+                    many += run("many.mp4", piece)
+                }
+                println("live download ${f.contentLength / 1e6} MB (${f.height}p ${f.codecs}): several ${many.map { mbs(it) }}, one ${one.map { mbs(it) }}")
                 assertEquals(f.contentLength, File(dir, "many.mp4").length())
                 assertArrayEquals(sha(File(dir, "one.mp4")), sha(File(dir, "many.mp4")))
             }
