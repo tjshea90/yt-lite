@@ -16,11 +16,17 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -107,7 +113,11 @@ class Offline(private val app: AppState) {
         try {
             // (what can't be made plain is only brought out of its folder)
             val plain = try { Mux.plain(listOf(old, sound).distinct(), made, webm) } catch (e: Exception) { false }
-            if (plain) near = SavedFiles.bring(made, folder) ?: return
+            if (plain) {
+                // on the disk before the old one goes: a battery that dies now must not leave neither
+                java.io.RandomAccessFile(made, "rw").use { it.fd.sync() }
+                near = SavedFiles.bring(made, folder) ?: return
+            }
             else if (old != sound) return
             val to = if ('/' in s.video.file) SavedFiles.claim(folder, s.title, id, old.extension).also { claimed = it } else old
             val captions = s.caption?.let { keepCaptions(id, it, File(folder, it.file)) }
@@ -163,7 +173,9 @@ class Offline(private val app: AppState) {
                 val all = index.value.items.values.filter { File(from, it.video.file).isFile }
                 val moved = moveSaved(all, from, to, room) ?: return@withLock false
                 // each with its captions in the app's own storage (M36), like the ones saved since
-                index.update { it.copy(items = it.items + moved.associate { (was, now) -> was.id to now.copy(caption = was.caption?.let { c -> keepCaptions(was.id, c, File(from, c.file)) }) }) }
+                val now = moved.map { (was, now) -> now.copy(caption = was.caption?.let { c -> keepCaptions(was.id, c, File(from, c.file)) }) }
+                // (not one removed meanwhile: its files go with the removal, which waits for this)
+                index.update { l -> l.copy(items = l.items + now.filter { it.id in l.items }.associateBy { it.id }) }
                 flush()
                 app.store.settings.update { it.copy(offlineDir = if (to.canonicalPath == home.canonicalPath) "" else to.absolutePath) }
                 // M32 F3: the new folder is on the disk before this returns: a kill now must not leave the setting on the old folder
@@ -245,7 +257,7 @@ class Offline(private val app: AppState) {
         app.toast(tr("Downloading: {t}").replace("{t}", v.title))
         // M35: while the player needs the line, a download keeps to one connection (read on the IO threads; the player is made here, on the main one)
         val player = app.player.state
-        val busy = { needsLine(player.value, saved = has(player.value.videoId ?: "")) }
+        val busy = { needsLine(player.value, saved = app.playback.stream?.client == "offline") }
         // M36: the Wi-Fi and the processor stay awake for it (counted: until the last download has ended)
         app.platform.keepAwake(true)
         jobs[v.id] = app.scope.launch {
@@ -253,6 +265,7 @@ class Offline(private val app: AppState) {
             try {
                 val (got, written) = slots.withPermit { withContext(Dispatchers.IO) {
                     val made = if (audioOnly) downloadSound(v, place, busy) else download(v, place, maxHeight, track, caption, busy)
+                    ensureActive()
                     // from here on it is not cancelled: the file gets its place in the folder and in the list, or neither
                     withContext(NonCancellable) { keep(made).let { it to flush() }.also { place.deleteRecursively() } }
                 } }
@@ -323,7 +336,7 @@ class Offline(private val app: AppState) {
     // ------------------------------------------------------------------ downloading
 
     private suspend fun download(v: Video, place: File, maxHeight: Int, track: String?, caption: Caption?, busy: () -> Boolean): Made {
-        val log = DownloadLog.Entry(v.id)
+        val log = DownloadLog.Entry()
         val s = YouTube.stream(v.id)
         if (s.live) error(tr("Live streams can't be downloaded"))
         val video = pickVideo(s.video, maxHeight) ?: error(tr("This video can't be downloaded"))
@@ -377,7 +390,7 @@ class Offline(private val app: AppState) {
 
     /** a song's sound alone: the best mp4 (AAC) track, which every player opens, saved as one file */
     private suspend fun downloadSound(v: Video, place: File, busy: () -> Boolean): Made {
-        val log = DownloadLog.Entry(v.id)
+        val log = DownloadLog.Entry()
         val s = YouTube.stream(v.id)
         if (s.live) error(tr("Live streams can't be downloaded"))
         val usable = s.audio.filter { it.indexRange != null && !it.drc }
@@ -496,7 +509,7 @@ class Offline(private val app: AppState) {
          * ([renew]) and it carries on where it stopped, several at once again. Returns the size.
          * [keepPart]: the whole file stays under its part's name ([partFile]).
          */
-        internal suspend fun fetch(id: String, f: Format, out: File, keepPart: Boolean = false, busy: () -> Boolean = { false },
+        internal suspend fun fetch(id: String, f: Format, out: File, keepPart: Boolean = false, busy: () -> Boolean = { false }, log: DownloadLog.Entry? = null,
                                    renew: suspend () -> String? = { freshUrl(id, f) }, progress: (Long) -> Unit): Long {
             val part = partFile(f, out)
             var url = f.url
@@ -504,13 +517,14 @@ class Offline(private val app: AppState) {
             var have = have(f, part)
             if (have == 0L) part.delete()
             var renewed = 0
+            log?.begin(have)
             var several = true       // once for each link: what the pieces can't get, the loop below does (and says why)
             FileOutputStream(part, have > 0).use { sink ->
                 while (len <= 0 || have < len) {
                     coroutineContext.ensureActive()
                     if (several && len - have > RangeFetch.piece) {
                         several = false
-                        have = RangeFetch.append(url, have, len, sink, busy, progress)
+                        have = RangeFetch.append(url, have, len, sink, busy, log, progress)
                         if (sink.channel.size() > have) sink.channel.truncate(have)    // (a write that failed half way)
                         continue
                     }
@@ -520,6 +534,7 @@ class Offline(private val app: AppState) {
                     if (code == 403 || code == 410) {
                         r.close()
                         if (renewed++ >= 3) error("HTTP $code")
+                        log?.renewed(code)
                         url = renew() ?: error("HTTP $code")
                         several = true
                         continue
@@ -572,6 +587,7 @@ class Offline(private val app: AppState) {
                     if (code == 200 || got == 0L) break
                 }
             }
+            log?.end(have)
             if (len > 0 && have < len) error(tr("The download stopped early"))
             if (len > 0 && have > len) error(tr("The download stopped early"))
             if (keepPart) return have

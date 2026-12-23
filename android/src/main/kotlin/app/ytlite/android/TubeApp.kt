@@ -131,6 +131,31 @@ class AndroidPlatform(private val app: Application) : Platform {
     override val cacheDir: Path = app.cacheDir.toOkioPath()
     /** the Downloads page's Change opens Android's folder picker (an SD card too) */
     override fun pickFolder(start: String, done: (String?) -> Unit) { activity?.pickFolder(done) ?: done(null) }
+    /** Android/data/<this app>/files: beside Downloads and Movies on the tablet's shared storage, and nobody's folder to look in */
+    override val workDir: Path? get() = runCatching { app.getExternalFilesDir("unfinished") }.getOrNull()?.toOkioPath()
+
+    private val awake = java.util.concurrent.atomic.AtomicInteger()
+    @Suppress("DEPRECATION") // the newer low-latency lock works only on the screen, and needs Android 10 hardware support; this one is what CastService uses
+    private val awakeWifi by lazy {
+        (app.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager)
+            .createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "ytlite:download").apply { setReferenceCounted(false) }
+    }
+    private val awakeCpu by lazy {
+        (app.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "ytlite:download").apply { setReferenceCounted(false) }
+    }
+    override fun keepAwake(on: Boolean) {
+        val n = if (on) awake.incrementAndGet() else awake.decrementAndGet()
+        // (the limit is only a net under it: a download lets go when it ends)
+        if (on && n == 1) { runCatching { awakeWifi.acquire() }; runCatching { awakeCpu.acquire(3 * 3600_000L) } }
+        if (!on && n == 0) { runCatching { awakeWifi.release() }; runCatching { awakeCpu.release() } }
+    }
+
+    override fun filesChanged(paths: List<String>) {
+        val shared = paths.filter { it.startsWith("/storage/") }.ifEmpty { return }
+        runCatching { android.media.MediaScannerConnection.scanFile(app, shared.toTypedArray(), null, null) }
+    }
+
     /** a small-memory device (the 2 GB Go tablet): lighter pictures, fewer animations, H.264 first */
     override val weak: Boolean by lazy {
         val am = app.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
@@ -382,6 +407,7 @@ class AndroidPlatform(private val app: Application) : Platform {
         sb.append(FrameStats.report())
         sb.append(Slow.report())
         sb.append(CrashTrail.report(app))
+        sb.append(app.ytlite.ui.DownloadLog.report())
         val decoders = android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos.filter { !it.isEncoder }
         for ((label, type) in listOf("H.264" to "video/avc", "VP9" to "video/x-vnd.on2.vp9", "AV1" to "video/av01", "HEVC" to "video/hevc")) {
             val of = decoders.filter { c -> c.supportedTypes.any { it.equals(type, true) } }

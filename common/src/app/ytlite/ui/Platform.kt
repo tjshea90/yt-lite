@@ -91,6 +91,13 @@ interface Platform {
     /** asks for a folder, starting at [start] (the system's folder picker); null when cancelled, "" for a picked place that is no folder the app can write files in */
     fun pickFolder(start: String, done: (String?) -> Unit) { done(null) }
 
+    /** M36: a folder of the app's own on the storage that a picked folder is on, where downloads are put together; null: there is none */
+    val workDir: Path? get() = null
+    /** M36: while a download runs ([on]; counted, each true has its false): the processor and the Wi-Fi don't nap between two pieces of it */
+    fun keepAwake(on: Boolean) {}
+    /** M36: files of these paths are new, changed or gone: tells the device's list of media, which gallery and player apps show */
+    fun filesChanged(paths: List<String>) {}
+
     // ---- what the performance test (Settings → About, PerfTest.kt) measures; a platform that cannot says so with the defaults ----
     /** starts counting the frames this app's window draws, apart from the run's own count (Android: FrameMetrics) */
     fun perfBegin() {}

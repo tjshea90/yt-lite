@@ -59,9 +59,9 @@ data class SavedFile(
     val file: String,
 )
 
-/** captions saved with a video, cleaned WebVTT ([file] relative to the offline folder) */
+/** captions saved with a video, cleaned WebVTT ([file] relative to the offline folder; [own]: to the app's own one, whichever is picked: M36) */
 @Serializable
-data class SavedCaption(val lang: String, val name: String, val file: String)
+data class SavedCaption(val lang: String, val name: String, val file: String, val own: Boolean = false)
 
 @Serializable
 data class SavedVideo(
@@ -78,6 +78,8 @@ data class SavedVideo(
     val caption: SavedCaption? = null,
     /** M29: the view count when it was saved, for Most viewed (0 for one saved before 1.17.6: then the history's count is used) */
     val views: Long = 0,
+    /** M36: an ordinary file every player reads, right in the folder (or nothing better can be made of it); false: saved before that */
+    val plain: Boolean = false,
 ) {
     val size: Long get() = if (video.file == audio.file) video.size else video.size + audio.size
     fun asVideo() = Video(id, title, author, channelId, lengthSec, views = views)
@@ -91,6 +93,9 @@ fun sizeText(bytes: Long): String = when {
     bytes >= 1L shl 30 -> oneDecimal(bytes / (1024.0 * 1024 * 1024)) + " GB"
     else -> "${(bytes shr 20).coerceAtLeast(1)} MB"
 }
+
+/** M36: bytes a second as "3.2 MB/s", "85 KB/s" */
+fun speedText(perSecond: Long): String = if (perSecond >= 100_000) oneDecimal(perSecond / 1_000_000.0) + " MB/s" else "${perSecond / 1000} KB/s"
 
 /** a video's audio tracks to pick from: (track id, name), the original first; empty when it has one */
 fun audioChoices(audio: List<Format>): List<Pair<String, String>> {
@@ -271,7 +276,7 @@ fun DownloadsScreen(app: AppState) {
                 }
                 val p = app.offline.progress[v.id] ?: 0f
                 LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
-                Text("${(p * 100).toInt()}%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${(p * 100).toInt()}%" + (app.offline.speed[v.id]?.takeIf { p < 1f }?.let { " · " + speedText(it) } ?: ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         items(items, key = { "s" + it.id }) { s ->

@@ -6,22 +6,31 @@ import java.io.RandomAccessFile
 
 /**
  * A saved video's two files (YouTube's DASH: picture and sound apart) put into one file that any
- * player opens, without re-encoding and without ffmpeg: fragmented MP4 + M4A into one MP4, WebM +
- * WebM into one WebM. The pieces are copied as they are and laid out in time order.
+ * player opens, without re-encoding and without ffmpeg: MP4 + M4A into one MP4, WebM + WebM into one WebM.
+ * M36: into an ordinary file ([PlainMp4], [PlainWebm]). What those can't read for sure is joined as it was before them, here:
+ * the fragments copied as they are and laid out in time order (this app plays that, many other players stop in it).
  */
 object Mux {
-    /** [onJoined]: [out] is whole; the two inputs may go before the index is written, which needs room for a second copy (M34 F20) */
+    /** [onJoined]: [out] is whole; the two inputs may go (before an index is written, which needs room for a second copy, M34 F20) */
     fun join(video: File, audio: File, out: File, webm: Boolean = video.name.endsWith(".webm"), onJoined: () -> Unit = {}) {
         val tmp = File(out.path + ".part")
+        var plain = false
         try {
-            tmp.outputStream().buffered(1 shl 20).use { o -> if (webm) webm(video, audio, o) else mp4(video, audio, o) }
+            plain = try { plain(listOf(video, audio), tmp, webm) } catch (e: Exception) { false }
+            if (!plain) tmp.outputStream().buffered(1 shl 20).use { o -> if (webm) webm(video, audio, o) else mp4(video, audio, o) }
             if (out.exists()) out.delete()
             if (!tmp.renameTo(out)) error("rename")
         } finally { tmp.delete() }
         onJoined()
-        // and the index that lets a player jump in it
-        if (MuxIndex.ensure(out) && out.parentFile?.name == out.nameWithoutExtension) runCatching { File(out.parentFile, ".seekable").createNewFile() }
+        // and the index that lets a player jump in it (an ordinary file has one)
+        if (!plain) MuxIndex.ensure(out)
     }
+
+    /**
+     * M36: the picture and the sound in [sources] (a file each, one file with both, or one with a sound alone) as the ordinary file [out],
+     * made anew. False, or an exception, when that can't be done; [out] is then no use
+     */
+    fun plain(sources: List<File>, out: File, webm: Boolean): Boolean = if (webm) PlainWebm.write(sources, out) else PlainMp4.write(sources, out)
 
     internal fun RandomAccessFile.bytes(at: Long, n: Int): ByteArray { seek(at); return ByteArray(n).also { readFully(it) } }
 
