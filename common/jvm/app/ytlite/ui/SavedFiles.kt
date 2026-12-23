@@ -47,16 +47,24 @@ internal object SavedFiles {
      */
     fun move(from: File, to: File, room: (Long) -> Boolean = { true }, rename: (File, File) -> Boolean = File::renameTo, delete: (File) -> Boolean = File::delete): Boolean {
         if (rename(from, to)) return true
-        val size = from.length()
-        if (!from.isFile || !room(size)) return false
-        // under a hidden name until it is whole: a copy cut short is never taken for the video
-        val tmp = File(to.parentFile, "$COPYING${to.name.hashCode().toUInt()}-${System.nanoTime()}.tmp")
-        try {
-            from.copyTo(tmp)
-            if (tmp.length() != size || !tmp.renameTo(to)) return false
-        } catch (e: java.io.IOException) { return false } finally { tmp.delete() }
+        val near = bring(from, to.parentFile ?: return false, room, rename) ?: return false
+        if (!near.renameTo(to)) { near.delete(); return false }
         runCatching { delete(from) }
         return true
+    }
+
+    /**
+     * [from] as a hidden file in [folder], whole: renamed, or on another storage copied when [room] has space for it ([from] then stays too).
+     * Null when that failed. (Hidden until it is whole: a copy cut short is never taken for the video.)
+     */
+    fun bring(from: File, folder: File, room: (Long) -> Boolean = { true }, rename: (File, File) -> Boolean = File::renameTo): File? {
+        val to = File(folder, "$COPYING${System.nanoTime()}.tmp")
+        if (rename(from, to)) return to
+        val size = from.length()
+        if (!from.isFile || !room(size)) return null
+        val whole = try { from.copyTo(to); to.length() == size } catch (e: java.io.IOException) { false }
+        if (!whole) to.delete()
+        return to.takeIf { whole }
     }
 
     /** a copy [move] did not finish, untouched since [old] (ms) */
