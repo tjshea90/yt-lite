@@ -48,8 +48,9 @@ fun SavedFile.format(f: File) = Format(
 /**
  * Videos saved on this device to watch without internet: each one ordinary file (see [Mux]), named after the video, in the folder
  * picked in Downloads. Everything else (the unfinished pieces, the captions, the list) is in the app's own storage (M36).
+ * [streamOf]: asks YouTube for a video's links (the tests give their own).
  */
-class Offline(private val app: AppState) {
+class Offline(private val app: AppState, private val streamOf: suspend (String) -> Stream = { YouTube.stream(it) }) {
     /** the app's own folder: the list of saved videos always stays here */
     private val home = File(app.platform.dataDir.toString(), "offline")
     /** where the videos' files are: the folder picked in Downloads, or the app's own */
@@ -78,13 +79,22 @@ class Offline(private val app: AppState) {
      * M36: the videos saved before it lie in folders named by their ids, in a layout other players stop at (see [PlainMp4]). In a folder you
      * picked, each is written anew as an ordinary file under its title, right in that folder; its old folder goes when that is done. One
      * after the other on a thread of the lowest priority, never the one on the screen, and while nothing plays. (In the app's own storage
-     * no other player gets at them: they stay as they are.)
+     * no other player gets at them: they stay as they are, with the index that lets this app jump in them.)
      */
     private suspend fun mendAll() {
-        if (dir == home || index.value.items.values.none { !it.plain }) return
+        val old = index.value.items.values.filter { !it.plain && it.id !in progress }
+        if (dir == home) {
+            for (s in old) {
+                val mark = File(home, "${s.id}/.seekable")
+                if (s.video.file != s.audio.file || mark.exists()) continue
+                if (runCatching { MuxIndex.ensure(File(home, s.video.file)) }.getOrDefault(false)) runCatching { mark.createNewFile() }
+            }
+            return
+        }
+        if (old.isEmpty()) return
         val lowest = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "mend").apply { priority = Thread.MIN_PRIORITY } }.asCoroutineDispatcher()
         try {
-            for (id in index.value.items.values.filter { !it.plain }.sortedByDescending { it.at }.map { it.id }) {
+            for (id in old.sortedByDescending { it.at }.map { it.id }) {
                 if (app.store.quiet) return
                 // (the player is only looked at once there is a video: making it is the main thread's)
                 if (withContext(Dispatchers.Main) { app.playback.video != null }) {
@@ -111,7 +121,7 @@ class Offline(private val app: AppState) {
         var claimed: File? = null
         try {
             // (what can't be made plain is only brought out of its folder)
-            val plain = try { Mux.plain(listOf(old, sound).distinct(), made, webm) } catch (e: Exception) { false }
+            val plain = Mux.tryPlain(listOf(old, sound).distinct(), made, webm)
             if (plain) {
                 // on the disk before the old one goes: a battery that dies now must not leave neither
                 java.io.RandomAccessFile(made, "rw").use { it.fd.sync() }
@@ -209,7 +219,7 @@ class Offline(private val app: AppState) {
     private val jobs = HashMap<String, Job>()
     // four at a time, the rest wait their turn: more would only split the same connection, and many
     // parallel streams from one address is what makes YouTube ask for a sign-in (M35: their pieces share
-    // RangeFetch.MAX connections, so one download alone uses them all)
+    // the connections of RangeFetch, so one download alone uses them all)
     private val slots = Semaphore(4)
 
     fun has(id: String) = id in index.value.items
@@ -335,7 +345,7 @@ class Offline(private val app: AppState) {
 
     private suspend fun download(v: Video, place: File, maxHeight: Int, track: String?, caption: Caption?, busy: () -> Boolean): Made {
         val log = DownloadLog.Entry()
-        val s = YouTube.stream(v.id)
+        val s = streamOf(v.id)
         if (s.live) error(tr("Live streams can't be downloaded"))
         val video = pickVideo(s.video, maxHeight) ?: error(tr("This video can't be downloaded"))
         val audio = pickAudio(s.audio, video, track) ?: error(tr("This video can't be downloaded"))
@@ -389,7 +399,7 @@ class Offline(private val app: AppState) {
     /** a song's sound alone: the best mp4 (AAC) track, which every player opens, saved as one file */
     private suspend fun downloadSound(v: Video, place: File, busy: () -> Boolean): Made {
         val log = DownloadLog.Entry()
-        val s = YouTube.stream(v.id)
+        val s = streamOf(v.id)
         if (s.live) error(tr("Live streams can't be downloaded"))
         val usable = s.audio.filter { it.indexRange != null && !it.drc }
         val main = usable.filter { it.audioDefault }.ifEmpty { usable }
@@ -404,7 +414,7 @@ class Offline(private val app: AppState) {
         // M36: YouTube's fragments become an ordinary file here too; what can't be made one stays as it came, as before
         val one = File(place, "${v.id}.${ext(audio)}")
         log.join {
-            val plain = try { Mux.plain(listOf(got), one, webm = audio.mime.endsWith("webm")) } catch (e: Exception) { false }
+            val plain = Mux.tryPlain(listOf(got), one, webm = audio.mime.endsWith("webm"))
             if (!plain) { one.delete(); if (!got.renameTo(one)) error("rename") }
         }
         DownloadLog.add(log)

@@ -6,7 +6,7 @@ package app.ytlite.ui
  * asked for, and the joining. Lives in memory, the newest [KEEP]; no titles, no addresses.
  */
 object DownloadLog {
-    private const val KEEP = 6
+    private const val KEEP = 8
     private val lines = ArrayDeque<String>()
 
     class Entry(private val now: () -> Long = System::currentTimeMillis) {
@@ -31,7 +31,9 @@ object DownloadLog {
         private fun secs(t: Long) = "${t / 100 / 10.0} s"
     }
 
-    fun add(e: Entry) = synchronized(lines) { lines.addLast(e.line()); while (lines.size > KEEP) lines.removeFirst() }
+    fun add(e: Entry) = put(e.line())
+    fun note(what: String) = put("  $what\n")
+    private fun put(line: String) = synchronized(lines) { lines.addLast(line); while (lines.size > KEEP) lines.removeFirst() }
 
     fun report(): String = synchronized(lines) { if (lines.isEmpty()) "" else "Last downloads:\n" + lines.joinToString("") }
 
