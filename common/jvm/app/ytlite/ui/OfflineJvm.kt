@@ -366,33 +366,35 @@ class Offline(private val app: AppState) {
          * Downloads one stream file in ranges (one long request is slowed down by YouTube), several at once
          * ([RangeFetch]; one while [busy] = a video is streaming), then in 10 MB pieces on one connection for
          * whatever that could not get. When the link expires or is refused part way, a fresh one is asked for
-         * and it carries on where it stopped. Returns the size. [keepPart]: the whole file stays under its part's name ([partFile]).
+         * ([renew]) and it carries on where it stopped, several at once again. Returns the size.
+         * [keepPart]: the whole file stays under its part's name ([partFile]).
          */
-        internal suspend fun fetch(id: String, f: Format, out: File, keepPart: Boolean = false, busy: () -> Boolean = { false }, progress: (Long) -> Unit): Long {
+        internal suspend fun fetch(id: String, f: Format, out: File, keepPart: Boolean = false, busy: () -> Boolean = { false },
+                                   renew: suspend () -> String? = { freshUrl(id, f) }, progress: (Long) -> Unit): Long {
             val part = partFile(f, out)
             var url = f.url
             var len = f.contentLength
             var have = have(f, part)
             if (have == 0L) part.delete()
             var renewed = 0
+            var several = true       // once for each link: what the pieces can't get, the loop below does (and says why)
             FileOutputStream(part, have > 0).use { sink ->
-                if (len - have > RangeFetch.piece) {
-                    have = RangeFetch.append(url, have, len, sink, busy, progress)
-                    if (sink.channel.size() > have) sink.channel.truncate(have)    // (a write that failed half way)
-                }
                 while (len <= 0 || have < len) {
                     coroutineContext.ensureActive()
+                    if (several && len - have > RangeFetch.piece) {
+                        several = false
+                        have = RangeFetch.append(url, have, len, sink, busy, progress)
+                        if (sink.channel.size() > have) sink.channel.truncate(have)    // (a write that failed half way)
+                        continue
+                    }
                     val to = if (len > 0) minOf(len - 1, have + CHUNK - 1) else have + CHUNK - 1
                     val r = Net.client.newCall(Request.Builder().url(url).header("Range", "bytes=$have-$to").build()).execute()
                     val code = r.code
-                    println("DEBUG-SEQ code=" + code + " from=" + have + " proto=" + r.protocol + " ua=" + r.request.header("User-Agent"))
                     if (code == 403 || code == 410) {
                         r.close()
                         if (renewed++ >= 3) error("HTTP $code")
-                        // the same track (language, dynamic range) as well as the same itag: a dub must not start in the middle of the file
-                        url = YouTube.stream(id).let { s ->
-                            (s.video + s.audio).firstOrNull { it.itag == f.itag && it.audioTrack == f.audioTrack && it.drc == f.drc }?.url
-                        } ?: error("HTTP $code")
+                        url = renew() ?: error("HTTP $code")
+                        several = true
                         continue
                     }
                     if (code == 416) {
@@ -449,6 +451,11 @@ class Offline(private val app: AppState) {
             out.delete()
             if (!part.renameTo(out)) error(tr("The download stopped early"))
             return have
+        }
+
+        /** a fresh link for [f]: the same track (language, dynamic range) as well as the same itag: a dub must not start in the middle of the file */
+        private suspend fun freshUrl(id: String, f: Format): String? = YouTube.stream(id).let { s ->
+            (s.video + s.audio).firstOrNull { it.itag == f.itag && it.audioTrack == f.audioTrack && it.drc == f.drc }?.url
         }
 
         /**

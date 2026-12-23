@@ -107,7 +107,6 @@ internal object RangeFetch {
             throw e
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()    // (a cancel that shows as a closed connection)
-            println("DEBUG-RF " + e + " " + e.stackTraceToString().lineSequence().take(8).joinToString(" | "))
         } finally {
             synchronized(pool) { if (--downloads == 0) pool.clear() }
         }
@@ -126,7 +125,7 @@ internal object RangeFetch {
             try {
                 call.execute().use { r ->
                     val range = r.header("Content-Range")?.let { Regex("bytes (\\d+)-\\d+/(\\d+)").find(it) }?.groupValues
-                    if (r.code != 206 || range == null || range[1].toLongOrNull() != start || range[2].toLongOrNull() != len) { println("DEBUG-RF code=" + r.code + " cr=" + r.header("Content-Range") + " start=" + start + " len=" + len + " proto=" + r.protocol + " host=" + r.request.url.host); throw Refused() }
+                    if (r.code != 206 || range == null || range[1].toLongOrNull() != start || range[2].toLongOrNull() != len) throw Refused()
                     val input = r.body?.byteStream() ?: throw IOException("empty")
                     while (got < want) {
                         val n = input.read(buf, got, minOf(64 * 1024, want - got))

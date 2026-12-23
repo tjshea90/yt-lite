@@ -25,9 +25,9 @@ class LiveDownloadTest {
         try {
             runBlocking {
                 // Big Buck Bunny (10 minutes, open film), the smallest picture: tens of MB, enough for many pieces
-                val s = YouTube.stream("aqz-KE-bpKQ")
+                // (not the Android VR links: YouTube gives only their first 1.5 MB or so, whichever way they are asked)
+                val s = YouTube.stream("aqz-KE-bpKQ", avoid = setOf("ANDROID_VR"))
                 val f = Offline.pickVideo(s.video, 360)!!
-                println("DEBUG-SEQ client=" + s.client + " " + f.url.substringAfter('?').split('&').map { it.substringBefore('=') }.joinToString(","))
                 suspend fun run(name: String, size: Int): Long {
                     RangeFetch.piece = size
                     val t = System.currentTimeMillis()
@@ -39,7 +39,7 @@ class LiveDownloadTest {
                 alone.outputStream().use { sink -> assertEquals(f.contentLength, RangeFetch.append(f.url, 0, f.contentLength, sink, { false }) {}) }
                 val many = run("many.mp4", piece)
                 val one = run("one.mp4", Int.MAX_VALUE)          // the old way: 10 MB ranges, one connection
-                println("live download ${f.contentLength / 1e6} MB (${f.height}p): several $many ms, one $one ms")
+                println("live download ${f.contentLength / 1e6} MB (${f.height}p, ${s.client}): several $many ms, one $one ms")
                 assertEquals(f.contentLength, File(dir, "many.mp4").length())
                 assertArrayEquals(sha(File(dir, "one.mp4")), sha(File(dir, "many.mp4")))
                 assertArrayEquals(sha(File(dir, "one.mp4")), sha(alone))

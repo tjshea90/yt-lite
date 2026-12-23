@@ -126,6 +126,19 @@ class RangeFetchTest {
         assertArrayEquals(content, fetch("a.mp4").readBytes())
     }
 
+    @Test fun a_refused_link_is_replaced_and_the_fresh_one_is_asked_in_pieces_again() = runBlocking {
+        // the old link is refused to everything (as an expired one is), the fresh one serves
+        val old = format("/old")
+        var renewals = 0
+        odd = { _, _ -> MockResponse().setResponseCode(403) }
+        val out = File(dir, "a.mp4")
+        val n = Offline.fetch("abcdefghijk", old, out, renew = { renewals++; odd = { _, _ -> null }; most.set(0); server.url("/new").toString() }) {}
+        assertEquals(content.size.toLong(), n)
+        assertArrayEquals(content, out.readBytes())
+        assertEquals(1, renewals)
+        assertTrue("several at once on the fresh link: ${most.get()}", most.get() >= 3)
+    }
+
     @Test fun a_cancel_leaves_a_whole_beginning_that_carries_on() = runBlocking {
         wait = 0
         // the fourth piece and those after it are slow, so the cancel falls in the middle
