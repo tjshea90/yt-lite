@@ -15,7 +15,8 @@ jobs:
         with: { distribution: temurin, java-version: '21' }
       - uses: gradle/actions/setup-gradle@v4
         with: { cache-read-only: false }
-      - run: ./gradlew --no-daemon --continue :android:testDebugUnitTest > test.log 2>&1 || { grep -nE "^e: |^w: .*M36|FAILED|error:" test.log | head -60; tail -30 test.log; }
+      - run: |
+          ./gradlew --no-daemon --continue :android:testDebugUnitTest > test.log 2>&1 || { grep -nE "^e: |^w: .*M36|FAILED|error:" test.log | head -60; tail -30 test.log; }
       - if: always()
         run: |
           python3 - <<'PY'
@@ -37,7 +38,8 @@ jobs:
         with: { distribution: temurin, java-version: '21' }
       - uses: gradle/actions/setup-gradle@v4
         with: { cache-read-only: false }
-      - run: ./gradlew --no-daemon --continue :android:assembleDebug :android:assembleRelease :android:lintRelease > build.log 2>&1 || { grep -nE "^e: |error:|FAILED" build.log | head -60; tail -40 build.log; exit 1; }
+      - run: |
+          ./gradlew --no-daemon --continue :android:assembleDebug :android:assembleRelease :android:lintRelease > build.log 2>&1 || { grep -nE "^e: |error:|FAILED" build.log | head -60; tail -40 build.log; exit 1; }
       - run: |
           grep -E "^w: .*(OfflineJvm|RangeFetch|Plain|SavedFiles|DownloadLog|TubeApp|Mux)" build.log | head -20 || true
           java tools/SpeedProfile.java check android/build/outputs/apk/release/*.apk
