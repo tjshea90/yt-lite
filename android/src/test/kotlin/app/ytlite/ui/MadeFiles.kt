@@ -166,6 +166,25 @@ object MadeFiles {
         return f
     }
 
+    /** the two as the app joined them before M36: each track in clusters of its own, in the order of time */
+    fun joinedBefore(f: File, webms: List<File>): File {
+        val entries = ArrayList<ByteArray>(); val clusters = ArrayList<Pair<Int, ByteArray>>()
+        for ((k, x) in webms.withIndex()) {
+            val b = x.readBytes(); val seg = els(b)[1]
+            for ((id, s, e) in els(b, seg.second, seg.third)) when (id) {
+                0x1654AE6BL -> { val t = els(b, s, e)[0]; entries += b.copyOfRange(t.second, t.third).also { it[9] = (k + 1).toByte(); it[19] = (k + 1).toByte() } }
+                0x1F43B675L -> {
+                    val c = b.copyOfRange(s, e); val inside = els(c)
+                    for ((id2, s2, _) in inside) if (id2 == 0xA3L) c[s2] = (0x81 + k).toByte()
+                    clusters += inside[0].let { (_, s2, e2) -> (s2 until e2).fold(0) { v, i -> (v shl 8) or (c[i].toInt() and 255) } } to c
+                }
+            }
+        }
+        f.writeBytes(el(0x1A45DFA3, el(0x4282, "webm".toByteArray())) + el(0x18538067, el(0x1549A966, el(0x2AD7B1, i32(1_000_000))),
+            el(0x1654AE6B, *entries.map { el(0xAE, it) }.toTypedArray()), *clusters.sortedBy { it.first }.map { el(0x1F43B675, it.second) }.toTypedArray()))
+        return f
+    }
+
     private fun num(b: ByteArray, from: Int, keep: Boolean): Pair<Long, Int> {
         val n = Integer.numberOfLeadingZeros(b[from].toInt() and 255) - 23
         var v = (b[from].toLong() and 255).let { if (keep) it else it and (255L shr n) }
