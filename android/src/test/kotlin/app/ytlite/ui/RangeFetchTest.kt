@@ -264,10 +264,11 @@ class RangeFetchTest {
     }
 
     @Test fun a_file_made_anew_meanwhile_is_not_put_behind_the_beginning_of_the_old_one() = runBlocking {
-        // the first link serves three pieces and is refused then; the fresh one gives the same format of another length
+        // three pieces are there when the link is refused; the fresh one gives the same format, of another length
         for (other in listOf(content.size + 700, content.size - 700)) {
             val out = File(dir, "a$other.mp4")
-            odd = { a, _ -> if (a >= 3000) MockResponse().setResponseCode(403) else null }
+            Offline.partFile(format(), out).writeBytes(content.copyOf(3000))
+            odd = { _, _ -> MockResponse().setResponseCode(403) }
             val e = runCatching {
                 Offline.fetch(format("/old"), out, renew = {
                     odd = { a, b -> MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes $a-$b/$other").setBody(Buffer().write(ByteArray(b - a + 1))) }
