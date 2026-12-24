@@ -185,6 +185,45 @@ class OfflineFlowTest {
         assertEquals(shown + "Song the best one.mp4", files()); untouched()
     }
 
+    @Test fun a_download_takes_the_links_the_app_already_has_or_is_getting() {
+        // M37: "it took about a minute to start": what the page or the dialog had just asked YouTube was asked once more
+        val questions = java.util.concurrent.atomic.AtomicInteger()
+        val slow = 700L
+        val youtube = MockWebServer()
+        youtube.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (!request.path!!.startsWith("/youtubei/v1/player")) return MockResponse().setResponseCode(404)
+                questions.incrementAndGet()
+                fun f(itag: Int, mime: String, path: String, more: String) = """{"itag":$itag,"url":"${server.url(path)}","mimeType":"$mime","contentLength":"${served[path]!!.size}","initRange":{"start":"0","end":"1"},"indexRange":{"start":"1","end":"2"},$more}"""
+                return MockResponse().setHeadersDelay(slow, java.util.concurrent.TimeUnit.MILLISECONDS).setBody("""{"playabilityStatus":{"status":"OK"},"videoDetails":{"title":"Asked once","lengthSeconds":"32"},"streamingData":{"expiresInSeconds":"21540","adaptiveFormats":[
+                    ${f(136, "video/mp4; codecs=\\\"avc1.4d401f\\\"", "/v", "\"width\":1280,\"height\":720,\"fps\":30,\"bitrate\":9")},${f(140, "audio/mp4; codecs=\\\"mp4a.40.2\\\"", "/a", "\"bitrate\":128000")}]}}""")
+            }
+        }
+        youtube.start()
+        app.ytlite.engine.InnerTube.baseUrl = youtube.url("/").toString().trimEnd('/')
+        app.ytlite.engine.InnerTube.identityFile = File(root, "identity.json").apply { writeText("""{"visitorData":"VISITOR","at":${System.currentTimeMillis() / 1000}}""") }.toOkioPath()
+        try {
+            runBlocking(main) { Streams.clear(); offline = Offline(app) }
+            // the dialog has just asked, and the download begins before the answer
+            runBlocking(main) { Streams.prefetch(app.scope, one) }
+            download(one)
+            assertEquals(1, questions.get())
+            assertTrue(offline.has(one)); assertTrue("Asked once.mp4" in files())
+            // a video the page has open: at once
+            runBlocking(main) { Streams.get(app.scope, two) }
+            assertEquals(2, questions.get())
+            download(two)
+            assertEquals(2, questions.get()); assertTrue(offline.has(two))
+            assertTrue(DownloadLog.report(), Regex("from VISIONOS: links 0\\.[0-3] s").containsMatchIn(DownloadLog.report()))
+            // one nobody asked for yet
+            download("cdefghijklm"); assertEquals(3, questions.get())
+        } finally {
+            app.ytlite.engine.InnerTube.baseUrl = null
+            runBlocking(main) { Streams.clear() }
+            youtube.shutdown()
+        }
+    }
+
     @Test fun two_of_the_same_name_a_song_and_a_removal() {
         File(picked, "Song the best one.mp4").writeText("not ours")
         download(one); download(two); download("cdefghijklm", audioOnly = true)

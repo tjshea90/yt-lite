@@ -45,6 +45,7 @@ class CipherTest {
     @After fun tearDown() {
         Cipher.origin = "https://www.youtube.com"
         Cipher.resetForTest(null)
+        Cipher.refreshAfterMs = 20_000
         runCatching { server.shutdown() }
     }
 
@@ -267,6 +268,149 @@ class CipherTest {
             server.enqueue(MockResponse().setBody("""(function(){var a={signatureTimestamp:20500};})()"""))
             assertEquals(20500, Cipher.ready())
             assertEquals(2, f.loaded)
+        }
+    }
+
+    // ------------------------------------------------------------------ M37: the player kept from before
+
+    /** keeps what it loaded, as QuickSolver does in its folder; a script it has not seen takes [ms] */
+    private class Keeping(var kept: KeptPlayer?, val ms: Long = 0, var reads: Boolean = true, var keptLoads: Boolean = true) : JsSolver {
+        var scripts = 0; var copies = 0
+        @Volatile var held = false
+        override suspend fun load(playerJs: String): Boolean { delay(ms); scripts++; held = reads; return reads }
+        override suspend fun solve(n: List<String>, sig: List<String>): Map<String, String>? = null
+        override fun holdsPlayer() = held
+        override suspend fun kept() = kept
+        override suspend fun loadKept(): Boolean { copies++; held = keptLoads; return keptLoads }
+        override suspend fun remember(player: KeptPlayer) { kept = player }
+    }
+
+    /** YouTube serves player [id] with timestamp [sts] */
+    private fun serve(id: String, sts: Int) {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.path!!.startsWith("/iframe_api")) MockResponse().setBody("""var x="https:\/\/www.youtube.com\/s\/player\/$id\/www-widgetapi.vflset\/www-widgetapi.js";""")
+                else MockResponse().setBody("""(function(){var a={signatureTimestamp:$sts};})()""")
+        }
+    }
+
+    private fun nowS() = System.currentTimeMillis() / 1000
+    private fun daysAgo(d: Int) = nowS() - d * 86400L
+
+    @Test fun a_kept_player_is_used_at_once_and_a_newer_one_is_read_afterwards() {
+        runBlocking {
+            serve("bbbbbbbb", 20500)
+            val f = Keeping(KeptPlayer("aaaaaaaa", 20400, daysAgo(2)))
+            Cipher.resetForTest(f)
+            Cipher.refreshAfterMs = 300
+            var soon = 0
+            assertEquals("the kept one", 20400, Cipher.ready { soon = it })
+            assertEquals(20400, soon)
+            assertEquals("nothing asked of YouTube", 0, server.requestCount)
+            assertEquals(1, f.copies); assertEquals(0, f.scripts)
+            assertTrue(Cipher.unsure)
+            // asked again meanwhile: the same one, not loaded again
+            assertEquals(20400, Cipher.ready())
+            assertEquals(1, f.copies)
+            for (i in 0 until 100) { if (f.scripts > 0 && !Cipher.unsure) break; delay(50) }
+            assertEquals("the new one, when it was read", 20500, Cipher.ready())
+            assertEquals(1, f.scripts)
+            assertFalse(Cipher.unsure)
+            assertEquals("bbbbbbbb", f.kept!!.id); assertEquals(20500, f.kept!!.sts)
+            assertTrue(nowS() - f.kept!!.currentAt < 60)
+        }
+    }
+
+    @Test fun a_kept_player_that_is_still_youtubes_is_only_confirmed() {
+        runBlocking {
+            serve("aaaaaaaa", 20400)
+            val f = Keeping(KeptPlayer("aaaaaaaa", 20400, daysAgo(2)))
+            Cipher.resetForTest(f)
+            assertEquals(20400, Cipher.ready())
+            assertFalse("no other player", Cipher.refresh())
+            assertFalse(Cipher.unsure)
+            assertEquals("its id was asked for, not the script", 1, server.requestCount)
+            assertEquals(0, f.scripts)
+            assertTrue(nowS() - f.kept!!.currentAt < 60)
+            // for hours nothing more is asked
+            assertEquals(20400, Cipher.ready())
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    @Test fun a_player_kept_too_long_ago_or_that_does_not_load_goes_the_long_way() {
+        runBlocking {
+            serve("bbbbbbbb", 20500)
+            for (f in listOf(Keeping(KeptPlayer("aaaaaaaa", 20400, daysAgo(8))), Keeping(KeptPlayer("aaaaaaaa", 20400, nowS() + 9999)), Keeping(null),
+                Keeping(KeptPlayer("aaaaaaaa", 20400, daysAgo(1)), keptLoads = false))) {
+                Cipher.resetForTest(f)
+                val told = ArrayList<Int>()
+                assertEquals(20500, Cipher.ready { told += it })
+                assertEquals("told the right one last", 20500, told.last())
+                assertEquals(1, f.scripts)
+                assertFalse(Cipher.unsure)
+                assertEquals("bbbbbbbb", f.kept!!.id)
+            }
+        }
+    }
+
+    @Test fun a_newer_player_that_cannot_be_read_leaves_the_kept_one_and_is_not_tried_again_for_hours() {
+        runBlocking {
+            serve("bbbbbbbb", 20500)
+            val f = Keeping(KeptPlayer("aaaaaaaa", 20400, daysAgo(2)), reads = false)
+            Cipher.resetForTest(f)
+            Cipher.refreshAfterMs = 100
+            assertEquals(20400, Cipher.ready())
+            assertFalse(Cipher.refresh())
+            assertEquals(1, f.scripts)
+            // the solver lost its player over it: the kept one is loaded again, and the bad one left alone
+            assertEquals(20400, Cipher.ready())
+            assertEquals(2, f.copies)
+            delay(400)
+            assertFalse(Cipher.refresh())
+            assertEquals(1, f.scripts)
+        }
+    }
+
+    @Test fun without_an_answer_the_kept_player_goes_on() {
+        runBlocking {
+            server.dispatcher = object : Dispatcher() { override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(500) }
+            val f = Keeping(KeptPlayer("aaaaaaaa", 20400, daysAgo(2)))
+            Cipher.resetForTest(f)
+            assertEquals(20400, Cipher.ready())
+            assertFalse(Cipher.refresh())
+            assertTrue("not known yet", Cipher.unsure)
+            assertEquals(20400, Cipher.ready())
+            assertEquals(1, f.copies)
+        }
+    }
+
+    @Test fun six_hours_on_a_loaded_player_is_used_while_it_is_checked() {
+        runBlocking {
+            serve("aaaaaaaa", 20400)
+            val f = Keeping(null)
+            Cipher.resetForTest(f)
+            assertEquals(20400, Cipher.ready())
+            assertFalse(Cipher.unsure)
+            serve("bbbbbbbb", 20500)
+            Cipher.ageCheckForTest(6 * 3600L + 1)
+            val asked = server.requestCount
+            assertEquals("no wait for the new one", 20400, Cipher.ready())
+            assertEquals(asked, server.requestCount)
+            assertEquals(0, f.copies)
+            assertTrue(Cipher.refresh())
+            assertEquals(20500, Cipher.ready())
+        }
+    }
+
+    @Test fun the_chain_keeps_only_through_its_first_solver() {
+        runBlocking {
+            val a = Keeping(KeptPlayer("aaaaaaaa", 20400, 1)); val b = Keeping(KeptPlayer("cccccccc", 1, 1))
+            assertEquals("aaaaaaaa", SolverChain { listOf(a, b) }.kept()!!.id)
+            val chain = SolverChain { listOf(a, b) }
+            assertTrue(chain.loadKept()); assertTrue(chain.holdsPlayer())
+            chain.remember(KeptPlayer("dddddddd", 2, 2)); assertEquals("dddddddd", a.kept!!.id); assertEquals("cccccccc", b.kept!!.id)
+            assertNull("a browser engine reads the script itself", SolverChain { listOf(Fake("A"), b) }.kept())
         }
     }
 }
