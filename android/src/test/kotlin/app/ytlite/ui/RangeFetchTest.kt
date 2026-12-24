@@ -263,6 +263,22 @@ class RangeFetchTest {
         assertTrue("several at once on the fresh link: ${most.get()}", most.get() >= 3)
     }
 
+    @Test fun a_file_made_anew_meanwhile_is_not_put_behind_the_beginning_of_the_old_one() = runBlocking {
+        // the first link serves three pieces and is refused then; the fresh one gives the same format of another length
+        for (other in listOf(content.size + 700, content.size - 700)) {
+            val out = File(dir, "a$other.mp4")
+            odd = { a, _ -> if (a >= 3000) MockResponse().setResponseCode(403) else null }
+            val e = runCatching {
+                Offline.fetch(format("/old"), out, renew = {
+                    odd = { a, b -> MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes $a-$b/$other").setBody(Buffer().write(ByteArray(b - a + 1))) }
+                    server.url("/new").toString()
+                }) {}
+            }.exceptionOrNull()
+            assertTrue("$e", e is IllegalStateException)
+            assertFalse(out.exists())
+        }
+    }
+
     @Test fun a_cancel_leaves_a_whole_beginning_that_carries_on() = runBlocking {
         wait = 0
         // the fourth piece and those after it are slow, so the cancel falls in the middle
