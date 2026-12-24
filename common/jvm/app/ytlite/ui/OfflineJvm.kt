@@ -48,9 +48,11 @@ fun SavedFile.format(f: File) = Format(
 /**
  * Videos saved on this device to watch without internet: each one ordinary file (see [Mux]), named after the video, in the folder
  * picked in Downloads. Everything else (the unfinished pieces, the captions, the list) is in the app's own storage (M36).
- * [streamOf]: asks YouTube for a video's links (the tests give their own).
+ * [streamOf]: a video's links, M37 the ones the page, the player or the download dialog already has or is getting (asking again took as long
+ * once more: half a minute for a video only the TV client plays), else asked for now (the tests give their own). Links that run out on the way are
+ * renewed by [fetch].
  */
-class Offline(private val app: AppState, private val streamOf: suspend (String) -> Stream = { YouTube.stream(it) }) {
+class Offline(private val app: AppState, private val streamOf: suspend (String) -> Stream = { id -> withContext(Dispatchers.Main) { Streams.get(app.scope, id) } }) {
     /** the app's own folder: the list of saved videos always stays here */
     private val home = File(app.platform.dataDir.toString(), "offline")
     /** where the videos' files are: the folder picked in Downloads, or the app's own */

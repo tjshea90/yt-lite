@@ -4,8 +4,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -30,7 +33,16 @@ interface JsSolver {
     val detail: String get() = ""
     /** true while a person is waiting for this solver (the account page's check): it runs at normal priority then, in the background otherwise */
     fun interactive(on: Boolean) {}
+    /** M37: the player script this solver kept from before, ready much sooner than a new one; null when there is none (or reading one is quick anyway) */
+    suspend fun kept(): KeptPlayer? = null
+    /** loads what [kept] told of; false when it couldn't */
+    suspend fun loadKept(): Boolean = false
+    /** the script loaded now is this player: remembered with the kept copy */
+    suspend fun remember(player: KeptPlayer) {}
 }
+
+/** a player script a solver has kept: YouTube's id for it, its signature timestamp, and when it was last seen to be the one YouTube serves ([currentAt], s) */
+data class KeptPlayer(val id: String, val sts: Int, val currentAt: Long)
 
 /**
  * The first of [make]'s solvers that manages to load the script: a browser engine where the system has a modern one, another
@@ -47,6 +59,10 @@ class SolverChain(private val make: () -> List<JsSolver>) : JsSolver {
         return false
     }
     override suspend fun solve(n: List<String>, sig: List<String>): Map<String, String>? = active?.solve(n, sig)
+    // (the first one's: what a later one kept is not looked at while the first may still load the script itself)
+    override suspend fun kept(): KeptPlayer? = solvers().firstOrNull()?.kept()
+    override suspend fun loadKept(): Boolean = solvers().firstOrNull()?.let { s -> s.loadKept().also { if (it) active = s } } == true
+    override suspend fun remember(player: KeptPlayer) { active?.remember(player) }
     override fun holdsPlayer(): Boolean = active?.holdsPlayer() == true
     override fun trim() { made?.forEach { it.trim() } }
     override fun interactive(on: Boolean) { made?.forEach { it.interactive(on) } }
@@ -74,11 +90,15 @@ object Cipher {
     private var failedAt = 0L
     private const val RECHECK_S = 6 * 3600L
     private const val RETRY_S = 20 * 60L
+    /** a kept player that was YouTube's own within these days still opens its links (yt-dlp gave every user one old player for weeks, 2025-09) */
+    private const val KEPT_GOOD_S = 7 * 86400L
+    /** the newer player is read this long after a kept one was used: the video that asked has its links by then */
+    internal var refreshAfterMs = 20_000L
     /** where the player's id and script come from; the tests point it at a local server */
     internal var origin = "https://www.youtube.com"
     /** tests: the last check [sec] seconds earlier than it was */
     internal fun ageCheckForTest(sec: Long) { checkedAt -= sec }
-    internal fun resetForTest(s: JsSolver?) { solver = s; player = null; sts = 0; checkedAt = 0; failedAt = 0; quickSts = 0; quickAt = 0 }
+    internal fun resetForTest(s: JsSolver?) { solver = s; player = null; sts = 0; checkedAt = 0; failedAt = 0; quickSts = 0; quickAt = 0; unsure = false; refreshFrom = 0; refreshing?.cancel(); refreshing = null }
     private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
 
     val available: Boolean get() = solver != null
@@ -138,28 +158,82 @@ object Cipher {
         }
     }
 
-    /** the player's signature timestamp, with its script loaded in the solver; null when there is none */
-    suspend fun ready(): Int? = lock.withLock {
+    /** M37: the player in the solver is one kept from before, and YouTube may serve a newer one by now ([refresh] finds out) */
+    @Volatile internal var unsure = false
+        private set
+    private var refreshing: Job? = null
+    /** not before then (s): a newer player the solver could not read would fail again, half a minute of work each time */
+    private var refreshFrom = 0L
+
+    /**
+     * The player's signature timestamp, with its script loaded in the solver; null when there is none. [soon] is told the timestamp as soon as
+     * it is known, before the solver reads the script (which takes seconds, or half a minute): YouTube can be asked meanwhile.
+     */
+    suspend fun ready(soon: (Int) -> Unit = {}): Int? = lock.withLock {
         val s = solver ?: return@withLock null
         val now = Sys.nowMs() / 1000
         // the solver could not read the script a moment ago (an old engine, no memory): not again for every video
         if (failedAt != 0L && now - failedAt < RETRY_S) return@withLock null
         if (!s.holdsPlayer()) player = null     // the solver gave its memory back: the script is read again
         if (player != null && now - checkedAt < RECHECK_S) return@withLock sts
+        // M37: a player kept from before does at once what a new one does after half a minute: it is used now, and the newer one, if there is
+        // one, is read when the video has its links
+        val kept = s.kept()?.takeIf { now - it.currentAt in 0 until KEPT_GOOD_S }
+        if (kept != null && (player == null || player == kept.id)) {
+            if (player == null) soon(kept.sts)
+            if (player != null || s.loadKept()) {
+                player = kept.id; sts = kept.sts
+                unsure = true
+                if (now >= refreshFrom && refreshing?.isActive != true) refreshing = scope.launch { delay(refreshAfterMs); refresh() }
+                return@withLock sts
+            }
+        }
         val id = currentPlayerId()
         if (id == null) return@withLock if (player != null) sts else null
         // M32 F18: "checked" only once the check succeeded: a new player id whose script could not be had is tried again in 5 minutes,
         // not after RECHECK_S with the old script meanwhile
-        if (id == player) { checkedAt = now; return@withLock sts }
+        if (id == player) { current(s, now); return@withLock sts }
         val retrySoon = { checkedAt = now - RECHECK_S + 300 }
         val js = playerScript(id) ?: run { retrySoon(); return@withLock if (player != null) sts else null }
         val t = timestampOf(js) ?: run { retrySoon(); return@withLock if (player != null) sts else null }
+        soon(t)
         if (!s.load(js)) { failedAt = Sys.nowMs() / 1000; return@withLock null }
         failedAt = 0L
-        checkedAt = now
         player = id; sts = t
+        current(s, now)
         quickSts = t; quickAt = Sys.nowMs() / 1000
         sts
+    }
+
+    /** [player], loaded in [s], is the one YouTube serves [now] */
+    private suspend fun current(s: JsSolver, now: Long) {
+        checkedAt = now
+        unsure = false
+        player?.let { s.remember(KeptPlayer(it, sts, now)) }
+    }
+
+    /**
+     * M37: is the kept player in the solver still YouTube's own? If not, the new one is read in its place. Returns whether another player is
+     * loaded now. (What fails here is tried again with a later video: until then the kept one goes on.)
+     */
+    internal suspend fun refresh(): Boolean {
+        if (!unsure || Sys.nowMs() / 1000 < refreshFrom) return false
+        val id = currentPlayerId() ?: return false
+        // fetched before the lock is taken: a video that asks meanwhile does not wait for the download
+        val js = if (id == player) null else playerScript(id) ?: return false
+        return lock.withLock {
+            val s = solver ?: return@withLock false
+            val now = Sys.nowMs() / 1000
+            if (!unsure || player == null || !s.holdsPlayer()) return@withLock false
+            if (id == player) { current(s, now); return@withLock false }
+            val t = js?.let(::timestampOf) ?: return@withLock false
+            // a script the solver can't read: the kept player goes on, and the next look is in some hours
+            if (!s.load(js)) { player = null; refreshFrom = now + RECHECK_S; return@withLock false }
+            player = id; sts = t
+            current(s, now)
+            quickSts = t; quickAt = now
+            true
+        }
     }
 
     /**

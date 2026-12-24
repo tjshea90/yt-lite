@@ -2,6 +2,7 @@ package app.ytlite.android
 
 import android.content.Context
 import app.ytlite.engine.JsSolver
+import app.ytlite.engine.KeptPlayer
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.function
 import kotlinx.coroutines.CancellationException
@@ -23,7 +24,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
-import java.security.MessageDigest
 import java.util.concurrent.Executors
 
 /**
@@ -31,8 +31,8 @@ import java.util.concurrent.Executors
  * system WebView is too old for the solver's script (the Android 10 image keeps the WebView it shipped with when there is no Play
  * Store to update it) or has none. Same answers as [WebSolver], slower to start: an interpreter on a small core reads YouTube's
  * 2-3 MB player script (`fastpre.js` shortens that from most of a minute to seconds). Therefore
- *  - the preprocessed player is kept in the cache folder, per player version: only the first video after YouTube changes its
- *    player pays for it, the later app starts only compile it;
+ *  - the preprocessed player is kept in the cache folder ([KeptScripts]): the later app starts only compile it, and while YouTube has a newer
+ *    one the kept one goes on until that has been read (M37, see [app.ytlite.engine.Cipher]);
  *  - it is compiled once and every answer is a call (milliseconds), not the whole player compiled again;
  *  - everything runs on one thread of its own with a deep stack (the parser goes deep; a pool thread has about 1 MB),
  *    and the engine is given back after a while without use or when the system is short of memory.
@@ -67,28 +67,8 @@ class QuickSolver(private val context: Context) : JsSolver {
     @Volatile private var how = ""
     override val detail: String get() = how
 
-    // ------------------------------------------------------------------ the kept preprocessed player
-
-    private val cacheDir get() = File(context.cacheDir, "ejs")
-    private fun cacheFile(key: String) = File(cacheDir, "player-$key.js")
-    /** the kept script, only when it is whole (it ends with the marker the page adds: a string that long can be cut on its way out of QuickJS) */
-    private fun readCache(key: String): String? =
-        runCatching { cacheFile(key).takeIf { it.isFile }?.readText()?.takeIf { it.endsWith("//th-end") } }.getOrNull()
-
-    /** one file only: the script of the player version in use (a few MB) */
-    private fun writeCache(key: String, pre: String) {
-        runCatching {
-            val f = cacheFile(key)
-            cacheDir.mkdirs()
-            cacheDir.listFiles()?.forEach { if (it.name != f.name) it.delete() }
-            val tmp = File(cacheDir, f.name + ".tmp")
-            tmp.writeText(pre)
-            if (!tmp.renameTo(f)) tmp.delete()
-        }
-    }
-
-    private fun key(playerJs: String): String =
-        MessageDigest.getInstance("SHA-256").digest(playerJs.toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
+    /** the preprocessed players (a few MB) */
+    private val scripts by lazy { KeptScripts(File(context.cacheDir, "ejs")) }
 
     private fun asset(name: String) = context.assets.open(name).use { it.readBytes().decodeToString() }
 
@@ -107,7 +87,7 @@ class QuickSolver(private val context: Context) : JsSolver {
             q.function("__cacheSet") { a ->
                 val pre = a.getOrNull(0) as? String
                 val k = cacheKey
-                if (pre != null && k != null) writeCache(k, pre)
+                if (pre != null && k != null) scripts.write(k, pre)
                 Unit
             }
             val src = withContext(Dispatchers.IO) {
@@ -163,14 +143,14 @@ class QuickSolver(private val context: Context) : JsSolver {
         val t0 = android.os.SystemClock.elapsedRealtime()
         val q = engine() ?: run { how = "QuickJS did not start"; return@withLock false }
         playerLoaded = false
-        val k = withContext(Dispatchers.Default) { key(playerJs) }
+        val k = withContext(Dispatchers.Default) { scripts.key(playerJs) }
         cacheKey = k
         var ok = false
-        val kept = withContext(Dispatchers.IO) { readCache(k) }
+        val kept = withContext(Dispatchers.IO) { scripts.read(k) }
         if (kept != null) {
             ok = attempt(q, null, kept)
             // a cut or stale copy: forget it and start from the script
-            if (!ok) withContext(Dispatchers.IO) { cacheFile(k).delete() }
+            if (!ok) withContext(Dispatchers.IO) { scripts.delete(k) }
         }
         val fromKept = ok
         if (!ok) ok = attempt(q, playerJs, null)
@@ -181,6 +161,25 @@ class QuickSolver(private val context: Context) : JsSolver {
         touch()
         true
     }
+
+    override suspend fun kept(): KeptPlayer? = withContext(Dispatchers.IO) { scripts.last()?.second }
+
+    /** M37: the player used last, from its kept copy: no script from YouTube, nothing to preprocess */
+    override suspend fun loadKept(): Boolean = lock.withLock {
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        val (k, pre) = withContext(Dispatchers.IO) { scripts.last()?.first?.let { k -> scripts.read(k)?.let { k to it } } } ?: return@withLock false
+        val q = engine() ?: return@withLock false
+        playerLoaded = false
+        cacheKey = k
+        // a cut or stale copy: forgotten, and the script itself is read
+        if (!attempt(q, null, pre)) { withContext(Dispatchers.IO) { scripts.delete(k) }; return@withLock false }
+        how = "kept copy, " + (android.os.SystemClock.elapsedRealtime() - t0) + " ms"
+        playerLoaded = true
+        touch()
+        true
+    }
+
+    override suspend fun remember(player: KeptPlayer) { val k = cacheKey ?: return; withContext(Dispatchers.IO) { scripts.remember(k, player) } }
 
     override suspend fun solve(n: List<String>, sig: List<String>): Map<String, String>? = lock.withLock {
         val q = engine ?: return@withLock null

@@ -1,6 +1,7 @@
 package app.ytlite.engine
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlin.concurrent.Volatile
@@ -142,40 +143,68 @@ object YouTube {
     /** how long a video that could go the usual way waits for the account's solver to be ready */
     private const val SOLVER_PATIENCE_MS = 8_000L
 
-    /** the TV client's answer, its locked links opened by [Cipher]; [patient]: nothing else can play this video, so wait for the solver as long as it takes */
+    /**
+     * The TV client's answer, its locked links opened by [Cipher]; [patient]: nothing else can play this video, so wait for the solver as long as it takes.
+     * M37: when the solver works with a player kept from before and YouTube doesn't take that any more, once more with its newest one.
+     */
     private suspend fun tv(id: String, patient: Boolean = true): Stream {
-        val sts = (if (patient) Cipher.ready() else Cipher.readyWithin(SOLVER_PATIENCE_MS)) ?: throw YtError("No player script", YtError.Kind.UNAVAILABLE)
+        val s = try {
+            tvOnce(id, patient)
+        } catch (e: YtError) {
+            if (e.kind == YtError.Kind.NETWORK || !Cipher.unsure || !Cipher.refresh()) throw e
+            return tvOnce(id, patient)
+        }
+        return if (Cipher.unsure && !opens(s) && Cipher.refresh()) tvOnce(id, patient) else s
+    }
+
+    /** a TV answer, and when it came: the wait behind its start ad is counted from there */
+    private class TvAnswer(val d: JsonElement, val at: Long)
+
+    private suspend fun askTv(id: String, sts: Int): TvAnswer {
         val ctx = kotlinx.serialization.json.buildJsonObject {
             put("contentPlaybackContext", kotlinx.serialization.json.buildJsonObject { put("signatureTimestamp", kotlinx.serialization.json.JsonPrimitive(sts)) })
         }
         val signed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Account.isSignedIn }
         val d = InnerTube.call("player", mapOf("videoId" to id, "contentCheckOk" to true, "racyCheckOk" to true, "playbackContext" to ctx), Clients.TV, authenticated = accountMode != "off" && signed)
-        val answeredAt = Sys.nowMs()
-        val raw = d.at("streamingData.adaptiveFormats").arr
-        if (signed && raw.any { (it.at("qualityLabel").str ?: "").contains("Premium", true) }) Account.sawPremium()
+        val at = Sys.nowMs()
+        if (signed && d.at("streamingData.adaptiveFormats").arr.any { (it.at("qualityLabel").str ?: "").contains("Premium", true) }) Account.sawPremium()
+        return TvAnswer(d, at)
+    }
+
+    private suspend fun tvOnce(id: String, patient: Boolean): Stream {
+        val answer = if (!patient) askTv(id, Cipher.readyWithin(SOLVER_PATIENCE_MS) ?: throw YtError("No player script", YtError.Kind.UNAVAILABLE))
+        else kotlinx.coroutines.coroutineScope {
+            // M37: a cold solver reads its script for seconds (half a minute when it is new): YouTube is asked meanwhile, and the wait behind the start ad runs too
+            var early: Pair<Int, kotlinx.coroutines.Deferred<Result<TvAnswer>>>? = null
+            val sts = Cipher.ready { t -> early?.second?.cancel(); early = t to async { runCatching { askTv(id, t) } } }
+            val asked = early
+            if (sts == null) { asked?.second?.cancel(); throw YtError("No player script", YtError.Kind.UNAVAILABLE) }
+            if (asked != null && asked.first == sts) asked.second.await().getOrThrow() else { asked?.second?.cancel(); askTv(id, sts) }
+        }
+        val d = answer.d
         // M28: off the caller's thread (the player asks from the main thread): the answer is hundreds of kilobytes
         val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            val urls = Cipher.urls(raw)
+            val urls = Cipher.urls(d.at("streamingData.adaptiveFormats").arr)
             parse(id, d, Clients.TV) { i -> urls[i] }
         }
         if (s.video.isEmpty() || s.audio.isEmpty()) throw YtError("No playable streams", YtError.Kind.UNAVAILABLE)
         // YouTube holds the links back behind the start ad it placed (up to 0.8 of its skip offset), but they
         // often open sooner: ask for one byte every half second instead of waiting it all out
-        val until = answeredAt + Cipher.prerollMs(d)
-        // the sound too: the player needs both, and one open does not always mean the other is
-        val probes = listOf(s.video.first().url, s.audio.first().url)
+        val until = answer.at + Cipher.prerollMs(d)
         while (Sys.nowMs() < until) {
-            val open = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                probes.all { probe ->
-                    runCatching {
-                        Net.client.newCall(okhttp3.Request.Builder().url("$probe&range=0-0").build()).execute().use { it.isSuccessful }
-                    }.getOrDefault(false)
-                }
-            }
-            if (open) break
+            if (opens(s)) break
             kotlinx.coroutines.delay(500)
         }
         return s
+    }
+
+    /** one byte of the picture and one of the sound: the player needs both, and one open does not always mean the other is */
+    private suspend fun opens(s: Stream): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        listOf(s.video.first().url, s.audio.first().url).all { probe ->
+            runCatching {
+                Net.client.newCall(okhttp3.Request.Builder().url("$probe&range=0-0").build()).execute().use { it.isSuccessful }
+            }.getOrDefault(false)
+        }
     }
 
     /** a live playlist is served on this device with hours more of the stream in front, to go back as on YouTube */
