@@ -125,16 +125,16 @@ class M34FixesTest {
             val part = Offline.partFile(f, out)
             part.writeText("0123456789")
             assertEquals(10L, Offline.have(f, part))
-            assertEquals(10L, Offline.fetch("abcdefghijk", f, out, keepPart = true) {})
+            assertEquals(10L, Offline.fetch(f, out, keepPart = true) {})
             assertEquals(0, server.requestCount)
             assertTrue(part.isFile); assertFalse(out.exists())
             part.writeText("0123")
             server.enqueue(MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 4-9/10").setBody("456789"))
-            assertEquals(10L, Offline.fetch("abcdefghijk", f, out, keepPart = true) {})
+            assertEquals(10L, Offline.fetch(f, out, keepPart = true) {})
             assertEquals("bytes=4-9", server.takeRequest().getHeader("Range"))
             assertEquals("0123456789", part.readText())
             // without keepPart (a song): the finished file, as before
-            Offline.fetch("abcdefghijk", f, out) {}
+            Offline.fetch(f, out) {}
             assertEquals("0123456789", out.readText()); assertFalse(part.exists())
             // a part of another size is nothing to carry on from
             part.writeText("0123456789ABC")

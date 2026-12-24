@@ -51,10 +51,10 @@ fun SavedFile.format(f: File) = Format(
  * Videos saved on this device to watch without internet: each one ordinary file (see [Mux]), named after the video, in the folder
  * picked in Downloads. Everything else (the unfinished pieces, the captions, the list) is in the app's own storage (M36).
  * [streamOf]: a video's links, M37 the ones the page, the player or the download dialog already has or is getting (asking again took as long
- * once more: half a minute for a video only the TV client plays), else asked for now (the tests give their own). Links that run out on the way are
- * renewed by [fetch].
+ * once more: half a minute for a video only the TV client plays), else asked for now (the tests give their own). Links last six hours: older than
+ * one hour, they are asked for afresh, as a download on a slow line takes long. What runs out on the way is renewed by [fetch].
  */
-class Offline(private val app: AppState, private val streamOf: suspend (String) -> Stream = { id -> withContext(Dispatchers.Main) { Streams.get(app.scope, id) } }) {
+class Offline(private val app: AppState, private val streamOf: suspend (String) -> Stream = { id -> withContext(Dispatchers.Main) { Streams.get(app.scope, id, leftS = 5 * 3600) } }) {
     /** the app's own folder: the list of saved videos always stays here */
     private val home = File(app.platform.dataDir.toString(), "offline")
     /** where the videos' files are: the folder picked in Downloads, or the app's own */
@@ -301,6 +301,7 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
                 withContext(Dispatchers.IO + NonCancellable) { place.deleteRecursively() }
                 throw e
             } catch (e: Exception) {
+                Streams.forget(v.id)        // (the kept answer may be what is wrong: a live stream that has ended since, a link that is no good)
                 // a dropped connection keeps the unfinished stream files (their names carry itag and size): a try again carries on from them;
                 // with little room left, or a video cancelled by you (above), everything goes
                 withContext(Dispatchers.IO) {
@@ -388,9 +389,9 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
         val total = (video.contentLength + audio.contentLength).coerceAtLeast(1)
         var before = 0L
         // M34 F7: both stay parts until they are joined: a sound that failed took the finished picture with it, and the next try fetched it again
-        val vSize = fetch(v.id, video, vFile, keepPart = true, busy = busy, log = log) { got -> report(v.id, before + got, total) }
+        val vSize = fetch(video, vFile, keepPart = true, busy = busy, log = log, renew = { fresh(v.id, video, it) }) { got -> report(v.id, before + got, total) }
         before = vSize
-        fetch(v.id, audio, aFile, keepPart = true, busy = busy, log = log) { got -> report(v.id, before + got, total) }
+        fetch(audio, aFile, keepPart = true, busy = busy, log = log, renew = { fresh(v.id, audio, it) }) { got -> report(v.id, before + got, total) }
         if (!place.isDirectory) error("folder gone")
         // always one file: the picture and the sound put together, the two parts removed
         val one = File(place, "${v.id}.${ext(video)}")
@@ -426,7 +427,7 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
         checkSpace(2 * audio.contentLength, audio.contentLength)
         val got = File(place, "audio.${ext(audio)}")
         val total = audio.contentLength.coerceAtLeast(1)
-        fetch(v.id, audio, got, busy = busy, log = log) { n -> report(v.id, n, total) }
+        fetch(audio, got, busy = busy, log = log, renew = { fresh(v.id, audio, it) }) { n -> report(v.id, n, total) }
         if (!place.isDirectory) error("folder gone")
         // M36: YouTube's fragments become an ordinary file here too; what can't be made one stays as it came, as before
         val one = File(place, "${v.id}.${ext(audio)}")
@@ -441,6 +442,15 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
             channelId = s.channelId.ifEmpty { v.channelId }, lengthSec = s.lengthSec.takeIf { it > 0 } ?: v.lengthSec,
             video = f, audio = f, at = System.currentTimeMillis() / 1000, views = s.views, plain = true,
         ), one)
+    }
+
+    /**
+     * A link for [f] in place of [refused]: the one in the answer the app has by now (the picture's renewal brought the sound's too), else from a
+     * new one. The same track (language, dynamic range) as well as the same itag: a dub must not start in the middle of the file.
+     */
+    private suspend fun fresh(id: String, f: Format, refused: String): String? = withContext(Dispatchers.Main) {
+        suspend fun link() = Streams.get(app.scope, id).let { s -> (s.video + s.audio).firstOrNull { it.itag == f.itag && it.audioTrack == f.audioTrack && it.drc == f.drc }?.url }
+        link()?.takeIf { it != refused } ?: run { Streams.forget(id); link() }
     }
 
     /** who gave the links, for the report; where they came locked also how the solver got ready, which is most of the wait */
@@ -540,11 +550,11 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
          * Downloads one stream file in ranges (one long request is slowed down by YouTube), several at once
          * ([RangeFetch]; one while [busy] = a video is streaming), then in 10 MB pieces on one connection for
          * whatever that could not get. When the link expires or is refused part way, a fresh one is asked for
-         * ([renew]) and it carries on where it stopped, several at once again. Returns the size.
+         * ([renew], which is told the refused one) and it carries on where it stopped, several at once again. Returns the size.
          * [keepPart]: the whole file stays under its part's name ([partFile]).
          */
-        internal suspend fun fetch(id: String, f: Format, out: File, keepPart: Boolean = false, busy: () -> Boolean = { false }, log: DownloadLog.Entry? = null,
-                                   renew: suspend () -> String? = { freshUrl(id, f) }, progress: (Long) -> Unit): Long {
+        internal suspend fun fetch(f: Format, out: File, keepPart: Boolean = false, busy: () -> Boolean = { false }, log: DownloadLog.Entry? = null,
+                                   renew: suspend (refused: String) -> String? = { null }, progress: (Long) -> Unit): Long {
             val part = partFile(f, out)
             var url = f.url
             var len = f.contentLength
@@ -570,7 +580,7 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
                         r.close()
                         if (renewed++ >= 3) error("HTTP $code")
                         log?.renewed()
-                        url = renew() ?: error("HTTP $code")
+                        url = renew(url) ?: error("HTTP $code")
                         several = true
                         continue
                     }
@@ -592,6 +602,11 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
                             have = 0
                             continue
                         }
+                    }
+                    if (code == 206 && len > 0 && (r.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull() ?: len) != len) {
+                        // another file by now (YouTube made it anew, a fresh link gives that one): never put behind the beginning of the old one
+                        r.close()
+                        error(tr("The download stopped early"))
                     }
                     if (code == 200 && have > 0) {
                         // the server ignored the range and sends the whole file: start over rather than append it
@@ -630,11 +645,6 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
             out.delete()
             if (!part.renameTo(out)) error(tr("The download stopped early"))
             return have
-        }
-
-        /** a fresh link for [f]: the same track (language, dynamic range) as well as the same itag: a dub must not start in the middle of the file */
-        private suspend fun freshUrl(id: String, f: Format): String? = YouTube.stream(id).let { s ->
-            (s.video + s.audio).firstOrNull { it.itag == f.itag && it.audioTrack == f.audioTrack && it.drc == f.drc }?.url
         }
 
         /**

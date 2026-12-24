@@ -31,7 +31,7 @@ class LiveDownloadTest {
                 suspend fun run(name: String, size: Int): Long {
                     RangeFetch.piece = size
                     val t = System.currentTimeMillis()
-                    Offline.fetch(s.id, f, File(dir, name)) {}
+                    Offline.fetch(f, File(dir, name)) {}
                     return System.currentTimeMillis() - t
                 }
                 // the parallel path itself reaches the end (it must not be the one-connection loop behind it doing the work)

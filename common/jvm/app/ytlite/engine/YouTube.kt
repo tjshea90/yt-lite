@@ -153,9 +153,8 @@ object YouTube {
         val (s, open) = try {
             tvOnce(id, patient) { with = it }
         } catch (e: YtError) {
-            // (a demand to sign in is about this address or the video's age, whatever the player)
-            val other = e.kind == YtError.Kind.NETWORK || e.kind == YtError.Kind.LOGIN || e.kind == YtError.Kind.AGE
-            if (!patient || other || !Cipher.renewed(with)) throw e
+            // (a demand to sign in or a refused question is about this address or client, whatever the player)
+            if (!patient || e.kind != YtError.Kind.UNAVAILABLE || !Cipher.renewed(with)) throw e
             return tvOnce(id, patient).first
         }
         // (a player known to be YouTube's own was right: what doesn't open yet is the ad's doing)

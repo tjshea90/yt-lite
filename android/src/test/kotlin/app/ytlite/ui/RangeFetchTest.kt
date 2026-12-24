@@ -75,7 +75,7 @@ class RangeFetchTest {
 
     private fun fetch(name: String, busy: () -> Boolean = { false }): File = runBlocking {
         val out = File(dir, name)
-        assertEquals(content.size.toLong(), Offline.fetch("abcdefghijk", format(), out, busy = busy) {})
+        assertEquals(content.size.toLong(), Offline.fetch(format(), out, busy = busy) {})
         out
     }
 
@@ -90,8 +90,8 @@ class RangeFetchTest {
     }
 
     @Test fun two_downloads_share_the_four_connections() = runBlocking {
-        val a = launch(Dispatchers.IO) { Offline.fetch("abcdefghijk", format("/a"), File(dir, "a.mp4")) {} }
-        val b = launch(Dispatchers.IO) { Offline.fetch("abcdefghijk", format("/b"), File(dir, "b.mp4")) {} }
+        val a = launch(Dispatchers.IO) { Offline.fetch(format("/a"), File(dir, "a.mp4")) {} }
+        val b = launch(Dispatchers.IO) { Offline.fetch(format("/b"), File(dir, "b.mp4")) {} }
         a.join(); b.join()
         assertArrayEquals(content, File(dir, "a.mp4").readBytes())
         assertArrayEquals(content, File(dir, "b.mp4").readBytes())
@@ -256,7 +256,7 @@ class RangeFetchTest {
         var renewals = 0
         odd = { _, _ -> MockResponse().setResponseCode(403) }
         val out = File(dir, "a.mp4")
-        val n = Offline.fetch("abcdefghijk", old, out, renew = { renewals++; odd = { _, _ -> null }; most.set(0); server.url("/new").toString() }) {}
+        val n = Offline.fetch(old, out, renew = { renewals++; odd = { _, _ -> null }; most.set(0); server.url("/new").toString() }) {}
         assertEquals(content.size.toLong(), n)
         assertArrayEquals(content, out.readBytes())
         assertEquals(1, renewals)
@@ -268,7 +268,7 @@ class RangeFetchTest {
         // the fourth piece and those after it are slow, so the cancel falls in the middle
         odd = { a, b -> if (a >= 3000) part(a, b).setBodyDelay(2, java.util.concurrent.TimeUnit.SECONDS) else null }
         val out = File(dir, "a.mp4")
-        val job = launch(Dispatchers.IO) { Offline.fetch("abcdefghijk", format(), out) {} }
+        val job = launch(Dispatchers.IO) { Offline.fetch(format(), out) {} }
         val kept = Offline.partFile(format(), out)
         var waited = 0
         while (kept.length() < 3000 && waited++ < 500) delay(10)
@@ -278,7 +278,7 @@ class RangeFetchTest {
         assertArrayEquals(content.copyOf(left.size), left)
         odd = { _, _ -> null }
         starts.clear()
-        assertEquals(content.size.toLong(), Offline.fetch("abcdefghijk", format(), out) {})
+        assertEquals(content.size.toLong(), Offline.fetch(format(), out) {})
         assertArrayEquals(content, out.readBytes())
         assertEquals(left.size, starts.min())
     }

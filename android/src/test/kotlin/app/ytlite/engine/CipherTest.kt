@@ -274,11 +274,11 @@ class CipherTest {
     // ------------------------------------------------------------------ M37: the player kept from before
 
     /** keeps what it loaded, as QuickSolver does in its folder; a script it has not seen takes [ms] */
-    private class Keeping(var kept: KeptPlayer?, val ms: Long = 0, var reads: Boolean = true, var keptLoads: Boolean = true) : JsSolver {
+    private class Keeping(var kept: KeptPlayer?, val ms: Long = 0, var reads: Boolean = true, var keptLoads: Boolean = true, val says: (String) -> String? = { "N$it" }) : JsSolver {
         var scripts = 0; var copies = 0
         @Volatile var held = false
         override suspend fun load(playerJs: String): Boolean { delay(ms); scripts++; held = reads; return reads }
-        override suspend fun solve(n: List<String>, sig: List<String>): Map<String, String>? = null
+        override suspend fun solve(n: List<String>, sig: List<String>): Map<String, String>? = n.mapNotNull { c -> says(c)?.let { "n:$c" to it } }.toMap()
         override fun holdsPlayer() = held
         override suspend fun kept() = kept
         override suspend fun loadKept(): Boolean { copies++; held = keptLoads; return keptLoads }
@@ -370,6 +370,59 @@ class CipherTest {
             assertFalse(Cipher.refresh())
             assertEquals(1, f.scripts)
         }
+    }
+
+    @Test fun a_newer_player_that_loads_but_answers_nothing_leaves_the_kept_one() {
+        runBlocking {
+            serve("bbbbbbbb", 20500)
+            for (says in listOf<(String) -> String?>({ null }, { it }, { "enhanced_except_xyz_$it" })) {
+                val f = Keeping(KeptPlayer("aaaaaaaa", 20400, daysAgo(2)), says = says)
+                Cipher.resetForTest(f)
+                assertEquals(20400, Cipher.ready())
+                val with = Cipher.loaded
+                assertFalse("nothing better to ask with", Cipher.renewed(with))
+                assertEquals(1, f.scripts)
+                assertEquals("aaaaaaaa", f.kept!!.id)
+                assertEquals(20400, Cipher.ready())
+                assertEquals("the kept one again", 2, f.copies)
+                assertTrue(Cipher.unsure)
+            }
+        }
+    }
+
+    @Test fun a_newer_player_waits_until_no_video_has_asked_for_a_while() {
+        runBlocking {
+            serve("bbbbbbbb", 20500)
+            val f = Keeping(KeptPlayer("aaaaaaaa", 20400, daysAgo(2)))
+            Cipher.resetForTest(f)
+            Cipher.refreshAfterMs = 600
+            for (i in 1..5) { assertEquals(20400, Cipher.ready()); delay(300) }
+            assertEquals("not between two videos", 0, f.scripts)
+            for (i in 0 until 100) { if (f.scripts > 0 && !Cipher.unsure) break; delay(50) }
+            assertEquals(20500, Cipher.ready())
+            assertEquals(1, f.scripts)
+        }
+    }
+
+    @Test fun a_newer_player_that_is_too_much_for_the_tablet_is_no_crash() {
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        val crashed = java.util.concurrent.atomic.AtomicReference<Throwable>()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> crashed.set(e) }
+        try {
+            runBlocking {
+                serve("bbbbbbbb", 20500)
+                val f = Keeping(KeptPlayer("aaaaaaaa", 20400, daysAgo(2)))
+                var tries = 0
+                Cipher.resetForTest(object : JsSolver by f { override suspend fun load(playerJs: String): Boolean { tries++; f.held = false; throw OutOfMemoryError("test") } })
+                Cipher.refreshAfterMs = 50
+                assertEquals(20400, Cipher.ready())
+                for (i in 0 until 100) { if (tries > 0) break; delay(20) }
+                delay(100)
+                assertEquals(1, tries)
+                assertEquals("the kept one goes on", 20400, Cipher.ready())
+            }
+            assertNull(crashed.get())
+        } finally { Thread.setDefaultUncaughtExceptionHandler(before) }
     }
 
     @Test fun without_an_answer_the_kept_player_goes_on() {

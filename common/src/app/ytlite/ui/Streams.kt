@@ -41,9 +41,9 @@ object Streams {
         }.also { going[id] = it }
     }
 
-    /** the streams of [id]: kept, already on the way, or asked for now */
-    suspend fun get(scope: CoroutineScope, id: String): Stream {
-        cached(id)?.let { return it }
+    /** the streams of [id]: kept (its links good for another [leftS] seconds at least), already on the way, or asked for now */
+    suspend fun get(scope: CoroutineScope, id: String, leftS: Long = 0): Stream {
+        cached(id)?.takeIf { it.expiresAt - Sys.nowMs() / 1000 > leftS }?.let { return it }
         return request(scope, id).await()
     }
 

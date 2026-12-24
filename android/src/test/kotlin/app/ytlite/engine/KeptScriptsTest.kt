@@ -37,13 +37,29 @@ class KeptScriptsTest {
 
     @Test fun a_cut_script_is_not_read_and_one_that_is_gone_is_not_named() {
         val k = kept.key("x")
-        kept.write(k, "half of it")
-        assertNull(kept.read(k))
+        kept.write(k, whole("all of it"))
         kept.remember(k, KeptPlayer("aaaaaaaa", 1, 1))
+        // one that came out cut is not kept, and the whole one stays
+        kept.write(kept.key("y"), "half of it")
+        assertNull(kept.read(kept.key("y")))
+        assertEquals(k, kept.last()!!.first); assertEquals(whole("all of it"), kept.read(k))
+        File(dir, "player-$k.js").writeText("half of it")
+        assertNull(kept.read(k))
         kept.delete(k)
         assertNull(kept.last())
         kept.remember(k, KeptPlayer("bbbbbbbb", 2, 2))
         assertNull("nothing to remember for a script that is not there", kept.last())
+    }
+
+    @Test fun the_one_used_last_is_never_the_one_that_goes() {
+        val (a, b, c) = listOf("a", "b", "c").map(kept::key)
+        kept.write(a, whole("a")); File(dir, "player-$a.js").setLastModified(1_000_000)
+        kept.write(b, whole("b")); File(dir, "player-$b.js").setLastModified(2_000_000)
+        kept.remember(a, KeptPlayer("aaaaaaaa", 1, 1))
+        // a new one, not known to be any good yet
+        kept.write(c, whole("c"))
+        assertEquals(a, kept.last()?.first); assertEquals(whole("a"), kept.read(a)); assertEquals(whole("c"), kept.read(c))
+        assertNull(kept.read(b))
     }
 
     @Test fun what_an_earlier_version_kept_is_found_and_rubbish_in_the_note_is_no_crash() {
