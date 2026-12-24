@@ -42,6 +42,7 @@ class KeptScriptsTest {
         // one that came out cut is not kept, and the whole one stays
         kept.write(kept.key("y"), "half of it")
         assertNull(kept.read(kept.key("y")))
+        assertEquals(setOf("player-$k.js", "current.txt"), dir.list()!!.toSet())
         assertEquals(k, kept.last()!!.first); assertEquals(whole("all of it"), kept.read(k))
         File(dir, "player-$k.js").writeText("half of it")
         assertNull(kept.read(k))
