@@ -168,6 +168,10 @@ class RangeFetchTest {
         // the next download looks again; a server that turned one away at more than four is not asked by more any more
         for (i in 0..20) p.seen(i * 500L, i * 1000L * p.limit.value, full = true)
         assertTrue("${p.limit.value}", p.limit.value > RangeFetch.FEW)
+        // short downloads that bring nothing more over more connections: the number does not creep up from one to the next
+        val q = RangeFetch.Pace(window = 1000); var worst = 0; var t = 0L
+        for (n in 1..20) { q.next(); repeat(5) { q.seen(t, t * 1000, full = true); t += 500; worst = maxOf(worst, q.limit.value) }; t += 3_000 }
+        assertEquals("two more are tried, never four", 6, worst)
         p.refused(); p.next()
         for (i in 21..60) p.seen(i * 500L, i * 1000L * p.limit.value, full = true)
         assertEquals(RangeFetch.FEW, p.limit.value)

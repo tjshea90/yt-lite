@@ -92,8 +92,11 @@ internal object RangeFetch {
         @Synchronized fun refused() { if (limit.value > FEW) { limit.value = FEW; settled = true; tooMany = true } }
         private var tooMany = false
         /** another download begins, maybe on another line by now: what was found not worth it is tried once more */
-        @Synchronized fun next() { if (!tooMany && limit.value < MAX) { settled = false; rate = 0.0; trying = false; since = -1 } }
-        @Synchronized fun reset() { tooMany = false; limit.value = FEW; next() }
+        @Synchronized fun next() {
+            since = -1                      // (the time in between is no measure)
+            if (settled && !tooMany && limit.value < MAX) { settled = false; rate = 0.0; trying = false }      // (two that are still being tried are judged now)
+        }
+        @Synchronized fun reset() { tooMany = false; limit.value = FEW; settled = true; next() }
     }
     /** bytes that came in, by all downloads */
     private val came = AtomicLong()

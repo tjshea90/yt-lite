@@ -412,6 +412,8 @@ internal object PlainMp4 {
             val sound = a?.let(::Sound)
             for (k in mine.indices) {
                 val p = Samples().also { read(v, mine[k], it) }
+                // (the last picture lasts until the next fragment's first, as in [read] and [Sound.take]: a reader that adds the lengths up stays in time)
+                times.getOrNull(k + 1)?.let { t -> if (p.n > 0 && t != p.end) { val d = p.dur[p.n - 1] + (t - p.end); if (d < 1 || d > Int.MAX_VALUE) error("times go back"); p.dur[p.n - 1] = d.toInt() } }
                 val until = times.getOrNull(k + 1)?.let { it.toDouble() / v.scale } ?: Double.MAX_VALUE
                 val s = sound?.take(until)
                 o.p = 0

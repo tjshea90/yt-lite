@@ -20,7 +20,7 @@ echo "Android $(adb shell getprop ro.build.version.release) $(adb shell getprop 
 adb push check.zip /data/local/tmp/check.zip > /dev/null
 for f in old.mp4 new.mp4 old.webm new.webm; do adb push $f /sdcard/$f > /dev/null; done
 chk() { adb shell "CLASSPATH=/data/local/tmp/check.zip timeout 70 app_process /system/bin Check $*" 2>&1 | grep -v "^WARNING"; }
-for f in old.mp4 new.mp4 old.webm new.webm; do echo "== $f"; chk read /sdcard/$f; chk play /sdcard/$f 44; done
+for f in old.mp4 new.mp4 old.webm new.webm; do echo "== $f"; chk read /sdcard/$f; chk play /sdcard/$f 44; chk play /sdcard/$f 25 15; done
 echo "== the app"
 ID=abcdefghijk; M=/storage/emulated/0/Movies
 adb install -g -r ../app-debug.apk | tail -1
@@ -46,10 +46,10 @@ echo "== the mended file in Android's player"; chk play "'$M/Test a video one.mp
 echo "== played in the app"
 adb shell am start -W -a android.intent.action.VIEW -d "https://youtu.be/$ID" $P | grep Status
 sleep 9; shot play1; where; sleep 4; shot play2; where
-adb shell media dispatch pause; sleep 2; where
-adb shell media dispatch play; sleep 1
-adb shell media dispatch fast-forward; sleep 2; where; shot seek1
-adb shell media dispatch rewind; sleep 2; where; shot seek2
+adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 2; where
+adb shell input keyevent KEYCODE_MEDIA_PLAY; sleep 1
+adb shell input keyevent KEYCODE_MEDIA_FAST_FORWARD; sleep 2; where; shot seek1
+adb shell input keyevent KEYCODE_MEDIA_REWIND; sleep 2; where; shot seek2
 adb shell am start -W -n $P/app.ytlite.android.MainActivity > /dev/null; adb shell uiautomator dump /sdcard/u.xml > /dev/null; adb pull /sdcard/u.xml shots/u.xml > /dev/null
 echo "== the Downloads page"
 dump() { adb shell uiautomator dump /sdcard/u.xml > /dev/null 2>&1; adb pull /sdcard/u.xml u.xml > /dev/null 2>&1; }

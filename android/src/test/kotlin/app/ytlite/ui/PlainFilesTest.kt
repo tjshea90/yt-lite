@@ -82,6 +82,9 @@ class PlainFilesTest {
         val late = MadeFiles.fragments(file("a"), a, false, hole = 44100L)
         assertTrue(PlainMp4.write(listOf(whole, late), file("o.mp4"), maxSamples = 1000))
         val l = MadeFiles.androidReads(file("o.mp4"), 2)
+        // the same for the picture: a reader that adds the lengths up stays in time with the sound
+        assertTrue(PlainMp4.write(listOf(MadeFiles.fragments(file("v"), v, true, hole = 15360L), MadeFiles.fragments(file("a"), a, false)), file("p.mp4"), maxSamples = 1000))
+        assertEquals(512 + 15360, MadeFiles.androidReads(file("p.mp4"), 1)[149].dur)
         assertEquals(1024 + 44100, l[429].dur); assertTrue(l.withIndex().all { (i, s) -> i == 429 || s.dur == 1024 }); assertEquals(a.flatten().size, l.size)
     }
 
