@@ -493,6 +493,8 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
         for (w in setOf(work, File(home, "unfinished"))) if (w.canonicalPath != dir.canonicalPath) for (d in w.listFiles().orEmpty())
             if (d.name !in progress && d.walkBottomUp().all { it.lastModified() < old }) d.deleteRecursively()
         val items = index.value.items
+        // captions of videos that are gone (one removed just as it got its place)
+        for (c in File(home, "captions").listFiles().orEmpty()) if (c.nameWithoutExtension !in items && c.lastModified() < old) c.delete()
         for (d in dir.listFiles().orEmpty()) {
             if (SavedFiles.isLeftCopy(d, old)) { d.delete(); continue }
             // only this app's own folders (named by the 11-character video id): the folder may be one you picked, with other apps' files in it

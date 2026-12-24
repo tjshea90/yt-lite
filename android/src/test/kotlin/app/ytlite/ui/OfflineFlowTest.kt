@@ -327,9 +327,10 @@ class OfflineFlowTest {
         File(picked, ".ytlite-123.tmp").apply { writeText("half"); setLastModified(old) }
         File(picked, two).apply { mkdirs() }.let { d -> File(d, ".downloading").writeText(""); File(d, "video.mp4.136.9..part").writeText("x"); d.listFiles()!!.forEach { it.setLastModified(old) } }
         File(picked, "cdefghijklm").apply { mkdirs(); setLastModified(old) }
+        val captions = File(root, "data/offline/captions/$two.vtt").apply { parentFile!!.mkdirs(); writeText("x"); setLastModified(old) }
         runBlocking { offline.tidy() }
         assertEquals(shown + listOf("Song the best one.mp4", "cdefghijklm"), files()); untouched()
-        assertNotNull(offline.stream(one))
+        assertNotNull(offline.stream(one)); assertFalse(captions.exists())
     }
 
     @Test fun videos_in_the_apps_own_storage_stay_as_they_are() {
