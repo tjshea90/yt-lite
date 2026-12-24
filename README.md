@@ -13,7 +13,7 @@ See [NOTICE.md](NOTICE.md) for what that means and [AUDIT.md](AUDIT.md) for what
 
 ## What it does
 
-- Plays YouTube directly from YouTube's servers: search, channels, playlists, comments, Shorts, music, captions, offline downloads, Google Cast to a TV on the same Wi-Fi.
+- Plays YouTube directly from YouTube's servers: search, channels, playlists, comments, Shorts, music, captions, offline downloads (ordinary video files in the folder you choose), Google Cast to a TV on the same Wi-Fi.
 - Keeps your subscriptions, history, playlists and the recommendations it works out **on the device**. There is no server and no analytics.
 - **Default video quality** (Settings → Quality): 720p by default, on every kind of connection. Every video starts at the quality you choose, or the best one
   below it when that is not offered; the highest bitrate of that quality is used. "Auto" brings back adaptive streaming.
