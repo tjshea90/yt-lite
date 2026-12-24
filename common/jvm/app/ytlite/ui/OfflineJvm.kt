@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.ytlite.data.JsonFile
 import app.ytlite.engine.Caption
+import app.ytlite.engine.Cipher
+import app.ytlite.engine.Clients
 import app.ytlite.engine.Format
 import app.ytlite.engine.Vtt
 import app.ytlite.engine.Net
@@ -364,7 +366,7 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
         if (s.live) error(tr("Live streams can't be downloaded"))
         val video = pickVideo(s.video, maxHeight) ?: error(tr("This video can't be downloaded"))
         val audio = pickAudio(s.audio, video, track) ?: error(tr("This video can't be downloaded"))
-        log.links(s.client, "${video.height}p ${video.codecFamily}")
+        log.links(from(s), "${video.height}p ${video.codecFamily}")
         ready(place)
         val vFile = File(place, "video.${ext(video)}")
         val aFile = File(place, "audio.${ext(audio)}")
@@ -419,7 +421,7 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
         val usable = s.audio.filter { it.indexRange != null && !it.drc }
         val main = usable.filter { it.audioDefault }.ifEmpty { usable }
         val audio = (main.filter { it.mime.endsWith("mp4") }.ifEmpty { main }).maxByOrNull { it.bitrate } ?: error(tr("This video can't be downloaded"))
-        log.links(s.client, "sound")
+        log.links(from(s), "sound")
         ready(place)
         checkSpace(2 * audio.contentLength, audio.contentLength)
         val got = File(place, "audio.${ext(audio)}")
@@ -440,6 +442,9 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
             video = f, audio = f, at = System.currentTimeMillis() / 1000, views = s.views, plain = true,
         ), one)
     }
+
+    /** who gave the links, for the report; where they came locked also how the solver got ready, which is most of the wait */
+    private fun from(s: Stream) = s.client + (if (s.client == Clients.TV.name) Cipher.solver?.detail?.ifEmpty { null }?.let { " (solver: $it)" } ?: "" else "")
 
     /** makes a download's working folder, with nothing in it but the unfinished parts of an earlier try (also one an earlier version left in the chosen folder) */
     private fun ready(place: File) {

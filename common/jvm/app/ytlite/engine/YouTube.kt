@@ -148,13 +148,13 @@ object YouTube {
      * M37: when the solver works with a player kept from before and YouTube doesn't take that any more, once more with its newest one.
      */
     private suspend fun tv(id: String, patient: Boolean = true): Stream {
-        val s = try {
+        val (s, open) = try {
             tvOnce(id, patient)
         } catch (e: YtError) {
             if (e.kind == YtError.Kind.NETWORK || !Cipher.unsure || !Cipher.refresh()) throw e
-            return tvOnce(id, patient)
+            return tvOnce(id, patient).first
         }
-        return if (Cipher.unsure && !opens(s) && Cipher.refresh()) tvOnce(id, patient) else s
+        return if (open || !Cipher.unsure || opens(s) || !Cipher.refresh()) s else tvOnce(id, patient).first
     }
 
     /** a TV answer, and when it came: the wait behind its start ad is counted from there */
@@ -171,7 +171,8 @@ object YouTube {
         return TvAnswer(d, at)
     }
 
-    private suspend fun tvOnce(id: String, patient: Boolean): Stream {
+    /** the stream, and whether its links were seen to open */
+    private suspend fun tvOnce(id: String, patient: Boolean): Pair<Stream, Boolean> {
         val answer = if (!patient) askTv(id, Cipher.readyWithin(SOLVER_PATIENCE_MS) ?: throw YtError("No player script", YtError.Kind.UNAVAILABLE))
         else kotlinx.coroutines.coroutineScope {
             // M37: a cold solver reads its script for seconds (half a minute when it is new): YouTube is asked meanwhile, and the wait behind the start ad runs too
@@ -192,10 +193,10 @@ object YouTube {
         // often open sooner: ask for one byte every half second instead of waiting it all out
         val until = answer.at + Cipher.prerollMs(d)
         while (Sys.nowMs() < until) {
-            if (opens(s)) break
+            if (opens(s)) return s to true
             kotlinx.coroutines.delay(500)
         }
-        return s
+        return s to false
     }
 
     /** one byte of the picture and one of the sound: the player needs both, and one open does not always mean the other is */

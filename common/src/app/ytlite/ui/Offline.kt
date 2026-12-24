@@ -137,7 +137,7 @@ fun OfflineDialog(app: AppState, v: Video) {
     var tracks by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var caps by remember { mutableStateOf<List<Caption>>(emptyList()) }
     LaunchedEffect(v.id) {
-        // M34 F21: the answer the player already has, when it is still good (the download itself asks for fresh links)
+        // M34 F21: the answer the player already has, when it is still good (the download itself takes the same one)
         runCatching { Streams.get(app.scope, v.id) }.getOrNull()?.let { s ->
             best = s.video.maxOfOrNull { f -> if (f.width > 0 && f.height > 0) minOf(f.width, f.height) else f.height } ?: 0
             // the choice from last time, if this video doesn't have it: the best it has
