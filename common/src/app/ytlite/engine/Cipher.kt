@@ -92,13 +92,13 @@ object Cipher {
     private const val RETRY_S = 20 * 60L
     /** a kept player that was YouTube's own within these days still opens its links (yt-dlp gave every user one old player for weeks, 2025-09) */
     private const val KEPT_GOOD_S = 7 * 86400L
-    /** the newer player is read this long after a kept one was used: the video that asked has its links by then */
-    internal var refreshAfterMs = 20_000L
+    /** a newer player is read once no video has asked for this long: reading it takes the solver half a minute, and the next video would wait for that */
+    internal var refreshAfterMs = 60_000L
     /** where the player's id and script come from; the tests point it at a local server */
     internal var origin = "https://www.youtube.com"
     /** tests: the last check [sec] seconds earlier than it was */
     internal fun ageCheckForTest(sec: Long) { checkedAt -= sec }
-    internal fun resetForTest(s: JsSolver?) { solver = s; player = null; sts = 0; checkedAt = 0; failedAt = 0; quickSts = 0; quickAt = 0; unsure = false; refreshFrom = 0; refreshing?.cancel(); refreshing = null }
+    internal fun resetForTest(s: JsSolver?) { solver = s; player = null; sts = 0; checkedAt = 0; failedAt = 0; quickSts = 0; quickAt = 0; unsure = false; refreshFrom = 0; askedAt = 0; refreshing?.cancel(); refreshing = null }
     private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
 
     val available: Boolean get() = solver != null
@@ -168,10 +168,15 @@ object Cipher {
     /** links made with player [id] were turned away: true when there is another one in the solver by now (looks for a newer one first, when [id] was only kept) */
     internal suspend fun renewed(id: String?): Boolean {
         if (id == null) return false
-        if (player == id) refresh()
+        // (another one by now, or none: the solver lost it meanwhile, and [ready] brings one back)
+        if (player != id) return true
+        refresh()
+        // (none: the newer one is there but can't be read, so there is nothing better than the kept one)
         return player.let { it != null && it != id }
     }
     private var refreshing: Job? = null
+    /** when a video last asked (ms) */
+    @Volatile private var askedAt = 0L
     /** not before then (s): a newer player the solver could not read would fail again, half a minute of work each time */
     private var refreshFrom = 0L
 
@@ -181,6 +186,7 @@ object Cipher {
      */
     suspend fun ready(soon: (Int) -> Unit = {}): Int? = lock.withLock {
         val s = solver ?: return@withLock null
+        askedAt = Sys.monoMs()
         val now = Sys.nowMs() / 1000
         // the solver could not read the script a moment ago (an old engine, no memory): not again for every video
         if (failedAt != 0L && now - failedAt < RETRY_S) return@withLock null
@@ -194,7 +200,10 @@ object Cipher {
             if (player != null || s.loadKept()) {
                 player = kept.id; sts = kept.sts
                 unsure = true
-                if (now >= refreshFrom && refreshing?.isActive != true) refreshing = scope.launch { delay(refreshAfterMs); refresh() }
+                if (now >= refreshFrom && refreshing?.isActive != true) refreshing = scope.launch {
+                    while (true) { val left = askedAt + refreshAfterMs - Sys.monoMs(); if (left <= 0) break; delay(left) }
+                    runCatching { refresh() }       // (nobody waits for it: also a tablet that has no memory left for it goes on with the kept one)
+                }
                 return@withLock sts
             }
         }
@@ -215,6 +224,15 @@ object Cipher {
         sts
     }
 
+    /** a challenge for trying a player out */
+    private const val TEST = "thFastPreTest"
+
+    /**
+     * M28: an answer equal to the challenge, or the solver's "enhanced_except_..." error text, means the solver failed on it: a link with it is
+     * throttled or refused, so it counts as no answer
+     */
+    private fun answered(n: String, answer: String?): Boolean = answer != null && answer != n && !answer.startsWith("enhanced_except")
+
     /** [player], loaded in [s], is the one YouTube serves [now] */
     private suspend fun current(s: JsSolver, now: Long) {
         checkedAt = now
@@ -234,11 +252,12 @@ object Cipher {
         return lock.withLock {
             val s = solver ?: return@withLock false
             val now = Sys.nowMs() / 1000
-            if (!unsure || player == null || !s.holdsPlayer()) return@withLock false
+            if (!unsure || player == null || now < refreshFrom || !s.holdsPlayer()) return@withLock false
             if (id == player) { current(s, now); return@withLock false }
             val t = js?.let(::timestampOf) ?: return@withLock false
-            // a script the solver can't read: the kept player goes on, and the next look is in some hours
-            if (!s.load(js)) { player = null; refreshFrom = now + RECHECK_S; return@withLock false }
+            // a script the solver can't read, or can't answer with (that it loaded only says that its text ran): the kept player goes on, and the
+            // next look is in some hours
+            if (!s.load(js) || !answered(TEST, s.solve(listOf(TEST), emptyList())?.get("n:$TEST"))) { player = null; refreshFrom = now + RECHECK_S; return@withLock false }
             player = id; sts = t
             current(s, now)
             quickSts = t; quickAt = now
@@ -268,9 +287,7 @@ object Cipher {
             var u = l.base
             if (l.sig != null) u += "&" + l.sp + "=" + enc(answers["sig:" + l.sig] ?: continue)
             val n = query(u.substringAfter('?', ""))["n"]
-            // M28: an answer equal to the challenge, or the solver's "enhanced_except_..." error text, means the
-            // solver failed on it: such a link is throttled or refused, so it is left out like an unanswered one
-            if (n != null) u = withParam(u, "n", answers["n:$n"]?.takeIf { it != n && !it.startsWith("enhanced_except") } ?: continue)
+            if (n != null) u = withParam(u, "n", answers["n:$n"]?.takeIf { answered(n, it) } ?: continue)
             out[l.i] = u
         }
         return out

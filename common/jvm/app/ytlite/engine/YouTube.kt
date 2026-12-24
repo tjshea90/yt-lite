@@ -145,18 +145,23 @@ object YouTube {
 
     /**
      * The TV client's answer, its locked links opened by [Cipher]; [patient]: nothing else can play this video, so wait for the solver as long as it takes.
-     * M37: when the solver works with a player kept from before and YouTube doesn't take that any more, once more with its newest one.
+     * M37: when the solver works with a player kept from before and YouTube doesn't take that any more, once more with its newest one (reading that
+     * takes half a minute, so not for a video that can go the usual way: [Cipher] reads it soon, in the background).
      */
     private suspend fun tv(id: String, patient: Boolean = true): Stream {
         var with: String? = null
         val (s, open) = try {
             tvOnce(id, patient) { with = it }
         } catch (e: YtError) {
-            if (e.kind == YtError.Kind.NETWORK || !Cipher.renewed(with)) throw e
+            // (a demand to sign in is about this address or the video's age, whatever the player)
+            val other = e.kind == YtError.Kind.NETWORK || e.kind == YtError.Kind.LOGIN || e.kind == YtError.Kind.AGE
+            if (!patient || other || !Cipher.renewed(with)) throw e
             return tvOnce(id, patient).first
         }
         // (a player known to be YouTube's own was right: what doesn't open yet is the ad's doing)
-        return if (open || Cipher.sureOf(with) || opens(s) || !Cipher.renewed(with)) s else tvOnce(id, patient).first
+        if (open || Cipher.sureOf(with) || opens(s)) return s
+        if (!patient) throw YtError("The links don't open", YtError.Kind.UNAVAILABLE)
+        return if (Cipher.renewed(with)) tvOnce(id, patient).first else s
     }
 
     /** a TV answer, and when it came: the wait behind its start ad is counted from there */
@@ -175,16 +180,21 @@ object YouTube {
 
     /** the stream, and whether its links were seen to open; [with] is told the player the solver worked with */
     private suspend fun tvOnce(id: String, patient: Boolean, with: (String?) -> Unit = {}): Pair<Stream, Boolean> {
-        val answer = if (!patient) askTv(id, Cipher.readyWithin(SOLVER_PATIENCE_MS) ?: throw YtError("No player script", YtError.Kind.UNAVAILABLE))
-        else kotlinx.coroutines.coroutineScope {
+        val answer = if (!patient) {
+            val sts = Cipher.readyWithin(SOLVER_PATIENCE_MS) ?: throw YtError("No player script", YtError.Kind.UNAVAILABLE)
+            with(Cipher.loaded)
+            askTv(id, sts)
+        } else kotlinx.coroutines.coroutineScope {
             // M37: a cold solver reads its script for seconds (half a minute when it is new): YouTube is asked meanwhile, and the wait behind the start ad runs too
             var early: Pair<Int, kotlinx.coroutines.Deferred<Result<TvAnswer>>>? = null
             val sts = Cipher.ready { t -> early?.second?.cancel(); early = t to async { runCatching { askTv(id, t) } } }
             val asked = early
             if (sts == null) { asked?.second?.cancel(); throw YtError("No player script", YtError.Kind.UNAVAILABLE) }
-            if (asked != null && asked.first == sts) asked.second.await().getOrThrow() else { asked?.second?.cancel(); askTv(id, sts) }
+            with(Cipher.loaded)
+            if (asked == null || asked.first != sts) { asked?.second?.cancel(); askTv(id, sts) }
+            // (the connection was gone for a moment while the script was read: that must not cost the video)
+            else asked.second.await().getOrElse { e -> if ((e as? YtError)?.kind == YtError.Kind.NETWORK) askTv(id, sts) else throw e }
         }
-        with(Cipher.loaded)
         val d = answer.d
         // M28: off the caller's thread (the player asks from the main thread): the answer is hundreds of kilobytes
         val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {

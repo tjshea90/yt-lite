@@ -21,11 +21,14 @@ internal class KeptScripts(private val dir: File) {
         runCatching { file(key).takeIf { it.isFile }?.readText()?.takeIf { it.endsWith(END) } }.getOrNull()
 
     fun write(key: String, pre: String) {
+        if (!pre.endsWith(END)) return      // (cut: of no use, and it must not take the place of a good one)
         runCatching {
             dir.mkdirs()
             put(file(key), pre)
-            // the newest two scripts stay; anything else in here is half a file or older
-            val keep = dir.listFiles().orEmpty().filter { it.name.endsWith(".js") }.sortedByDescending { it.lastModified() }.sortedByDescending { it == file(key) }.take(KEEP)
+            // two scripts stay: this one and the one used last (this one may turn out to be no good), else the newest; the rest is half a file or older
+            val used = last()?.first?.let(::file)
+            val keep = dir.listFiles().orEmpty().filter { it.name.endsWith(".js") }
+                .sortedWith(compareByDescending<File> { it == file(key) }.thenByDescending { it == used }.thenByDescending { it.lastModified() }).take(KEEP)
             dir.listFiles().orEmpty().forEach { if (it !in keep && it != note) it.delete() }
         }
     }
