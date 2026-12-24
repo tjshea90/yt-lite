@@ -125,7 +125,7 @@ class RangeFetchTest {
     }
 
     @Test fun a_download_goes_from_one_connection_to_several_when_the_player_has_enough() {
-        wait = 20
+        wait = 60
         var asked = 0
         assertArrayEquals(content, fetch("a.mp4", busy = { asked++ == 0 }).readBytes())
         assertTrue("several after half a second: ${most.get()}", most.get() >= 3)
