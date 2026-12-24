@@ -84,7 +84,7 @@ class SolverChain(private val make: () -> List<JsSolver>) : JsSolver {
 object Cipher {
     @Volatile var solver: JsSolver? = null
     private val lock = Mutex()
-    private var player: String? = null
+    @Volatile private var player: String? = null
     private var sts = 0
     private var checkedAt = 0L
     private var failedAt = 0L
@@ -161,6 +161,16 @@ object Cipher {
     /** M37: the player in the solver is one kept from before, and YouTube may serve a newer one by now ([refresh] finds out) */
     @Volatile internal var unsure = false
         private set
+    /** the id of the player in the solver */
+    internal val loaded: String? get() = player
+    /** the solver still works with player [id], and that is YouTube's own */
+    internal fun sureOf(id: String?): Boolean = !unsure && player == id
+    /** links made with player [id] were turned away: true when there is another one in the solver by now (looks for a newer one first, when [id] was only kept) */
+    internal suspend fun renewed(id: String?): Boolean {
+        if (id == null) return false
+        if (player == id) refresh()
+        return player.let { it != null && it != id }
+    }
     private var refreshing: Job? = null
     /** not before then (s): a newer player the solver could not read would fail again, half a minute of work each time */
     private var refreshFrom = 0L

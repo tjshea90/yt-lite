@@ -148,13 +148,15 @@ object YouTube {
      * M37: when the solver works with a player kept from before and YouTube doesn't take that any more, once more with its newest one.
      */
     private suspend fun tv(id: String, patient: Boolean = true): Stream {
+        var with: String? = null
         val (s, open) = try {
-            tvOnce(id, patient)
+            tvOnce(id, patient) { with = it }
         } catch (e: YtError) {
-            if (e.kind == YtError.Kind.NETWORK || !Cipher.unsure || !Cipher.refresh()) throw e
+            if (e.kind == YtError.Kind.NETWORK || !Cipher.renewed(with)) throw e
             return tvOnce(id, patient).first
         }
-        return if (open || !Cipher.unsure || opens(s) || !Cipher.refresh()) s else tvOnce(id, patient).first
+        // (a player known to be YouTube's own was right: what doesn't open yet is the ad's doing)
+        return if (open || Cipher.sureOf(with) || opens(s) || !Cipher.renewed(with)) s else tvOnce(id, patient).first
     }
 
     /** a TV answer, and when it came: the wait behind its start ad is counted from there */
@@ -171,8 +173,8 @@ object YouTube {
         return TvAnswer(d, at)
     }
 
-    /** the stream, and whether its links were seen to open */
-    private suspend fun tvOnce(id: String, patient: Boolean): Pair<Stream, Boolean> {
+    /** the stream, and whether its links were seen to open; [with] is told the player the solver worked with */
+    private suspend fun tvOnce(id: String, patient: Boolean, with: (String?) -> Unit = {}): Pair<Stream, Boolean> {
         val answer = if (!patient) askTv(id, Cipher.readyWithin(SOLVER_PATIENCE_MS) ?: throw YtError("No player script", YtError.Kind.UNAVAILABLE))
         else kotlinx.coroutines.coroutineScope {
             // M37: a cold solver reads its script for seconds (half a minute when it is new): YouTube is asked meanwhile, and the wait behind the start ad runs too
@@ -182,6 +184,7 @@ object YouTube {
             if (sts == null) { asked?.second?.cancel(); throw YtError("No player script", YtError.Kind.UNAVAILABLE) }
             if (asked != null && asked.first == sts) asked.second.await().getOrThrow() else { asked?.second?.cancel(); askTv(id, sts) }
         }
+        with(Cipher.loaded)
         val d = answer.d
         // M28: off the caller's thread (the player asks from the main thread): the answer is hundreds of kilobytes
         val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
