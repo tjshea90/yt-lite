@@ -62,7 +62,7 @@ class TvLinksTest {
                         if ("TVHTML5" !in body) { others.incrementAndGet(); return MockResponse().setBody(if (plain == "OK") open() else """{"playabilityStatus":{"status":"$plain","reason":"$plain"}}""") }
                         val sts = Regex(""""signatureTimestamp":(\d+)""").find(body)!!.groupValues[1].toInt()
                         asked += sts to now()
-                        if (cutOff > 0) { cutOff--; return MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START) }
+                        if (cutOff > 0) { cutOff--; return MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) }
                         if (refuses) return MockResponse().setResponseCode(403)
                         shutUntil.set(now() + adMs)
                         MockResponse().setBody(answer(sts))
@@ -98,7 +98,7 @@ class TvLinksTest {
 
     /** the answer of a client whose links are open */
     private fun open() = """{"playabilityStatus":{"status":"OK"},"videoDetails":{"videoId":"abcdefghijk","title":"t","lengthSeconds":"10"},"streamingData":{"expiresInSeconds":"21540","adaptiveFormats":[
-        {"itag":136,"mimeType":"video/mp4; codecs=\\"avc1\\"","bitrate":1000,"contentLength":"1000","url":"$base/open"},{"itag":140,"mimeType":"audio/mp4; codecs=\\"mp4a\\"","bitrate":1000,"contentLength":"1000","url":"$base/open"}]}}"""
+        {"itag":136,"mimeType":"video/mp4; codecs=\"avc1\"","bitrate":1000,"contentLength":"1000","url":"$base/open"},{"itag":140,"mimeType":"audio/mp4; codecs=\"mp4a\"","bitrate":1000,"contentLength":"1000","url":"$base/open"}]}}"""
 
     private fun answer(sts: Int): String {
         fun f(itag: Int, mime: String) = """{"itag":$itag,"mimeType":"$mime","bitrate":1000,"contentLength":"1000","signatureCipher":"s=abc&sp=sig&url=${java.net.URLEncoder.encode("$base/videoplayback?itag=$itag&for=$sts&n=xyz", "UTF-8")}"}"""
