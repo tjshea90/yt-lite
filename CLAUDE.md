@@ -56,7 +56,7 @@ No Google Play Services on the tablet: no GMS/Firebase APIs, ever.
 ## Layout
 `android/` app module (Compose UI shell, ExoPlayer, services, `Vault` = Keystore token store, `WebSolver`/`QuickSolver` = the link solver) ·
 `common/src` shared Kotlin (engine, data, ui) · `common/jvm` JVM-only engine bits (OkHttp, `YouTube.kt`, `Account.kt` = TV device-code sign-in) ·
-`common/ejs` yt-dlp's `n`/signature solver (JS + `fastpre.js`), run in a hidden WebView when it is ≥ 93, else in QuickJS (`SolverChain`). SABR is removed.
+`common/ejs` yt-dlp's `n`/signature solver (JS + `fastpre.js`), run in a hidden WebView when it is ≥ 93, else in QuickJS (`SolverChain`). `Cipher` uses the player script kept from an earlier start at once and reads YouTube's newer one later, in the background (M37). SABR is removed.
 
 ## Build / verify
 - `./gradlew :android:assembleRelease` (R8 + shrink; APK in `android/build/outputs/apk/release/`) · `./gradlew :android:testDebugUnitTest`
@@ -78,7 +78,7 @@ No Google Play Services on the tablet: no GMS/Firebase APIs, ever.
 ## Session Learnings (auto-updated by handoff)
 
 ### Implicit Rules
-- Stack: Kotlin 2.2, Compose BOM 2025.06.01 (compose-ui 1.8.3), Media3 1.7.1, OkHttp 5.4, Coil 3.2, quickjs-kt 1.0.5, AGP 8.10.1, Gradle wrapper 9.3.0, JDK 21; single module :android compiles android/src/main/kotlin + common/src + common/jvm; package app.ytlite, application id io.github.tjshea90.ytlite; app.version in gradle.properties (now 1.20.2); versionCode derived from git commit time
+- Stack: Kotlin 2.2, Compose BOM 2025.06.01 (compose-ui 1.8.3), Media3 1.7.1, OkHttp 5.4, Coil 3.2, quickjs-kt 1.0.5, AGP 8.10.1, Gradle wrapper 9.3.0, JDK 21; single module :android compiles android/src/main/kotlin + common/src + common/jvm; package app.ytlite, application id io.github.tjshea90.ytlite; app.version in gradle.properties (now 1.20.3); versionCode derived from git commit time
 - Target: Android 10 (API 29) Go, 2 GB RAM, MT8168 4xA53, armeabi-v7a only, WebView 74; never Google Play Services/GMS/Firebase; budgets APK < 40 MB, PSS <= 90 MB idle, cold start < 5 s, no largeHeap, no polling, bound every list/cache
 - Verify: gradlew (online; --offline failed in M11/M12) assembleDebug testDebugUnitTest assembleRelease lintRelease, then python3 tools/apicheck.py after dependency/large code changes; run Gradle detached and wait with an until-grep loop on the log, foreground sleep is blocked. Baseline 1.20.0: 356 tests (2 skipped = live), lint 0 errors/70 warnings/29 hints, apicheck 235 refs 0 unreviewed
 - Release APK android/build/outputs/apk/release/android-release.apk (7,868,634 B in 1.7.0, 1.8.0 and 1.9.0; 7,901,406 B in 1.10.0; 7,918,214 B in 1.11.0; 7,918,218 B in 1.12.0 and 1.13.0; 7,967,370 B in 1.14.0; 7,983,750 B in 1.14.1; 7,983,754 B in 1.14.2; 7,967,370 B in 1.15.0; 8,090,123 B in 1.20.0; 8,155,703 B in 1.20.2), signed with the committed non-secret key signing/ytlite.keystore; apkanalyzer at /opt/android-sdk/cmdline-tools/latest/bin/apkanalyzer with JAVA_TOOL_OPTIONS and _JAVA_OPTIONS set empty
