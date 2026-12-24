@@ -61,6 +61,7 @@ jobs:
   android10:
     if: startsWith(github.event.head_commit.message, 'ci:')
     runs-on: ubuntu-latest
+    env: { ANDROID_AVD_HOME: /home/runner/avds }
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -74,8 +75,9 @@ jobs:
           which ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null 2>&1)
           S=$ANDROID_HOME/cmdline-tools/latest/bin
           (yes || true) | $S/sdkmanager "platforms;android-29" "emulator" "system-images;android-29;default;x86_64" > /dev/null
+          mkdir -p $ANDROID_AVD_HOME
           echo no | $S/avdmanager create avd -n t -k "system-images;android-29;default;x86_64" -d pixel_2 --force > /dev/null
-          printf 'hw.ramSize=2048\nhw.lcd.width=600\nhw.lcd.height=1024\nhw.lcd.density=160\nhw.keyboard=yes\ndisk.dataPartition.size=4G\n' >> ~/.android/avd/t.avd/config.ini
+          printf 'hw.ramSize=2048\nhw.lcd.width=600\nhw.lcd.height=1024\nhw.lcd.density=160\nhw.keyboard=yes\ndisk.dataPartition.size=4G\n' >> $ANDROID_AVD_HOME/t.avd/config.ini
           nohup $ANDROID_HOME/emulator/emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -netdelay none > emu.log 2>&1 &
       - run: |
           ./gradlew --no-daemon :android:assembleDebug -Pabi=all > build.log 2>&1 || { grep -nE "^e: |FAILED" build.log | head -40; exit 1; }

@@ -62,11 +62,11 @@ object MadeFiles {
     }
 
     /** one track as YouTube sends it */
-    fun fragments(f: File, l: List<List<Sample>>, video: Boolean, edit: Boolean = false, start: Long = 0): File = f.apply { outputStream().use { o ->
+    fun fragments(f: File, l: List<List<Sample>>, video: Boolean, edit: Boolean = false, start: Long = 0, /** ticks missing after the first fragment */ hole: Long = 0): File = f.apply { outputStream().use { o ->
         o.write(box("ftyp", "dash".toByteArray(), i32(0), "iso6avc1mp41".toByteArray()))
         o.write(moov(trak(1, video, edit), ids = listOf(1)))
         var t = start
-        for ((i, x) in l.withIndex()) { o.write(fragment(1, video, t, x, i + 1)); t += x.sumOf { it.dur } }
+        for ((i, x) in l.withIndex()) { o.write(fragment(1, video, t, x, i + 1)); t += x.sumOf { it.dur }; if (i == 0) t += hole }
     } }
 
     /** a video as the app joined it before M36: the two tracks' fragments one after the other in the order of time */
@@ -121,13 +121,13 @@ object MadeFiles {
     }
 
     /**
-     * What Android's own reader hands a player of the track [id] of a file in fragments: it goes from fragment to fragment, and one with nothing
-     * of the track in it is the end (MPEG4Source::fragmentedRead)
+     * What Android's own reader hands a player of the track [id] of a file in fragments: it begins at the first one that has some of the track and goes
+     * from fragment to fragment; one with nothing of the track in it is the end (MPEG4Source::fragmentedRead)
      */
     fun androidReads(f: File, id: Int): List<Sample> {
         val b = f.readBytes(); val out = ArrayList<Sample>()
         for (x in boxes(b)) if (x.type == "moof") {
-            val t = x.kids().filter { it.type == "traf" }.firstOrNull { it["tfhd"].u(4) == id } ?: return out
+            val t = x.kids().filter { it.type == "traf" }.firstOrNull { it["tfhd"].u(4) == id } ?: if (out.isEmpty()) continue else return out
             val h = t["tfhd"]; val hf = h.u(0) and 0xffffff; var p = 8
             check(hf and 0x20000 != 0)
             var dur = 0; var flags = 0

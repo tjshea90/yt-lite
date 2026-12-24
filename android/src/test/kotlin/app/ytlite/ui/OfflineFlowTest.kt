@@ -7,11 +7,15 @@ import app.ytlite.engine.Caption
 import app.ytlite.engine.Format
 import app.ytlite.engine.Stream
 import app.ytlite.engine.Video
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.ExecutorCoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -232,6 +236,34 @@ class OfflineFlowTest {
         // the app's own folder: a download is put together and kept there
         download("cdefghijklm")
         assertNotNull(offline.stream("cdefghijklm")); assertEquals(shown, files())
+    }
+
+    @Test fun a_file_of_yours_under_the_name_of_a_saved_one_is_not_taken_for_it() {
+        download(one)
+        // deleted in a file manager, and another one put there by the same name
+        val f = File(picked, "Song the best one.mp4"); assertTrue(f.delete()); f.writeText("not ours")
+        assertNull(offline.stream(one))
+        runBlocking { offline.tidy() }
+        val other = File(root, "Card")
+        assertTrue(runBlocking { offline.moveTo(other.absolutePath) })
+        assertEquals("not ours", f.readText()); assertTrue(other.list()!!.isEmpty())
+        assertTrue(runBlocking { offline.moveTo(picked.absolutePath) })
+        runBlocking(main) { offline.remove(one) }
+        until("removal") { !offline.has(one) }; Thread.sleep(200)
+        assertEquals("not ours", f.readText())
+    }
+
+    @Test fun a_second_change_waits_for_the_first_which_ends_also_when_the_page_is_left() {
+        download(one); download(two)
+        val x = File(root, "X"); val y = File(root, "Y")
+        val done = runBlocking(Dispatchers.IO) { listOf(x, y).map { async { offline.moveTo(it.absolutePath) } }.map { it.await() } }
+        assertTrue("$done", done.count { it } >= 1)
+        assertNotNull(offline.stream(one)); assertNotNull(offline.stream(two))
+        val to = File(root, "Z")
+        val page = CoroutineScope(Dispatchers.IO)
+        page.launch { offline.moveTo(to.absolutePath) }; Thread.sleep(2); page.cancel()
+        until("the move") { !offline.moving }
+        assertNotNull(offline.stream(one)); assertNotNull(offline.stream(two))
     }
 
     /** a video as 1.20.1 left it in the picked folder, with the list it wrote */

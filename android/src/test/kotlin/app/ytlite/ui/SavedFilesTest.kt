@@ -18,7 +18,7 @@ class SavedFilesTest {
 
     @Test fun titles_become_names_every_storage_takes() {
         assertEquals("AC DC - Live 1991 What", SavedFiles.name("AC/DC - Live: 1991 \"What?\""))
-        assertEquals("hidden", SavedFiles.name("...hidden"))
+        assertEquals("hidden", SavedFiles.name("...hidden")); assertEquals("And Justice for All", SavedFiles.name(". . . And Justice for All"))
         assertEquals("The end", SavedFiles.name("  The\tend.. "))
         assertEquals("Straße 日本 😀", SavedFiles.name("Straße 日本 😀"))
         assertEquals("", SavedFiles.name("???")); assertEquals("", SavedFiles.name(""))
@@ -70,16 +70,25 @@ class SavedFilesTest {
     private val to get() = File(dir, "to")
     private fun put(name: String, text: String) = File(from, name).apply { parentFile!!.mkdirs(); writeText(text) }
 
-    @Test fun the_videos_go_by_their_titles_into_the_new_folder_and_write_over_nothing() {
+    @Test fun the_videos_go_into_the_new_folder_and_write_over_nothing() {
         put("Song.mp4", "one"); put("bcdefghijkl/bcdefghijkl.mp4", "two"); put("cdefghijklm/video.mp4", "v"); put("cdefghijklm/audio.m4a", "a"); put("mine.txt", "x")
         to.mkdirs(); File(to, "Song.mp4").writeText("not ours"); File(to, "bcdefghijkl").mkdirs()
         val l = Offline.moveSaved(listOf(saved("abcdefghijk", "Song", "Song.mp4"), saved("bcdefghijkl", "Song", "bcdefghijkl/bcdefghijkl.mp4"),
             saved("cdefghijklm", "Two parts", "cdefghijklm/video.mp4", "cdefghijklm/audio.m4a")), from, to)!!
-        assertEquals(listOf("Song (2).mp4", "Song (3).mp4", "Two parts.mp4"), l.map { it.second.video.file })
-        assertEquals("Two parts (sound).m4a", l[2].second.audio.file)
-        assertEquals("not ours", File(to, "Song.mp4").readText()); assertTrue(File(to, "bcdefghijkl").isDirectory)
-        assertEquals("one", File(to, "Song (2).mp4").readText()); assertEquals("two", File(to, "Song (3).mp4").readText()); assertEquals("a", File(to, "Two parts (sound).m4a").readText())
+        // each keeps the name it has where that is free, the old ones their folders (they come out of them right after, see OfflineFlowTest)
+        assertEquals(listOf("Song (2).mp4", "bcdefghijkl/bcdefghijkl.mp4", "cdefghijklm/video.mp4"), l.map { it.second.video.file })
+        assertEquals("cdefghijklm/audio.m4a", l[2].second.audio.file); assertEquals(listOf(3L, 3L, 1L), l.map { it.second.video.size })
+        assertEquals("not ours", File(to, "Song.mp4").readText())
+        for ((v, text) in l.map { it.second.video.file }.zip(listOf("one", "two", "v"))) assertEquals(text, File(to, v).readText())
         assertEquals("x", File(from, "mine.txt").readText()); assertFalse(File(from, "Song.mp4").exists())
+    }
+
+    @Test fun a_folder_that_vanishes_half_way_is_a_move_that_failed() {
+        put("Song.mp4", "one"); put("Other.mp4", "two"); to.mkdirs()
+        val all = listOf(saved("abcdefghijk", "Song", "Song.mp4"), saved("bcdefghijkl", "Other", "Other.mp4"))
+        // the card is pulled out after the first
+        assertNull(Offline.moveSaved(all, from, to, rename = { a, b -> (a.name != "Other.mp4") && a.renameTo(b).also { if (b.name == "Song.mp4" && b.parentFile == to) { File(to, "Song.mp4").renameTo(File(dir, "card")); to.deleteRecursively() } } }))
+        assertEquals("two", File(from, "Other.mp4").readText())
     }
 
     @Test fun when_one_cannot_go_all_are_back_where_they_were() {

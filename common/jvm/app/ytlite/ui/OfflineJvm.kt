@@ -131,8 +131,8 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
             files.withLock {
                 // (removed, or moved to another folder meanwhile: this was for nothing)
                 if (dir != folder || index.value.items[id] != s) return
-                val to = if ('/' in s.video.file) SavedFiles.claim(folder, s.title, id, old.extension).also { claimed = it } else old
                 val captions = s.caption?.let { keepCaptions(id, it, File(folder, it.file)) }
+                val to = if ('/' in s.video.file) SavedFiles.claim(folder, s.title, id, old.extension).also { claimed = it } else old
                 // on the main thread, where a video is opened: either it opened the old file and keeps it, or it opens the new one
                 val swapped = withContext(Dispatchers.Main) {
                     if (index.value.items[id] != s || app.playback.video?.id == id) return@withContext false
@@ -652,7 +652,7 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
         }
 
         /**
-         * The files of [videos] go from [from] to [to], each under its video's title: (as it was, as it is now) for each, or null when one could not
+         * The files of [videos] go from [from] to [to], under the names they have, or their titles where those are taken: (as it was, as it is now) for each, or null when one could not
          * go ([room] says whether another storage has space for that many bytes): then those that had gone are back where they were. Nothing that was
          * in [to] is written over. M34 F11: a whole copy counts, also when the original can't be deleted
          */

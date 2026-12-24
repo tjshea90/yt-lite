@@ -114,12 +114,14 @@ class RangeFetchTest {
     @Test fun the_player_needs_the_line_only_while_it_has_little_ahead() {
         val s = PlayerState(videoId = "x", playing = true, positionMs = 60_000, durationMs = 600_000, bufferedMs = 100_000)
         assertFalse("40 s ahead", Offline.needsLine(s, saved = false))
+        assertFalse("25 s ahead", Offline.needsLine(s.copy(bufferedMs = 85_000), saved = false))
         assertTrue("5 s ahead", Offline.needsLine(s.copy(bufferedMs = 65_000), saved = false))
         assertTrue("filling up", Offline.needsLine(s.copy(playing = false, buffering = true, bufferedMs = 90_000), saved = false))
         assertFalse("a saved video uses no line", Offline.needsLine(s.copy(bufferedMs = 60_000, buffering = true), saved = true))
         assertFalse("paused", Offline.needsLine(s.copy(playing = false, bufferedMs = 60_000), saved = false))
         assertFalse("all of it is there", Offline.needsLine(s.copy(positionMs = 595_000, bufferedMs = 599_500), saved = false))
         assertTrue("a live stream says no length", Offline.needsLine(s.copy(durationMs = 0, bufferedMs = 64_000), saved = false))
+        assertTrue("before the player itself loads again, which is at 15 s", Offline.needsLine(s.copy(bufferedMs = 78_000), saved = false))
     }
 
     @Test fun a_download_goes_from_one_connection_to_several_when_the_player_has_enough() {
@@ -127,6 +129,22 @@ class RangeFetchTest {
         var asked = 0
         assertArrayEquals(content, fetch("a.mp4", busy = { asked++ == 0 }).readBytes())
         assertTrue("several after half a second: ${most.get()}", most.get() >= 3)
+    }
+
+    @Test fun the_pieces_that_wait_for_a_connection_step_aside_too() {
+        // the player asks for the line at once, which is seen half a second later: four are at work then, eight wait for their turn
+        wait = 300
+        val t0 = System.nanoTime()
+        val at = AtomicInteger(); val worst = AtomicInteger()
+        server.dispatcher.let { usual -> server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (System.nanoTime() - t0 < 1_200_000_000) return usual.dispatch(request)
+                worst.accumulateAndGet(at.incrementAndGet(), ::maxOf)
+                try { return usual.dispatch(request) } finally { at.decrementAndGet() }
+            }
+        } }
+        assertArrayEquals(content, fetch("a.mp4", busy = { starts.isNotEmpty() }).readBytes())
+        assertEquals("one after the other", 1, worst.get())
     }
 
     // ---- M36: more connections only where they bring more
@@ -147,6 +165,12 @@ class RangeFetchTest {
         for (i in 121..140) p.seen(i * 500L, i * 1000L, full = true)
         assertEquals("tried and found no better", 4, p.limit.value)
         p.reset(); assertEquals(RangeFetch.FEW, p.limit.value)
+        // the next download looks again; a server that turned one away at more than four is not asked by more any more
+        for (i in 0..20) p.seen(i * 500L, i * 1000L * p.limit.value, full = true)
+        assertTrue("${p.limit.value}", p.limit.value > RangeFetch.FEW)
+        p.refused(); p.next()
+        for (i in 21..60) p.seen(i * 500L, i * 1000L * p.limit.value, full = true)
+        assertEquals(RangeFetch.FEW, p.limit.value)
     }
 
     // ---- M36: YouTube often sends a request on to another server; not once for every piece
@@ -161,18 +185,22 @@ class RangeFetchTest {
         assertTrue("${first.get()} of 21 pieces went by way of the first", first.get() in 1..RangeFetch.FEW)
     }
 
-    @Test fun a_server_sent_on_to_that_stops_answering_is_left_for_the_first_one() {
+    @Test fun a_server_sent_on_to_that_stops_answering_is_left_for_the_first_one() = leaves(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
+    @Test fun a_server_sent_on_to_that_refuses_is_left_for_the_first_one() = leaves(MockResponse().setResponseCode(403))
+
+    private fun leaves(how: MockResponse) {
         wait = 5
         val gone = AtomicInteger()
         server.dispatcher.let { usual -> server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/v" -> MockResponse().setResponseCode(302).setHeader("Location", server.url(if (gone.get() == 0) "/other" else "/third"))
-                request.path == "/other" && starts.size >= 8 -> { gone.set(1); MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START) }
+                request.path == "/other" && starts.size >= 8 -> { gone.set(1); how }
                 else -> usual.dispatch(request)
             }
         } }
         assertArrayEquals(content, fetch("a.mp4").readBytes())
         assertEquals(1, gone.get())
+        assertEquals("still in pieces: each one once", 21, starts.size)
     }
 
     // ---- M36: what the Downloads page and the account report say

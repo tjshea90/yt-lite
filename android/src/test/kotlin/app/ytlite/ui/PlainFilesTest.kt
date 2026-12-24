@@ -30,7 +30,7 @@ class PlainFilesTest {
     @Test fun what_1_20_1_made_stops_androids_reader_and_the_new_file_has_everything() {
         val old = MadeFiles.joinedBefore(file("old.mp4"), v, a)
         assertEquals("the picture ends after its first fragment", 150, MadeFiles.androidReads(old, 1).size)
-        assertEquals("the sound has not begun when the first fragment is the picture's", 0, MadeFiles.androidReads(old, 2).size)
+        assertEquals("and the sound after its own", 430, MadeFiles.androidReads(old, 2).size)
         val out = file("abcdefghijk.mp4")
         var joined = 0
         Mux.join(MadeFiles.fragments(file("v"), v, true), MadeFiles.fragments(file("a"), a, false), out, webm = false) { joined++; assertTrue(out.isFile) }
@@ -76,6 +76,15 @@ class PlainFilesTest {
         assertTrue(out.readBytes().contentEquals(again.readBytes()))
     }
 
+    @Test fun a_hole_in_the_sound_of_a_very_long_video_stays_a_hole() {
+        // (a second is missing after the first 10: what comes after it is not to be heard early)
+        val whole = MadeFiles.fragments(file("v"), v, true)
+        val late = MadeFiles.fragments(file("a"), a, false, hole = 44100L)
+        assertTrue(PlainMp4.write(listOf(whole, late), file("o.mp4"), maxSamples = 1000))
+        val l = MadeFiles.androidReads(file("o.mp4"), 2)
+        assertEquals(1024 + 44100, l[429].dur); assertTrue(l.withIndex().all { (i, s) -> i == 429 || s.dur == 1024 }); assertEquals(a.flatten().size, l.size)
+    }
+
     @Test fun the_shift_of_the_first_picture_is_kept_with_a_real_length() {
         val out = file("o.mp4")
         assertTrue(Mux.plain(listOf(MadeFiles.fragments(file("v"), v, true, edit = true), MadeFiles.fragments(file("a"), a, false)), out, webm = false))
@@ -83,6 +92,10 @@ class PlainFilesTest {
         // YouTube's edit says "from tick 512, 0 = to the end", and 0 is only allowed in a file in fragments
         assertEquals(512, p.edits[1]); assertTrue("${p.edits}", p.edits[0] in 32_000..32_100)
         assertTrue(s.edits.isEmpty())
+        // in fragments it stays as YouTube wrote it: with a length the app's player left the shift out (every picture a frame late)
+        assertTrue(PlainMp4.write(listOf(file("v"), file("a")), file("long.mp4"), maxSamples = 1000))
+        val e = MadeFiles.boxes(file("long.mp4").readBytes()).first { it.type == "moov" }.kids().first { it.type == "trak" }["edts"]["elst"]
+        assertEquals(listOf(1, 0, 512), listOf(e.u(4), e.u(8), e.u(12)))
     }
 
     @Test fun a_song_becomes_an_ordinary_file_too() {
@@ -101,7 +114,7 @@ class PlainFilesTest {
         assertTrue(MadeFiles.boxes(out.readBytes()).count { it.type == "moof" } == v.size + a.size)
         assertTrue(DownloadLog.report(), "not made plain: starts late" in DownloadLog.report())
         file("half").writeBytes(file("v").readBytes().copyOf(5000))
-        assertFalse(Mux.tryPlain(listOf(file("half"), file("a")), file("p"), webm = false))
+        assertTrue(Mux.tryPlain(listOf(file("half"), file("a")), file("p"), webm = false) != true)
     }
 
     @Test fun a_webm_has_picture_and_sound_in_turn() {
@@ -120,6 +133,10 @@ class PlainFilesTest {
         val starts = kids.filter { it.first == 0x1F43B675L }.map { it.second - 12 - seg.second }
         val said = MadeFiles.els(b, cues.second, cues.third).map { (_, x, y) -> MadeFiles.els(b, x, y).last().let { (_, x2, y2) -> MadeFiles.els(b, x2, y2).last() }.let { (_, s, e) -> (s until e).fold(0) { v, i -> (v shl 8) or (b[i].toInt() and 255) } } }
         assertEquals(7, said.size); assertEquals(starts, said)
+        // and the list in front says where the index is, which Android's own reader wants before it uses one
+        val head = kids.first(); assertEquals(0x114D9B74L, head.first)
+        val places = MadeFiles.els(b, head.second, head.third).associate { (_, x, y) -> MadeFiles.els(b, x, y).map { (_, p, q) -> (p until q).fold(0L) { v, i -> (v shl 8) or (b[i].toLong() and 255) } }.let { it[0] to it[1].toInt() } }
+        for (id in listOf(0x1549A966L, 0x1654AE6BL, 0x1C53BB6BL)) assertEquals(kids.first { it.first == id }.second - 12 - seg.second, places[id])
         // one made before M36 (each track in clusters of its own) becomes the same file
         val mended = file("m.webm")
         val old = MadeFiles.joinedBefore(file("old.webm"), listOf(pv, pa))
