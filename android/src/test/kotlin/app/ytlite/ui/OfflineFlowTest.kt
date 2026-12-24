@@ -5,6 +5,7 @@ import androidx.compose.ui.Modifier
 import app.ytlite.data.Store
 import app.ytlite.engine.Caption
 import app.ytlite.engine.Format
+import app.ytlite.engine.InnerTube
 import app.ytlite.engine.Stream
 import app.ytlite.engine.Video
 import kotlinx.coroutines.CoroutineScope
@@ -200,8 +201,8 @@ class OfflineFlowTest {
             }
         }
         youtube.start()
-        app.ytlite.engine.InnerTube.baseUrl = youtube.url("/").toString().trimEnd('/')
-        app.ytlite.engine.InnerTube.identityFile = File(root, "identity.json").apply { writeText("""{"visitorData":"VISITOR","at":${System.currentTimeMillis() / 1000}}""") }.toOkioPath()
+        InnerTube.baseUrl = youtube.url("/").toString().trimEnd('/')
+        InnerTube.identityFile = File(root, "identity.json").apply { writeText("""{"visitorData":"VISITOR","at":${System.currentTimeMillis() / 1000}}""") }.toOkioPath()
         try {
             runBlocking(main) { Streams.clear(); offline = Offline(app) }
             // the dialog has just asked, and the download begins before the answer
@@ -218,7 +219,7 @@ class OfflineFlowTest {
             // one nobody asked for yet
             download("cdefghijklm"); assertEquals(3, questions.get())
         } finally {
-            app.ytlite.engine.InnerTube.baseUrl = null
+            InnerTube.baseUrl = null
             runBlocking(main) { Streams.clear() }
             youtube.shutdown()
         }
