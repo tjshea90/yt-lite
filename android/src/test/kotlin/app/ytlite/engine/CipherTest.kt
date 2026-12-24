@@ -354,7 +354,7 @@ class CipherTest {
         }
     }
 
-    @Test fun a_newer_player_that_cannot_be_read_leaves_the_kept_one_and_is_not_tried_again_for_hours() {
+    @Test fun a_newer_player_that_cannot_be_read_leaves_the_kept_one_and_is_not_tried_again_at_once() {
         runBlocking {
             serve("bbbbbbbb", 20500)
             val f = Keeping(KeptPlayer("aaaaaaaa", 20400, daysAgo(2)), reads = false)
@@ -387,6 +387,33 @@ class CipherTest {
                 assertEquals("the kept one again", 2, f.copies)
                 assertTrue(Cipher.unsure)
             }
+        }
+    }
+
+    @Test fun a_newer_player_is_read_again_with_the_next_video_when_the_tablet_took_the_memory_back_meanwhile() {
+        runBlocking {
+            serve("bbbbbbbb", 20500)
+            val f = Keeping(KeptPlayer("aaaaaaaa", 20400, daysAgo(2)))
+            var short = true
+            // (Android asks for memory while the script is read: it is given back as soon as that is done)
+            Cipher.resetForTest(object : JsSolver by f {
+                override suspend fun load(playerJs: String): Boolean = f.load(playerJs).also { if (short) f.held = false }
+                override suspend fun solve(n: List<String>, sig: List<String>) = if (f.held) f.solve(n, sig) else null
+            })
+            assertEquals(20400, Cipher.ready())
+            assertFalse(Cipher.refresh())
+            assertEquals(20400, Cipher.ready())
+            assertEquals("aaaaaaaa", f.kept!!.id)
+            short = false
+            assertTrue(Cipher.refresh())
+            assertEquals(20500, Cipher.ready())
+            // given back before the look: nothing is fetched for a solver that is not there
+            Cipher.resetForTest(f); f.kept = KeptPlayer("aaaaaaaa", 20400, daysAgo(2))
+            assertEquals(20400, Cipher.ready())
+            f.held = false
+            val asked = server.requestCount
+            assertFalse(Cipher.refresh())
+            assertEquals(asked, server.requestCount)
         }
     }
 

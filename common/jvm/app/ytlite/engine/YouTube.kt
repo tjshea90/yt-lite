@@ -157,8 +157,8 @@ object YouTube {
             if (!patient || e.kind != YtError.Kind.UNAVAILABLE || !Cipher.renewed(with)) throw e
             return tvOnce(id, patient).first
         }
-        // (a player known to be YouTube's own was right: what doesn't open yet is the ad's doing)
-        if (open || Cipher.sureOf(with) || opens(s)) return s
+        // (a player known to be YouTube's own was right: what doesn't open yet is the ad's doing; and no answer at all is the connection's)
+        if (open || Cipher.sureOf(with) || opens(s) != false) return s
         if (!patient) throw YtError("The links don't open", YtError.Kind.UNAVAILABLE)
         return if (Cipher.renewed(with)) tvOnce(id, patient).first else s
     }
@@ -191,8 +191,10 @@ object YouTube {
             if (sts == null) { asked?.second?.cancel(); throw YtError("No player script", YtError.Kind.UNAVAILABLE) }
             with(Cipher.loaded)
             if (asked == null || asked.first != sts) { asked?.second?.cancel(); askTv(id, sts) }
-            // (the connection was gone for a moment while the script was read: that must not cost the video)
-            else asked.second.await().getOrElse { e -> if ((e as? YtError)?.kind == YtError.Kind.NETWORK) askTv(id, sts) else throw e }
+            else {
+                val lost = asked.second.isCompleted     // (a connection that was gone for a moment while the script was read must not cost the video)
+                asked.second.await().getOrElse { e -> if (lost && (e as? YtError)?.kind == YtError.Kind.NETWORK) askTv(id, sts) else throw e }
+            }
         }
         val d = answer.d
         // M28: off the caller's thread (the player asks from the main thread): the answer is hundreds of kilobytes
@@ -205,19 +207,21 @@ object YouTube {
         // often open sooner: ask for one byte every half second instead of waiting it all out
         val until = answer.at + Cipher.prerollMs(d)
         while (Sys.nowMs() < until) {
-            if (opens(s)) return s to true
+            if (opens(s) == true) return s to true
             kotlinx.coroutines.delay(500)
         }
         return s to false
     }
 
-    /** one byte of the picture and one of the sound: the player needs both, and one open does not always mean the other is */
-    private suspend fun opens(s: Stream): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        listOf(s.video.first().url, s.audio.first().url).all { probe ->
-            runCatching {
+    /** one byte of the picture and one of the sound (the player needs both, and one open does not always mean the other is): false when YouTube turns one away, null when no answer comes */
+    private suspend fun opens(s: Stream): Boolean? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        for (probe in listOf(s.video.first().url, s.audio.first().url)) {
+            val open = runCatching {
                 Net.client.newCall(okhttp3.Request.Builder().url("$probe&range=0-0").build()).execute().use { it.isSuccessful }
-            }.getOrDefault(false)
+            }.getOrNull()
+            if (open != true) return@withContext open
         }
+        true
     }
 
     /** a live playlist is served on this device with hours more of the stream in front, to go back as on YouTube */

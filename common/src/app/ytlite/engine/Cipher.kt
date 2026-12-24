@@ -169,7 +169,7 @@ object Cipher {
     internal suspend fun renewed(id: String?): Boolean {
         if (id == null) return false
         // (another one by now, or none: the solver lost it meanwhile, and [ready] brings one back)
-        if (player != id) return true
+        if (player != id || solver?.holdsPlayer() != true) return true
         refresh()
         // (none: the newer one is there but can't be read, so there is nothing better than the kept one)
         return player.let { it != null && it != id }
@@ -177,7 +177,7 @@ object Cipher {
     private var refreshing: Job? = null
     /** when a video last asked (ms) */
     @Volatile private var askedAt = 0L
-    /** not before then (s): a newer player the solver could not read would fail again, half a minute of work each time */
+    /** not before then (s): a newer player the solver could not read, or not answer with, would fail again, half a minute of work each time */
     private var refreshFrom = 0L
 
     /**
@@ -245,7 +245,7 @@ object Cipher {
      * loaded now. (What fails here is tried again with a later video: until then the kept one goes on.)
      */
     internal suspend fun refresh(): Boolean {
-        if (!unsure || Sys.nowMs() / 1000 < refreshFrom) return false
+        if (!unsure || Sys.nowMs() / 1000 < refreshFrom || solver?.holdsPlayer() != true) return false
         val id = currentPlayerId() ?: return false
         // fetched before the lock is taken: a video that asks meanwhile does not wait for the download
         val js = if (id == player) null else playerScript(id) ?: return false
@@ -256,8 +256,14 @@ object Cipher {
             if (id == player) { current(s, now); return@withLock false }
             val t = js?.let(::timestampOf) ?: return@withLock false
             // a script the solver can't read, or can't answer with (that it loaded only says that its text ran): the kept player goes on, and the
-            // next look is in some hours
-            if (!s.load(js) || !answered(TEST, s.solve(listOf(TEST), emptyList())?.get("n:$TEST"))) { player = null; refreshFrom = now + RECHECK_S; return@withLock false }
+            // next look is later
+            val loads = s.load(js)
+            if (!loads || !answered(TEST, s.solve(listOf(TEST), emptyList())?.get("n:$TEST"))) {
+                player = null
+                // (a solver that gave its memory back in between says nothing about the script, which is kept by now)
+                if (!loads) refreshFrom = now + RETRY_S else if (s.holdsPlayer()) refreshFrom = now + RECHECK_S
+                return@withLock false
+            }
             player = id; sts = t
             current(s, now)
             quickSts = t; quickAt = now

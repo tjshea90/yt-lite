@@ -35,17 +35,20 @@ class TvLinksTest {
     private val asked = CopyOnWriteArrayList<Pair<Int, Long>>()  // the timestamp of each TV question, and when
     private val others = java.util.concurrent.atomic.AtomicInteger()
     @Volatile private var refuses = false
+    @Volatile private var silent = false                        // no answer from where the videos are
     private val shutUntil = java.util.concurrent.atomic.AtomicLong()
 
     /** takes [ms] for a script it has not seen and [keptMs] for the kept one; a signature's answer names the player it was solved with */
     private inner class Solver(var kept: KeptPlayer?, val ms: Long, val keptMs: Long) : JsSolver {
         @Volatile var with = 0
         var scripts = 0
+        /** so many times the tablet takes the memory back as soon as the kept one is loaded */
+        var taken = 0
         override suspend fun load(playerJs: String): Boolean { delay(ms); scripts++; with = Regex("signatureTimestamp:(\\d+)").find(playerJs)!!.groupValues[1].toInt(); return true }
-        override suspend fun solve(n: List<String>, sig: List<String>) = n.associate { "n:$it" to "N$it" } + sig.associate { "sig:$it" to "$with" }
+        override suspend fun solve(n: List<String>, sig: List<String>) = if (with == 0) null else n.associate { "n:$it" to "N$it" } + sig.associate { "sig:$it" to "$with" }
         override fun holdsPlayer() = with != 0
         override suspend fun kept() = kept
-        override suspend fun loadKept(): Boolean { delay(keptMs); with = kept!!.sts; return true }
+        override suspend fun loadKept(): Boolean { delay(keptMs); with = if (taken-- > 0) 0 else kept!!.sts; return true }
         override suspend fun remember(player: KeptPlayer) { kept = player }
     }
 
@@ -67,6 +70,7 @@ class TvLinksTest {
                         shutUntil.set(now() + adMs)
                         MockResponse().setBody(answer(sts))
                     }
+                    path.startsWith("/videoplayback") && silent -> MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
                     path.startsWith("/videoplayback") -> {
                         val q = request.requestUrl!!
                         val right = q.queryParameter("sig") == q.queryParameter("for") && q.queryParameter("sig")!!.toInt() in takes && q.queryParameter("n")!!.startsWith("N")
@@ -164,6 +168,27 @@ class TvLinksTest {
         val (s, _) = ask()
         back.join()
         assertTrue("sig=20400" in s.video.single().url)
+    }
+
+    @Test fun a_solver_that_lost_its_memory_at_the_wrong_moment_costs_a_second_round_and_not_the_video() {
+        val solver = Solver(KeptPlayer("aaaaaaaa", 20400, daysAgo(1)), ms = 5_000, keptMs = 50).apply { taken = 1 }
+        Cipher.resetForTest(solver)
+        val (s, _) = ask()
+        assertTrue("sig=20400" in s.video.single().url)
+        assertEquals(listOf(20400, 20400), asked.map { it.first })
+        // every time: said so after the second
+        Cipher.resetForTest(solver.apply { with = 0; taken = 99 }); asked.clear()
+        try { ask(); org.junit.Assert.fail() } catch (e: YtError) { assertEquals(YtError.Kind.UNAVAILABLE, e.kind) }
+        assertEquals(2, asked.size); assertEquals(0, solver.scripts)
+    }
+
+    @Test fun links_that_get_no_answer_at_all_are_not_the_old_players_fault() {
+        silent = true
+        val solver = Solver(KeptPlayer("aaaaaaaa", 20400, daysAgo(1)), ms = 5_000, keptMs = 50)
+        Cipher.resetForTest(solver)
+        val (_, took) = ask()
+        assertEquals(1, asked.size); assertEquals(0, solver.scripts)
+        assertTrue("$took", took < 3_000)
     }
 
     @Test fun an_address_youtube_wants_a_sign_in_from_costs_no_new_player() {
