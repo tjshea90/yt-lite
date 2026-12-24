@@ -296,7 +296,7 @@ internal object PlainMp4 {
     }
 
     /** the source's track box under the number [id] and as long as [all] (its samples, or the last of them), with [tables] in the place of its (empty) ones */
-    private fun trak(o: Buf, t: Track, id: Int, all: Samples, tables: () -> Unit) = o.box("trak") {
+    private fun trak(o: Buf, t: Track, id: Int, all: Samples, open: Boolean = false, tables: () -> Unit) = o.box("trak") {
         val b = t.trak
         val end = all.end
         for ((k, s, e) in Mux.kids(b, 8, b.size)) when (k) {
@@ -312,7 +312,7 @@ internal object PlainMp4 {
             "mdia" -> {
                 edits(t, all.shown).let { l -> if (l.isNotEmpty()) o.box("edts") { o.box("elst") {
                     o.u32(0); o.u32(l.size)
-                    for ((from, len) in l) { o.u32(len); o.u32(from); o.u32(0x10000) }
+                    for ((from, len) in l) { o.u32(if (open && from >= 0) 0 else len); o.u32(from); o.u32(0x10000) }
                 } } }
                 o.box("mdia") { for ((k2, s2, e2) in Mux.kids(b, s + 8, e)) when (k2) {
                     "mdhd" -> o.box("mdhd") {
@@ -391,7 +391,7 @@ internal object PlainMp4 {
         val length = maxOf(movieLength(v, last.shown), a?.let { movieLength(it, lastSound!!.shown) } ?: 0L)
         o.box("moov") {
             mvhd(o, length, tracks.size + 1)
-            for ((i, t) in tracks.withIndex()) trak(o, t, i + 1, if (i == 0) last else lastSound!!) {
+            for ((i, t) in tracks.withIndex()) trak(o, t, i + 1, if (i == 0) last else lastSound!!, open = true) {
                 for (k in listOf("stts", "stsc")) o.box(k) { o.zeros(8) }
                 o.box("stsz") { o.zeros(12) }
                 o.box("stco") { o.zeros(8) }
@@ -469,6 +469,8 @@ internal object PlainMp4 {
                     held = Samples(); from = 0
                     while (held.n == 0) { if (next >= t.moofs.size) return r; read(t, t.moofs[next++], held) }
                     time = held.start
+                    // (a hole between two fragments: the sample before it lasts until here, as in [read])
+                    if (r.n > 0 && time != r.end) { val d = r.dur[r.n - 1] + (time - r.end); if (d < 1 || d > Int.MAX_VALUE) error("times go back"); r.dur[r.n - 1] = d.toInt(); r.end = time }
                 }
                 if (r.n == 0) { r.start = time; r.end = time }
                 var run = 0; var at = held.runAt[0]

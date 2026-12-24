@@ -62,8 +62,10 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
     private val index = JsonFile(File(home, "index.json").toOkioPath(), OfflineIndex.serializer(), OfflineIndex(), io)
     val folder: String get() = dir.absolutePath
 
-    /** one at a time: the saved videos are moved, mended, or removed */
+    /** one at a time: the saved videos are moved to another folder, get their place, or are removed */
     private val files = Mutex()
+    /** one at a time: videos of earlier versions are written anew (which takes a while: nothing else waits for that) */
+    private val mending = Mutex()
 
     init { io.launch { delay(15_000); tidy() } }
 
@@ -81,7 +83,7 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
      * after the other on a thread of the lowest priority, never the one on the screen, and while nothing plays. (In the app's own storage
      * no other player gets at them: they stay as they are, with the index that lets this app jump in them.)
      */
-    private suspend fun mendAll() {
+    private suspend fun mendAll(): Unit = mending.withLock {
         val old = index.value.items.values.filter { !it.plain && it.id !in progress }
         if (dir == home) {
             for (s in old) {
@@ -89,19 +91,19 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
                 if (s.video.file != s.audio.file || mark.exists()) continue
                 if (runCatching { MuxIndex.ensure(File(home, s.video.file)) }.getOrDefault(false)) runCatching { mark.createNewFile() }
             }
-            return
+            return@withLock
         }
-        if (old.isEmpty()) return
+        if (old.isEmpty()) return@withLock
         val lowest = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "mend").apply { priority = Thread.MIN_PRIORITY } }.asCoroutineDispatcher()
         try {
             for (id in old.sortedByDescending { it.at }.map { it.id }) {
-                if (app.store.quiet) return
+                if (app.store.quiet) return@withLock
                 // (the player is only looked at once there is a video: making it is the main thread's)
                 if (withContext(Dispatchers.Main) { app.playback.video != null }) {
                     val player = withContext(Dispatchers.Main) { app.player.state }
                     player.first { !it.playing && !it.buffering }
                 }
-                try { files.withLock { withContext(lowest) { mend(id) } } }
+                try { withContext(lowest) { mend(id) } }
                 catch (e: CancellationException) { throw e } catch (e: Exception) { /* it stays as it is and is tried again after the next start */ }
             }
         } finally { lowest.close() }
@@ -110,9 +112,9 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
     private suspend fun mend(id: String) {
         val s = index.value.items[id]?.takeIf { !it.plain } ?: return
         val folder = dir
-        val old = File(folder, s.video.file).also { MuxIndex.restore(it) }
-        val sound = File(folder, s.audio.file)
-        if (folder == home || !old.isFile || !sound.isFile) return
+        if (folder == home || withContext(Dispatchers.Main) { app.playback.video?.id == id }) return
+        val old = mine(folder, s.video) ?: return
+        val sound = mine(folder, s.audio) ?: return
         val size = s.size
         if (folder.usableSpace < size + (200L shl 20) || work.apply { mkdirs() }.usableSpace < size + (200L shl 20)) return
         val webm = old.name.endsWith(".webm")
@@ -121,38 +123,41 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
         var claimed: File? = null
         try {
             // (what can't be made plain is only brought out of its folder)
-            val plain = Mux.tryPlain(listOf(old, sound).distinct(), made, webm)
-            if (plain) {
+            if (Mux.tryPlain(listOf(old, sound).distinct(), made, webm) ?: return) {
                 // on the disk before the old one goes: a battery that dies now must not leave neither
                 java.io.RandomAccessFile(made, "rw").use { it.fd.sync() }
                 near = SavedFiles.bring(made, folder) ?: return
             } else if (old != sound) return
-            val to = if ('/' in s.video.file) SavedFiles.claim(folder, s.title, id, old.extension).also { claimed = it } else old
-            val captions = s.caption?.let { keepCaptions(id, it, File(folder, it.file)) }
-            // on the main thread, where a video is opened: either it opened the old file and keeps it, or it opens the new one
-            val swapped = withContext(Dispatchers.Main) {
-                if (index.value.items[id] != s || app.playback.video?.id == id) return@withContext false
-                val from = near ?: old
-                if (from != to && !from.renameTo(to)) return@withContext false
-                index.update { it.copy(items = it.items + (id to s.copy(plain = true, caption = captions,
-                    video = s.video.copy(file = to.name, size = to.length(), init = null, index = null),
-                    audio = s.audio.copy(file = to.name, size = to.length(), init = null, index = null)))) }
-                true
+            files.withLock {
+                // (removed, or moved to another folder meanwhile: this was for nothing)
+                if (dir != folder || index.value.items[id] != s) return
+                val to = if ('/' in s.video.file) SavedFiles.claim(folder, s.title, id, old.extension).also { claimed = it } else old
+                val captions = s.caption?.let { keepCaptions(id, it, File(folder, it.file)) }
+                // on the main thread, where a video is opened: either it opened the old file and keeps it, or it opens the new one
+                val swapped = withContext(Dispatchers.Main) {
+                    if (index.value.items[id] != s || app.playback.video?.id == id) return@withContext false
+                    val from = near ?: old
+                    if (from != to && !from.renameTo(to)) return@withContext false
+                    near = null; claimed = null              // it is the video now
+                    index.update { it.copy(items = it.items + (id to s.copy(plain = true, caption = captions,
+                        video = s.video.copy(file = to.name, size = to.length(), init = null, index = null),
+                        audio = s.audio.copy(file = to.name, size = to.length(), init = null, index = null)))) }
+                    true
+                }
+                if (!swapped) return
+                // the old files go only when the list on the disk names the new one (else the sweep of a later start finds them)
+                if (flush()) {
+                    if ('/' in s.video.file) SavedFiles.clearOld(File(folder, id), id) else if (sound != old) sound.delete()
+                }
+                app.platform.filesChanged(listOf(old.path, to.path))
             }
-            if (!swapped) return
-            claimed = null                   // it is the video now
-            // the old files go only when the list on the disk names the new one (else the sweep of a later start finds them)
-            if (flush()) {
-                if ('/' in s.video.file) SavedFiles.clearOld(File(folder, id), id) else if (sound != old) sound.delete()
-            }
-            app.platform.filesChanged(listOf(old.path, to.path))
         } finally { made.delete(); near?.delete(); claimed?.delete() }
     }
 
     /** deletes the files [s] had in [folder] */
     private fun dropFiles(folder: File, s: SavedVideo) {
         if ('/' in s.video.file) SavedFiles.clearOld(File(folder, s.id), s.id)
-        else for (f in setOf(s.video, s.audio)) File(folder, f.file).let { if (it.length() == f.size) it.delete() }   // (another file under that name since is not ours)
+        else for (f in setOf(s.video, s.audio)) File(folder, f.file).let { if (folder == home || it.length() == f.size) it.delete() }   // (another file under that name since is not ours)
     }
 
     /** a video's captions, copied into the app's own storage */
@@ -167,22 +172,24 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
      * Moves the saved videos to [path] and keeps new ones there. Waits for no download: false
      * while one is under way, or when the folder can't be written; then nothing has moved.
      */
-    suspend fun moveTo(path: String): Boolean = withContext(Dispatchers.IO) {
-        moveError = null
-        if (progress.isNotEmpty()) return@withContext false
-        val from = dir
-        val to = File(path)
-        if (to.canonicalPath == from.canonicalPath) return@withContext true
-        if (!to.isDirectory && !to.mkdirs() || !to.canWrite()) return@withContext false
-        moving = true
+    suspend fun moveTo(path: String): Boolean = withContext(Dispatchers.IO + NonCancellable) {
+        // (one at a time, and it goes on to its end also when the page is left)
+        if (!busyMoving.compareAndSet(false, true)) { moveError = tr("Wait for the move to finish"); return@withContext false }
         try {
+            moveError = null
+            if (progress.isNotEmpty()) return@withContext false
+            val to = File(path)
+            if (!to.isDirectory && !to.mkdirs() || !to.canWrite()) return@withContext false
             files.withLock {
+                val from = dir
+                if (to.canonicalPath == from.canonicalPath) return@withLock true
                 val room = { need: Long -> (to.usableSpace >= need + (200L shl 20)).also { if (!it) moveError = tr("Not enough free space") } }
-                val all = index.value.items.values.filter { File(from, it.video.file).isFile }
+                val all = index.value.items.values.filter { mine(from, it.video) != null && mine(from, it.audio) != null }
                 val moved = moveSaved(all, from, to, room) ?: return@withLock false
                 // each with its captions in the app's own storage (M36), like the ones saved since
                 val now = moved.map { (was, now) -> now.copy(caption = was.caption?.let { c -> keepCaptions(was.id, c, File(from, c.file)) }) }
-                // (not one removed meanwhile: its files go with the removal, which waits for this)
+                // (not one removed meanwhile)
+                for (v in now) if (!has(v.id)) dropFiles(to, v)
                 index.update { l -> l.copy(items = l.items + now.filter { it.id in l.items }.associateBy { it.id }) }
                 flush()
                 app.store.settings.update { it.copy(offlineDir = if (to.canonicalPath == home.canonicalPath) "" else to.absolutePath) }
@@ -192,12 +199,12 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
                 app.platform.filesChanged(moved.flatMap { (was, now) -> listOf(File(from, was.video.file).path, File(to, now.video.file).path) })
                 true
             }.also { if (it) io.launch { mendAll() } }
-        } finally { moving = false }
+        } finally { busyMoving.set(false) }
     }
+    private val busyMoving = java.util.concurrent.atomic.AtomicBoolean()
 
     /** M32 F3: the saved videos are being moved to another folder: no download starts and none is removed meanwhile */
-    @Volatile var moving = false
-        private set
+    val moving: Boolean get() = busyMoving.get()
     /** why the last [moveTo] failed, when it knows (shown under the folder) */
     @Volatile var moveError: String? = null
         private set
@@ -225,12 +232,18 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
     fun has(id: String) = id in index.value.items
     fun downloading(id: String) = id in progress
 
+    /** the file of [f] in [folder] while it is still the one this app put there: under a title only with the length it was saved with (it may be another by now, yours) */
+    private fun mine(folder: File, f: SavedFile): File? {
+        val x = File(folder, f.file)
+        if (folder == home || '/' in f.file) { MuxIndex.restore(x); return x.takeIf { it.isFile } }      // M32 F6: an index repair cut short left only its .bak
+        return x.takeIf { it.isFile && it.length() == f.size }
+    }
+
     /** a saved video as a stream for the player; null when it isn't saved (or its files are gone) */
     fun stream(id: String): Stream? {
         val s = index.value.items[id] ?: return null
-        val vf = File(dir, s.video.file).also { MuxIndex.restore(it) }   // M32 F6: an index repair cut short left only its .bak
-        val af = File(dir, s.audio.file)
-        if (!vf.isFile || !af.isFile) return null
+        val vf = mine(dir, s.video) ?: return null
+        val af = mine(dir, s.audio) ?: return null
         val caps = s.caption?.let { c -> File(if (c.own) home else dir, c.file).takeIf { it.isFile }?.let { listOf(Caption(c.lang, c.name, it.toURI().toString(), false)) } }
             ?: emptyList()
         // one file with the picture and the sound (every download since 1.8.1): the players open it as it is
@@ -414,7 +427,7 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
         // M36: YouTube's fragments become an ordinary file here too; what can't be made one stays as it came, as before
         val one = File(place, "${v.id}.${ext(audio)}")
         log.join {
-            val plain = Mux.tryPlain(listOf(got), one, webm = audio.mime.endsWith("webm"))
+            val plain = Mux.tryPlain(listOf(got), one, webm = audio.mime.endsWith("webm")) == true
             if (!plain) { one.delete(); if (!got.renameTo(one)) error("rename") }
         }
         DownloadLog.add(log)
@@ -477,7 +490,7 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
     private fun cleanOrphans() {
         val old = System.currentTimeMillis() - 2 * 86_400_000L
         // the working folders: all of it is this app's own
-        for (w in setOf(work, File(home, "unfinished"))) for (d in w.listFiles().orEmpty())
+        for (w in setOf(work, File(home, "unfinished"))) if (w.canonicalPath != dir.canonicalPath) for (d in w.listFiles().orEmpty())
             if (d.name !in progress && d.walkBottomUp().all { it.lastModified() < old }) d.deleteRecursively()
         val items = index.value.items
         for (d in dir.listFiles().orEmpty()) {
@@ -530,6 +543,7 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
             if (have == 0L) part.delete()
             var renewed = 0
             log?.begin(have)
+            var again = 3            // times the pieces are tried again after one that did come this way
             var several = true       // once for each link: what the pieces can't get, the loop below does (and says why)
             FileOutputStream(part, have > 0).use { sink ->
                 while (len <= 0 || have < len) {
@@ -595,6 +609,7 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
                         }
                     }
                     have += got
+                    if (code == 206 && got > 0 && again-- > 0) several = true
                     // a whole file in one answer, or nothing more to come: done
                     if (code == 200 || got == 0L) break
                 }
@@ -626,14 +641,14 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
         }
 
         /**
-         * M36: whether the video in the player needs the line for itself: it is filling up, or it streams with less than ten seconds loaded ahead
-         * (it loads up to 45 and starts again at 15). [saved]: it plays from this device. 1.20.1 held a download to one connection while anything played
+         * M36: whether the video in the player needs the line for itself: it is filling up, or it streams with less than twenty seconds loaded ahead
+         * (it loads up to 45 and starts again at 15: at 20 a download steps aside in time). [saved]: it plays from this device. 1.20.1 held a download to one connection while anything played
          */
         internal fun needsLine(s: PlayerState, saved: Boolean): Boolean = when {
             saved || !(s.playing || s.buffering) -> false
             s.buffering -> true
             s.durationMs > 0 && s.bufferedMs >= s.durationMs - 1_000 -> false         // all of it is there
-            else -> s.bufferedMs - s.positionMs < 10_000
+            else -> s.bufferedMs - s.positionMs < 20_000
         }
 
         /**
@@ -646,14 +661,19 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
             val moved = ArrayList<Pair<SavedVideo, SavedVideo>>()
             /** one file, under [title]: its new name; null when it stayed */
             fun one(s: SavedVideo, file: String, title: String): String? {
-                val source = File(from, file).also { MuxIndex.restore(it) }
-                val target = SavedFiles.claim(to, title, s.id, source.extension)
-                if (SavedFiles.move(source, target, room, rename, delete)) return target.name
+                val source = File(from, file).also { if ('/' in file) MuxIndex.restore(it) }
+                // it keeps its name (an old one its folder too) when that is free there: a move that was killed is then carried on by doing it again
+                val same = File(to, file)
+                val free = if ('/' in file) !same.exists() && same.parentFile!!.let { it.isDirectory || it.mkdir() }
+                    else try { same.createNewFile() } catch (e: java.io.IOException) { false }
+                val target = if (free) same else try { SavedFiles.claim(to, title, s.id, source.extension) } catch (e: IllegalStateException) { return null }
+                if (SavedFiles.move(source, target, room, rename, delete)) return target.relativeTo(to).path
                 target.delete()
+                if (target.parentFile != to) target.parentFile?.delete()      // (only when nothing is in it)
                 return null
             }
             /** (no check for room: that is where they just were; what is left of a video there is this app's own, so it is written over) */
-            fun back(file: String, name: String?) { if (name != null) File(from, file).let { it.parentFile?.mkdirs(); SavedFiles.move(File(to, name), it, rename = rename) } }
+            fun back(file: String, name: String?) { if (name != null) File(from, file).let { it.parentFile?.mkdirs(); SavedFiles.move(File(to, name), it, rename = rename); if ('/' in name) File(to, name).parentFile?.delete() } }
             for (s in videos) {
                 val video = one(s, s.video.file, s.title)
                 val audio = if (s.audio.file == s.video.file) video else if (video == null) null else one(s, s.audio.file, s.title + " (sound)")
@@ -662,7 +682,7 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
                     for ((was, now) in moved) { back(was.video.file, now.video.file); if (was.audio.file != was.video.file) back(was.audio.file, now.audio.file) }
                     return null
                 }
-                moved += s to s.copy(video = s.video.copy(file = video), audio = s.audio.copy(file = audio))
+                moved += s to s.copy(video = s.video.copy(file = video, size = File(to, video).length()), audio = s.audio.copy(file = audio, size = File(to, audio).length()))
             }
             return moved
         }

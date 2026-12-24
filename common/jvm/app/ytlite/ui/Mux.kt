@@ -16,7 +16,7 @@ object Mux {
         val tmp = File(out.path + ".part")
         var plain = false
         try {
-            plain = tryPlain(listOf(video, audio), tmp, webm)
+            plain = tryPlain(listOf(video, audio), tmp, webm) == true
             if (!plain) tmp.outputStream().buffered(1 shl 20).use { o -> if (webm) webm(video, audio, o) else mp4(video, audio, o) }
             if (out.exists()) out.delete()
             if (!tmp.renameTo(out)) error("rename")
@@ -32,11 +32,11 @@ object Mux {
      */
     fun plain(sources: List<File>, out: File, webm: Boolean): Boolean = if (webm) PlainWebm.write(sources, out) else PlainMp4.write(sources, out)
 
-    /** [plain], false also for what it can't read; why goes into the account report */
-    fun tryPlain(sources: List<File>, out: File, webm: Boolean): Boolean =
+    /** [plain], false also for what it can't read, null when the storage failed (another time may do); why goes into the account report */
+    fun tryPlain(sources: List<File>, out: File, webm: Boolean): Boolean? =
         try { plain(sources, out, webm) } catch (e: Exception) {
             DownloadLog.note("not made plain: " + if (e is IllegalStateException) e.message else e.javaClass.simpleName)      // (no file names)
-            false
+            if (e is java.io.IOException && e !is java.io.EOFException) null else false
         }
 
     internal fun RandomAccessFile.bytes(at: Long, n: Int): ByteArray { seek(at); return ByteArray(n).also { readFully(it) } }

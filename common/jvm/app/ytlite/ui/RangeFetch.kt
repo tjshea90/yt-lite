@@ -66,7 +66,7 @@ internal object RangeFetch {
 
     /**
      * M36: how many connections are worth it. Beginning with [FEW], two more are tried for a few seconds at a time: when the bytes then come a
-     * fifth faster or more they stay, else the number goes back and stays there (until the app starts again).
+     * fifth faster or more they stay, else the number goes back and stays there for that download.
      */
     internal class Pace(private val window: Long = 3_000) {
         val limit = MutableStateFlow(FEW)
@@ -88,7 +88,12 @@ internal object RangeFetch {
             limit.value += 2; trying = true
             since = -1                      // (the new ones have to get going first)
         }
-        @Synchronized fun reset() { limit.value = FEW; settled = false; rate = 0.0; trying = false; since = -1 }
+        /** the server turned a piece away while more than [FEW] were at work: no more than those from now on */
+        @Synchronized fun refused() { if (limit.value > FEW) { limit.value = FEW; settled = true; tooMany = true } }
+        private var tooMany = false
+        /** another download begins, maybe on another line by now: what was found not worth it is tried once more */
+        @Synchronized fun next() { if (!tooMany && limit.value < MAX) { settled = false; rate = 0.0; trying = false; since = -1 } }
+        @Synchronized fun reset() { tooMany = false; limit.value = FEW; next() }
     }
     /** bytes that came in, by all downloads */
     private val came = AtomicLong()
@@ -118,7 +123,7 @@ internal object RangeFetch {
         val turn = MutableStateFlow(0)                 // the piece whose turn it is to be written
         val received = AtomicLong(0)
         val at = AtomicReference(url)                  // where the pieces are asked for: once the server has sent one on to another address, there
-        synchronized(pool) { downloads++ }
+        synchronized(pool) { if (downloads++ == 0) pace.next() }
         try {
             coroutineScope {
                 // the player's need and the pace, looked at twice a second by one for all
@@ -143,6 +148,7 @@ internal object RangeFetch {
                                 log?.let { it.connections = maxOf(it.connections, using.value) }
                                 var buf: ByteArray? = null
                                 try {
+                                    if (worker > 0 && alone.get()) return@withPermit      // (it waited for the connection: the player may need the line by now)
                                     val i = next.getAndIncrement()
                                     if (i < count) {
                                         val start = from + i.toLong() * size
@@ -169,6 +175,7 @@ internal object RangeFetch {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (e is Refused) pace.refused()
             currentCoroutineContext().ensureActive()    // (a cancel that shows as a closed connection)
         } finally {
             synchronized(pool) { if (--downloads == 0) pool.clear() }
@@ -182,13 +189,14 @@ internal object RangeFetch {
         var attempt = 0
         while (true) {
             var got = 0
-            val call = client.newCall(Request.Builder().url(if (attempt == 0) at.get() else url).header("Range", "bytes=$start-${end - 1}").build())
+            val there = if (attempt == 0) at.get() else url
+            val call = client.newCall(Request.Builder().url(there).header("Range", "bytes=$start-${end - 1}").build())
             // a cancelled download, or another piece that failed, closes the connection: a blocked read ends at once
             val guard = launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { call.cancel() } }
             try {
                 call.execute().use { r ->
                     val range = r.header("Content-Range")?.let { Regex("bytes (\\d+)-\\d+/(\\d+)").find(it) }?.groupValues
-                    if (r.code != 206 || range == null || range[1].toLongOrNull() != start || range[2].toLongOrNull() != len) throw Refused()
+                    if (r.code != 206 || range == null || range[1].toLongOrNull() != start || range[2].toLongOrNull() != len) throw if (there != url) IOException("not there any more") else Refused()
                     // M36: sent on to another server: the next pieces go there at once, not by way of the first each time
                     if (attempt == 0) r.request.url.toString().let { if (it != url) at.set(it) }
                     val input = r.body?.byteStream() ?: throw IOException("empty")
@@ -203,6 +211,7 @@ internal object RangeFetch {
                 return got
             } catch (e: IOException) {
                 ensureActive()
+                if (there != url) at.compareAndSet(there, url)      // (the next pieces ask the first server again, which may send them elsewhere)
                 onBytes(-got)                           // these will come again
                 if (attempt++ >= 2) throw e
                 delay(500L * attempt)

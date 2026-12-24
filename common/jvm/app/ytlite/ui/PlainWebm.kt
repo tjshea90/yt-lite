@@ -75,14 +75,15 @@ internal object PlainWebm {
             val infoBytes = Mux.ebml(INFO, info!! + Mux.ebml(DURATION, ByteArray(8)))
             val tracksBytes = Mux.ebml(Mux.TRACKS, v.entry + a.entry)
             val cues = 12L + POINT * starts
-            val front = infoBytes.size + tracksBytes.size + cues
+            val seek = seekHead(infoBytes.size, tracksBytes.size)
+            val front = seek.size + infoBytes.size + tracksBytes.size + cues
             val places = LongArray(starts); val times = LongArray(starts)
             var size = front                     // of the Segment's data so far
             var end = 0L
             out.outputStream().buffered(1 shl 20).use { w ->
                 w.write(head!!)
                 w.write(Mux.idBytes(Mux.SEGMENT)); w.write(Mux.sizeBytes(0))
-                w.write(infoBytes); w.write(tracksBytes)
+                w.write(seek); w.write(infoBytes); w.write(tracksBytes)
                 w.write(ByteArray(cues.toInt()))
                 // one cluster for each of the picture's (YouTube begins one at every key frame): its blocks and the sound's until the next one starts
                 val ahead = ArrayDeque<Block>()
@@ -110,7 +111,7 @@ internal object PlainWebm {
             RandomAccessFile(out, "rw").use { f ->
                 if (f.length() != head!!.size + 12 + size) error("short file")
                 f.seek(head.size + 4L); f.write(Mux.sizeBytes(size))
-                val data = head.size + 12L
+                val data = head.size + 12L + seek.size
                 // the length: the last element of Info
                 f.seek(data + infoBytes.size - 8); f.writeDouble(end.toDouble())
                 val b = java.io.ByteArrayOutputStream()
@@ -120,6 +121,13 @@ internal object PlainWebm {
             }
             return true
         } finally { open.forEach { runCatching { it.close() } } }
+    }
+
+    /** where Info, Tracks and Cues begin: Android's own reader (since 10) uses the index only when this is there */
+    private fun seekHead(info: Int, tracks: Int): ByteArray {
+        fun head(n: Long) = Mux.ebml(0x114D9B74L, listOf(INFO to n, Mux.TRACKS to n + info, CUES to n + info + tracks)
+            .fold(ByteArray(0)) { b, (id, at) -> b + Mux.ebml(0x4DBBL, Mux.ebml(0x53ABL, Mux.idBytes(id)) + number(0x53ACL, at)) })
+        return head(head(0).size.toLong())
     }
 
     private const val CUES = 0x1C53BB6BL

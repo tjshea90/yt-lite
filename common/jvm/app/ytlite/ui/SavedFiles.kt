@@ -16,7 +16,7 @@ internal object SavedFiles {
     /** [title] as a file name without its ending: no character a storage card refuses, not hidden, not too long; "" when nothing is left of it */
     fun name(title: String): String {
         val clean = title.map { if (it < ' ' || it == '\u007f' || it in "/\\:*?\"<>|") ' ' else it }.joinToString("")
-            .replace(Regex("\\s+"), " ").trim().trimStart('.').trim()
+            .replace(Regex("\\s+"), " ").trim { it == '.' || it.isWhitespace() }
         // a name may have 255 bytes (a letter up to 4 of them), and the ending and a number go behind it
         val out = StringBuilder()
         var bytes = 0
@@ -38,7 +38,7 @@ internal object SavedFiles {
             val made = try { f.createNewFile() } catch (e: java.io.IOException) { break }
             if (made) return f
         }
-        error("no name in $folder")
+        error(tr("YT Lite can't write to that folder."))
     }
 
     /**
@@ -48,7 +48,7 @@ internal object SavedFiles {
     fun move(from: File, to: File, room: (Long) -> Boolean = { true }, rename: (File, File) -> Boolean = File::renameTo, delete: (File) -> Boolean = File::delete): Boolean {
         if (rename(from, to)) return true
         val near = bring(from, to.parentFile ?: return false, room, rename) ?: return false
-        if (!near.renameTo(to)) { near.delete(); return false }
+        if (!near.renameTo(to)) { if (from.exists()) near.delete() else near.renameTo(from); return false }
         runCatching { delete(from) }
         return true
     }
@@ -62,7 +62,8 @@ internal object SavedFiles {
         if (rename(from, to)) return to
         val size = from.length()
         if (!from.isFile || !room(size)) return null
-        val whole = try { from.copyTo(to); to.length() == size } catch (e: java.io.IOException) { false }
+        // (on the disk before the original may go)
+        val whole = try { from.copyTo(to); java.io.RandomAccessFile(to, "rw").use { it.fd.sync() }; to.length() == size } catch (e: java.io.IOException) { false }
         if (!whole) to.delete()
         return to.takeIf { whole }
     }
@@ -76,6 +77,6 @@ internal object SavedFiles {
         d.delete()                          // (does nothing while anything else is in it)
     }
 
-    private fun isOurs(name: String, id: String) = name == ".seekable" || name == Offline.UNFINISHED || name == "captions.vtt" ||
+    private fun isOurs(name: String, id: String) = name == ".seekable" || name == Offline.UNFINISHED || name == "captions.vtt" || name.startsWith(COPYING) && name.endsWith(".tmp") ||
         listOf(id, "video", "audio").any { b -> listOf("mp4", "m4a", "webm").any { name == "$b.$it" || name.startsWith("$b.$it.") } }
 }
