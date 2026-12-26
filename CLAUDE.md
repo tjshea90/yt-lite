@@ -60,10 +60,15 @@ Added on top of every other rule in this file; it changes and removes none of th
 
 **5. Big Java jobs** (Tj, 2026-12-20): for a large job in Java code (many files, or a big round of changes), install the Java language server (jdtls) at the start of the session, so that the jdtls-lsp plugin catches errors while editing. Small jobs skip it, because the GitHub Actions build still catches compile errors.
 
+**6. Review findings** (Tj, 2026-12-12): "Do not assume correctness". Check every finding in the code before you fix it.
+
+**A new repository** gets all of these rules in its `CLAUDE.md`, and a `HANDOFF.md`, with its first commit.
+
 ## Branches and releases (since the merge of 2026-12-04)
 - `main` is the default branch and the release branch. The session branch `ccr-08246583-9xx85y` was merged into it by fast-forward on 2026-12-04 (no squash, because HANDOFF.md and AUDIT.md cite commit SHAs; no PR). A new session works on its own branch from `main`.
 - CI (`.github/workflows/build.yml`) tests and builds every push to `main` and every pull request; it skips a pushed tip whose message starts with `wip:`. It publishes a GitHub Release only for a PUSH to `main` whose TIP commit message starts with `milestone(NAME)`:
   the Release name and the tag are NAME, the asset is `YTLite-NAME.apk`. CI creates the tag; a tag push from the cloud container gets HTTP 403.
+- **Release check first, every time (Tj, 2026-12-26; rule 3 of "Standing rules for all work" in `CLAUDE.md`):** before the release steps below, compare with the last released version. Nothing that worked may be broken, slower or gone, and no more battery, CPU or RAM than needed (look for battery leaks and races). Write what was tested, and what was not, into the handoff.
 - To release: finish and verify on your branch; `git fetch origin && git merge origin/main` FIRST (`sync-clients.yml` bot-pushes `clients.json` to `main` weekly when upstream changed it, and a merge commit must not become the tip); update HANDOFF.md; make the milestone commit LAST
   (`bash tools/checkpoint.sh --tag NAME "milestone(NAME): ..."`); then `git push origin <that commit's sha>:refs/heads/main` (fast-forward only, never force) and read the run: `gh api 'repos/tjshea90/yt-lite/actions/runs?branch=main&per_page=2'`.
 - Ordinary work (docs, tools) goes to `main` the same way with a tip that does not start with `milestone(`: CI builds and tests it and publishes nothing. An autosave `wip:` commit must never be the tip you push.
