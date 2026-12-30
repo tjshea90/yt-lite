@@ -25,6 +25,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import okio.Buffer
 import okio.Path
 import okio.Path.Companion.toOkioPath
@@ -41,6 +42,7 @@ import java.net.URI
 import java.nio.file.Files
 import java.util.Collections
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * M36: a download from beginning to end, from a server on this computer: where the file lies, what it is called, and what is left of what the
@@ -92,6 +94,8 @@ class OfflineFlowTest {
     private val served = HashMap<String, ByteArray>()
     /** what a request gets in place of the bytes; null = the bytes */
     @Volatile private var odd: (path: String, start: Int) -> MockResponse? = { _, _ -> null }
+    /** requests that get no answer at all, by path and length */
+    @Volatile private var silent: (path: String, length: Int) -> Boolean = { _, _ -> false }
     /** the links the server turns away */
     @Volatile private var refused: (String) -> Boolean = { false }
     private val asked = Collections.synchronizedList(ArrayList<String>())
@@ -116,6 +120,7 @@ class OfflineFlowTest {
                 val from = range.groupValues[1].toInt(); val to = minOf(range.groupValues[2].toInt(), all.size - 1)
                 asked += "$path $from"
                 if (refused(request.path!!)) return MockResponse().setResponseCode(403)
+                if (silent(path, to - from + 1)) return MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
                 return odd(path, from) ?: MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes $from-$to/${all.size}").setBody(Buffer().write(all, from, to - from + 1))
             }
         }
@@ -288,6 +293,24 @@ class OfflineFlowTest {
         until("the cancel") { !offline.downloading(two) && work().isEmpty() }
         assertEquals(shown + "Song the best one.mp4", files())
         assertEquals("each time it was awake it was let go again", platform.awake.count { it }, platform.awake.count { !it })
+    }
+
+    // ---- M38 F1
+    @Test fun a_cancel_while_the_server_says_nothing_ends_at_once_and_leaves_nothing() {
+        val hanging = AtomicInteger()
+        // the first piece comes, the others are refused: the loop on one connection asks for the rest and hears nothing
+        odd = { path, from -> if (path == "/v" && from > 0) MockResponse().setResponseCode(503) else null }
+        silent = { path, length -> (path == "/v" && length > RangeFetch.piece).also { if (it) hanging.incrementAndGet() } }
+        runBlocking(main) { offline.start(Video(two, "tapped"), 720) }
+        until("the request without an answer") { hanging.get() > 0 }
+        Thread.sleep(200)
+        assertTrue("there is something to clean up", work().isNotEmpty())
+        val t0 = System.nanoTime()
+        runBlocking(main) { offline.cancel(two) }
+        until("the cancel") { !offline.downloading(two) && work().isEmpty() }
+        assertTrue("at once", System.nanoTime() - t0 < 3_000_000_000)
+        assertEquals(shown, files())
+        assertEquals("awake no longer", platform.awake.count { it }, platform.awake.count { !it })
     }
 
     @Test fun the_folder_is_changed_and_changed_back_to_the_apps_own() {

@@ -1,7 +1,9 @@
 package app.ytlite.ui
 
 import app.ytlite.engine.Format
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -243,6 +245,29 @@ class RangeFetchTest {
         // only the small pieces of the parallel path are refused: the loop after asks for the rest at once
         odd = { a, b -> if (a == 7000 && b - a < 1000) MockResponse().setResponseCode(503) else null }
         assertArrayEquals(content, fetch("a.mp4").readBytes())
+    }
+
+    // ---- M38 F1
+    @Test fun a_cancel_also_ends_a_request_of_the_one_connection_loop_that_gets_no_answer() = runBlocking {
+        wait = 0
+        val silent = AtomicInteger()
+        // the pieces are refused, so the loop asks for the rest at once: that request gets no answer
+        odd = { a, b ->
+            if (b - a < 1000) MockResponse().setResponseCode(503)
+            else { silent.incrementAndGet(); MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE) }
+        }
+        val job = async(Dispatchers.IO) { Offline.fetch(format(), File(dir, "a.mp4")) {} }
+        var waited = 0
+        while (silent.get() == 0 && waited++ < 500) delay(10)
+        assertEquals("the loop has asked", 1, silent.get())
+        delay(200)
+        val t0 = System.nanoTime()
+        job.cancel()
+        val e = runCatching { job.await() }.exceptionOrNull()
+        job.join()              // (await ends at the cancel, the request only when it is closed)
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        assertTrue("was $e", e is CancellationException)
+        assertTrue("$ms ms", ms < 3_000)
     }
 
     @Test fun a_server_that_ignores_ranges_still_gives_the_file() {
