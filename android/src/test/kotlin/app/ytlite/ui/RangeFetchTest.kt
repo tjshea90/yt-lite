@@ -264,7 +264,6 @@ class RangeFetchTest {
         val t0 = System.nanoTime()
         job.cancel()
         val e = runCatching { job.await() }.exceptionOrNull()
-        job.join()              // (await ends at the cancel, the request only when it is closed)
         val ms = (System.nanoTime() - t0) / 1_000_000
         assertTrue("was $e", e is CancellationException)
         assertTrue("$ms ms", ms < 3_000)

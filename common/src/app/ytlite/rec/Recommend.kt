@@ -753,7 +753,8 @@ class Recommender(private val store: Store, private val feed: Feed) {
             val rc = recent[v.channelId] ?: 0
             if (v.channelId.isNotEmpty()) { if (rc >= 5) lower += 0.1 else if (rc >= 2) lower -= 0.15 }
             val toks = Learn.tokens(v.title, listOfNotNull(c.tag))
-            val ws = Learn.words(v.title).filter { it !in toks }
+            val titleWords = Learn.words(v.title)       // (once, for both uses)
+            val ws = titleWords.filter { it !in toks }
             val n = (toks.size + ws.size).coerceAtLeast(1).toDouble()
             // tags count fully, the title's words half
             val kw = (toks.sumOf { t.kw[it] ?: 0.0 } + 0.5 * ws.sumOf { t.kw[it] ?: 0.0 }) / sqrt(n)
@@ -765,7 +766,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
             // your liked words in its own title (not the word a search was made with), its channel, your searches.
             // Popularity counts in full only for relevant videos, so popular videos off your topics can't crowd them out.
             val tTags = Learn.tokens(v.title)
-            val tWords = Learn.words(v.title).filter { it !in tTags }
+            val tWords = titleWords.filter { it !in tTags }
             val titleKw = (tTags.sumOf { t.kw[it] ?: 0.0 } + 0.5 * tWords.sumOf { t.kw[it] ?: 0.0 }) /
                 sqrt((tTags.size + tWords.size).coerceAtLeast(1).toDouble())
             val srcRel = when (c.src) { "sub", "subpop" -> 0.8; "rel", "reel" -> 0.7; "chan", "near" -> 0.5; else -> 0.0 }

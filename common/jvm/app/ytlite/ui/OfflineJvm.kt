@@ -16,15 +16,19 @@ import app.ytlite.engine.Video
 import app.ytlite.engine.YouTube
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -35,6 +39,7 @@ import okhttp3.Request
 import okio.Path.Companion.toOkioPath
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.coroutineContext
 
 // The downloader, Java's way (Android and the desktop): files and ranged requests through OkHttp.
@@ -301,6 +306,11 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
                 withContext(Dispatchers.IO + NonCancellable) { place.deleteRecursively() }
                 throw e
             } catch (e: Exception) {
+                // M38 F1: a cancel can end as the error of the step it interrupted (a join that fails): still a cancel, nothing is kept
+                if (!isActive) {
+                    withContext(Dispatchers.IO + NonCancellable) { place.deleteRecursively() }
+                    ensureActive()          // (throws the cancellation, as the branch above does)
+                }
                 Streams.forget(v.id)        // (the kept answer may be what is wrong: a live stream that has ended since, a link that is no good)
                 // a dropped connection keeps the unfinished stream files (their names carry itag and size): a try again carries on from them;
                 // with little room left, or a video cancelled by you (above), everything goes
@@ -554,7 +564,21 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
          * [keepPart]: the whole file stays under its part's name ([partFile]).
          */
         internal suspend fun fetch(f: Format, out: File, keepPart: Boolean = false, busy: () -> Boolean = { false }, log: DownloadLog.Entry? = null,
-                                   renew: suspend (refused: String) -> String? = { null }, progress: (Long) -> Unit): Long {
+                                   renew: suspend (refused: String) -> String? = { null }, progress: (Long) -> Unit): Long = coroutineScope {
+            // M38 F1: a cancelled download closes the request under way: a blocked call ends at once (as in RangeFetch.read and Net.get)
+            val asking = AtomicReference<okhttp3.Call?>(null)
+            val guard = launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { asking.get()?.cancel() } }
+            try {
+                fetchHere(f, out, keepPart, busy, log, renew, progress, asking)
+            } catch (e: java.io.IOException) {
+                ensureActive()              // (a cancel shows as a closed connection: it stays a cancel)
+                throw e
+            } finally { guard.cancel() }
+        }
+
+        /** [fetch] itself; the request of its one connection is always in [asking] */
+        private suspend fun fetchHere(f: Format, out: File, keepPart: Boolean, busy: () -> Boolean, log: DownloadLog.Entry?,
+                                      renew: suspend (refused: String) -> String?, progress: (Long) -> Unit, asking: AtomicReference<okhttp3.Call?>): Long {
             val part = partFile(f, out)
             var url = f.url
             var len = f.contentLength
@@ -574,7 +598,10 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
                         continue
                     }
                     val to = if (len > 0) minOf(len - 1, have + CHUNK - 1) else have + CHUNK - 1
-                    val r = Net.client.newCall(Request.Builder().url(url).header("Range", "bytes=$have-$to").build()).execute()
+                    val call = Net.client.newCall(Request.Builder().url(url).header("Range", "bytes=$have-$to").build())
+                    asking.set(call)
+                    coroutineContext.ensureActive()         // (a cancel just before had no call to close yet)
+                    val r = call.execute()
                     val code = r.code
                     if (code == 403 || code == 410) {
                         r.close()
