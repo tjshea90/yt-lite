@@ -1,5 +1,22 @@
 # YT Lite (repo `tjshea90/yt-lite`, formerly `tubehaus-go`) — a light YouTube client for a 2 GB Android 10 Go tablet (MT8168, armeabi-v7a) + YouTube account sign-in
 
+## READ FIRST: the tablet these apps run on, `TABLET_SPEC.md`
+
+**Before any audit, review, code change or build, open [`TABLET_SPEC.md`](TABLET_SPEC.md): all of it before an audit or a release, otherwise section 1 and every section your work touches.** Optimize for exactly this hardware and Android version, and judge findings against it. Put this in the brief of every worker and subagent.
+This tablet is the only device the app is for.
+
+The limits that break apps most often (the file has the rest, with evidence):
+- Alps 711, MediaTek MT8168B: 4 slow Cortex-A53 cores on one shared clock, 2 GB RAM, **32-bit only** (`armeabi-v7a`).
+- **Android 10 Go, API 29.** Java heap 128 MB, no `largeHeap`. Aim for 90 MB PSS or less and an installed size under 40 MB. Storage is nearly full.
+- **Not available:** Google Play services, drawing over other apps, notification listeners, picture-in-picture, Vulkan (use OpenGL ES).
+- Screen 600x1024 at 170 dpi: 564 dp wide in portrait, so `sw600dp` never applies. Font scale 1.2. Three-button navigation.
+- **65.3 Hz, so 15.3 ms per frame;** never hard-code 16.67 ms. The GPU has one core: no blur, little overdraw. Animator scales can be 0.
+- Only the accelerometer works, and `hasSystemFeature()` is wrong about sensors and the front camera. No AV1 and no 10-bit video.
+- The system WebView is Chromium 74 for good: `?.` and `??` stop a whole script.
+- Accessibility services always run, so every frequent screen change costs extra processor time.
+
+Where an older hardware note in this repository differs, `TABLET_SPEC.md` wins, unless a later measurement on the tablet is written down. This repository's own rules win over advice in the spec (its `adb` commands, for example, are no permission to use ADB where a rule here forbids it). Values marked "live" change: read them at runtime.
+
 **Before any work: read every standing rule in this file first** ("Standing rules for all work" below and all the others; Tj, 2026-12-26).
 
 Modified copy of **biolend83/tubehaus** (branch `android-app`, GPL-3.0, imported unmodified in the first commit) — NOT related to the
@@ -75,10 +92,10 @@ Added on top of every other rule in this file; it changes and removes none of th
 - Repository settings (description, topics) cannot be changed from the cloud container: the proxy answers HTTP 403 "Repository settings writes are not permitted through this proxy"; the user does it on github.com. Do not retry or work around it.
 
 ## Target device & budgets (skill: tj-android-kit:low-ram-android)
-Android 10 (API 29), Go edition, 2 GB RAM, MediaTek MT8168 (4× Cortex-A53), 32-bit → ship `armeabi-v7a` only.
+The device: `TABLET_SPEC.md` (measured 2026-12-30). 32-bit only → ship `armeabi-v7a` only.
 Budgets: APK < 40 MB, PSS ≤ 90 MB idle, cold start < 5 s. Go disables PiP / overlays / split-screen → never depend on them.
 No largeHeap, no polling, no off-screen services except active playback/download. Bound every list and cache.
-MT8168 hardware decodes H.264 reliably; VP9/AV1 are NOT assumed (the app picks by what MediaCodecList reports as hardware).
+Hardware decoders: H.264, HEVC and VP9, all 8-bit; no AV1 (spec section 7). The app still picks by what MediaCodecList reports as hardware.
 No Google Play Services on the tablet: no GMS/Firebase APIs, ever.
 
 ## Layout

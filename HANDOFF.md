@@ -1,5 +1,7 @@
 # HANDOFF — YT Lite (repo `tjshea90/yt-lite`, public) — source of truth for cold resume; keep it accurate
 
+**Before any audit, code change or build: read [`TABLET_SPEC.md`](TABLET_SPEC.md), the measured hardware and Android limits of the tablet.** This tablet is the only device the app is for.
+
 (Cut down on 2026-12-04 by M16: this file had grown to 92 KB and every cold resume reads all of it. The old Status, the code map and sign-in design, the Done entries of M8 to M15 and the NEXT STEPS blocks of M13 to M15 are WORD FOR WORD in `docs/history/HANDOFF-archive-M13-M15.md`; older text is in `docs/history/HANDOFF-archive-M8-M12.md` and `HANDOFF-archive-M1-M7.md`. KEEP THIS FILE SHORT: when a milestone is published, move its NEXT STEPS block to an archive and leave one line under Done.)
 
 ## Status
