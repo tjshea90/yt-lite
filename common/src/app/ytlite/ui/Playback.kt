@@ -60,7 +60,7 @@ class Playback(private val app: AppState) {
         private set
     /** videos to play after this one (a playlist you started) */
     var queue by mutableStateOf<List<Video>>(emptyList())
-        private set
+        internal set
     /** a video ended on its own: the one about to start, counted down on the player (5 s) */
     var upNext by mutableStateOf<Video?>(null)
     private var upNextJob: Job? = null

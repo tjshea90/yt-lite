@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import app.ytlite.data.Store
 import app.ytlite.engine.Caption
+import app.ytlite.engine.Comment
+import app.ytlite.engine.Page
 import app.ytlite.engine.Format
 import app.ytlite.engine.InnerTube
 import app.ytlite.engine.Stream
@@ -509,7 +511,7 @@ class OfflineFlowTest {
     @Test fun the_first_comments_are_asked_for_once() = runBlocking(main) {
         FirstComments.clear()
         var asked = 0
-        val page = Page<app.ytlite.engine.Comment>(emptyList(), null)
+        val page = Page<Comment>(emptyList(), null)
         suspend fun ask() = FirstComments.get(app.scope, "t") { asked++; kotlinx.coroutines.delay(50); page }
         val both = listOf(app.scope.async { ask() }, app.scope.async { ask() })
         both.forEach { assertTrue(it.await() === page) }

@@ -428,7 +428,7 @@ class AccountTest {
             whileRenewing(late) {
                 Account.signOut(revoke = false)
                 server.enqueue(approved())
-                assertEquals(Account.Poll.DONE, Account.poll(DeviceCode("DC", "U", "u", System.currentTimeMillis() + 60_000, 5, "cid", "sec")))
+                assertEquals(Poll.DONE, Account.poll(DeviceCode("DC", "U", "u", System.currentTimeMillis() + 60_000, 5, "cid", "sec")))
                 server.takeRequest(5, TimeUnit.SECONDS)
             }
             assertTrue(Account.isSignedIn); assertTrue(Account.signedIn.value)
