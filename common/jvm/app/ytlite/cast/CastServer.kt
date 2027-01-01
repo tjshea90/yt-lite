@@ -30,7 +30,32 @@ import kotlin.math.min
 internal object CastServer {
     private const val CHUNK = 10L shl 20
 
-    private class Item(val url: String? = null, val text: String? = null, val type: String = "application/octet-stream")
+    private class Item(val url: String? = null, val text: String? = null, val type: String = "application/octet-stream") {
+        /** when it was handed out or last asked for ([clock]) */
+        @Volatile var used = clock()
+    }
+
+    /** a clock that is never set back, in ms (the tests have their own) */
+    internal var clock: () -> Long = { System.nanoTime() / 1_000_000 }
+    private const val MANY = 2048
+    private const val UNUSED_MS = 10 * 60_000L
+    /** one piece of a live broadcast: its number is in the address */
+    private val PIECE = Regex("/sq/\\d+/")
+    @Volatile private var swept = Long.MIN_VALUE
+
+    /**
+     * M39: a live broadcast gives a new address every few seconds, for hours: the pieces nobody asked for in ten minutes are forgotten once there are more than [MANY] addresses. The
+     * ones still in the playlist are handed out anew each time it is read, so they count as used. Playlists, captions, files and ordinary videos are never forgotten while casting
+     */
+    private fun sweep() {
+        if (items.size <= MANY) return
+        val now = clock()
+        if (swept != Long.MIN_VALUE && now - swept < 60_000) return
+        swept = now
+        for ((k, i) in items) if (i.url != null && now - i.used > UNUSED_MS && PIECE.containsMatchIn(i.url)) { items.remove(k); keys.remove(i.url) }
+    }
+
+    internal fun held() = items.size to keys.size
 
     private val items = ConcurrentHashMap<String, Item>()
     @Volatile private var server: ServerSocket? = null
@@ -45,6 +70,7 @@ internal object CastServer {
     fun proxy(base: String, url: String): String {
         val k = key(url)
         items[k] = Item(url = url)
+        sweep()
         return "$base/u/$k"
     }
 
@@ -60,7 +86,7 @@ internal object CastServer {
 
     /** nothing is served any more: the addresses are forgotten and the listener closed (the next cast opens one again) */
     @Synchronized fun forget() {
-        items.clear(); keys.clear()
+        items.clear(); keys.clear(); swept = Long.MIN_VALUE
         runCatching { server?.close() }
         server = null
     }
@@ -166,7 +192,7 @@ internal object CastServer {
             return
         }
         val k = path.substringAfterLast('/').substringBefore('.')
-        val item = items[k]
+        val item = items[k]?.also { it.used = clock() }
         if (item == null || (method != "GET" && method != "HEAD")) { head(out, 404, listOf("Content-Length" to "0")); return }
         val headOnly = method == "HEAD"
         when {

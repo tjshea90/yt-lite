@@ -32,7 +32,17 @@ class PlaybackService : MediaSessionService() {
         Slow.time("the media notification") { super.onUpdateNotification(session, startInForegroundRequired) }
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    /**
+     * M39: the session is for this app itself (its activity, Media3's notification), for apps the system trusts with media control, and for a headset or notification button, which
+     * Media3 1.7.1 asks for with a caller that has no uid (`createLegacyControllerInfo`). Any other app that binds the service gets none: it could read what plays and steer it. The
+     * uid is the one the system gives with the call ([MediaSession.ControllerInfo.getPackageName] is only what the caller says). The lock screen, Bluetooth and the system's own controls go
+     * through the platform's session and never ask here
+     */
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
+        session.takeIf { mayControl(controllerInfo.uid, android.os.Process.myUid(), controllerInfo.isTrusted) }
+
+    /** the old media browser interface (not in the manifest, nothing here uses it) would be answered for the same caller without a uid, whoever binds */
+    override fun onBind(intent: Intent?): android.os.IBinder? = if (intent?.action == "android.media.browse.MediaBrowserService") null else super.onBind(intent)
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         // swiped away from recents while paused, or while playing unless Settings says to go on: stop and close
@@ -50,3 +60,6 @@ class PlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 }
+
+/** who gets the media session ([uid]: the caller's, -1 for Media3's own stand-in for a media button) */
+internal fun mayControl(uid: Int, own: Int, trusted: Boolean): Boolean = uid == own || uid == -1 || trusted

@@ -59,4 +59,23 @@ class CastServerPiecesTest {
         youtube.enqueue(MockResponse().setResponseCode(200).setBody("0123456789"))
         assertEquals("0123456789", body())
     }
+
+    /** M39 F7: a broadcast of hours must not keep every address it ever had */
+    @Test fun oldPiecesOfABroadcastAreForgottenAndNothingElse() {
+        val was = CastServer.clock
+        var now = 0L
+        CastServer.clock = { now }
+        try {
+            val video = CastServer.proxy("http://x", "https://h/videoplayback/id/1")
+            CastServer.proxy("http://x", "https://h/hls_playlist/index.m3u8")
+            CastServer.text("http://x", "<MPD/>", "application/dash+xml", "mpd")
+            for (i in 1..3000) { now += 2_000; CastServer.proxy("http://x", "https://h/videoplayback/sq/$i/file/seg.ts") }
+            val (items, keys) = CastServer.held()
+            assertEquals("the keys go with them", items, keys)
+            assertTrue("$items", items in 303..2100)
+            assertEquals("still there, by the same address", video, CastServer.proxy("http://x", "https://h/videoplayback/id/1"))
+            assertEquals(items, CastServer.held().first)
+            assertEquals("the newest too", items, CastServer.proxy("http://x", "https://h/videoplayback/sq/3000/file/seg.ts").let { CastServer.held().first })
+        } finally { CastServer.clock = was; CastServer.forget() }
+    }
 }

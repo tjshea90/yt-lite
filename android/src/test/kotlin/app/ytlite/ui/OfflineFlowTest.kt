@@ -446,4 +446,77 @@ class OfflineFlowTest {
         assertEquals(v.flatten(), MadeFiles.plain(File(picked, "First.mp4")).first().samples)
         assertFalse(File(own, one).exists())
     }
+
+    // ---- M39: a move to another folder that Android killed half-way
+    @Test fun videos_a_killed_move_had_moved_play_again_after_the_next_start() {
+        titles[one] = "One"; titles[two] = "Two"
+        download(one); download(two)
+        val to = File(root, "Elsewhere").apply { mkdirs() }
+        // the first had gone when the app was killed: the list and the setting still say the old folder
+        File(root, "data/offline/moving-to").writeText(to.absolutePath)
+        assertTrue(File(picked, "One.mp4").renameTo(File(to, "One.mp4")))
+        open()
+        assertNull("this is what it looked like", offline.stream(one)); assertNotNull(offline.stream(two))
+        runBlocking { offline.tidy() }
+        assertNotNull(offline.stream(one)); assertNotNull(offline.stream(two)); untouched()
+        assertFalse(File(root, "data/offline/moving-to").exists())
+        // the same, and the move is asked for again before the sweep
+        File(root, "data/offline/moving-to").writeText(to.absolutePath)
+        assertTrue(File(picked, "One.mp4").renameTo(File(to, "One.mp4")))
+        open()
+        val other = File(root, "Third").apply { mkdirs() }
+        assertTrue(runBlocking { offline.moveTo(other.absolutePath) })
+        assertEquals(setOf("One.mp4", "Two.mp4"), other.list()!!.toSet())
+        assertNotNull(offline.stream(one)); assertNotNull(offline.stream(two))
+        assertFalse(File(root, "data/offline/moving-to").exists())
+    }
+
+    @Test fun two_downloads_that_fit_alone_but_not_together_do_not_both_begin() {
+        val gb = 1L shl 30
+        val c = SpaceClaims()
+        assertTrue(c.take("a", 2 * gb, 0, 3 * gb) { 0 })
+        assertFalse(c.take("b", 2 * gb, 0, 3 * gb) { 0 })
+        assertTrue("the first has written most of it: what it has is off the free space already", c.take("b", gb, 0, 2 * gb) { 2 * gb - (1L shl 20) })
+        c.drop("a"); c.drop("b")
+        assertTrue("one after the other", c.take("b", 2 * gb, 0, 3 * gb) { 0 })
+        assertTrue("its own claim is not counted against it, nor what it has", c.take("b", 2 * gb, gb, 2 * gb) { 0 })
+        assertTrue("not known how much is free", c.take("d", 9 * gb, 0, 0) { 0 })
+    }
+
+    @Test fun a_second_copy_left_by_a_killed_index_repair_goes_and_a_torn_one_keeps_it() {
+        val f = File(root, "x.mp4"); val bak = File(root, "x.mp4.bak")
+        f.writeText("indexed video"); bak.writeText("the video")
+        assertTrue(MuxIndex.restore(f)); assertFalse(bak.exists()); assertEquals("indexed video", f.readText())
+        f.writeText("torn"); bak.writeText("the video")
+        assertTrue(MuxIndex.restore(f)); assertTrue(bak.exists())
+        f.delete()
+        assertTrue(MuxIndex.restore(f)); assertEquals("the video", f.readText())
+    }
+
+    @Test fun the_queue_works_by_place_when_a_video_is_in_it_twice() = runBlocking(main) {
+        val q = app.playback
+        val (a, b) = Video("a", "A") to Video("b", "B")
+        fun ids() = q.queue.joinToString("") { it.id }
+        fun set() { q.queue = listOf(a, b, a) }
+        set(); q.moveInQueue(2, 1); assertEquals("aab", ids())
+        set(); q.moveInQueue(0, 1); assertEquals("baa", ids())
+        set(); q.unqueueAt(2); assertEquals("ab", ids())
+        set(); q.unqueueAt(0); assertEquals("ba", ids())
+        set(); q.unqueueAt(3); q.moveInQueue(3, 0); q.unqueueAt(-1); assertEquals("aba", ids())
+        assertNull(q.openFromQueue(7))
+    }
+
+    @Test fun the_first_comments_are_asked_for_once() = runBlocking(main) {
+        FirstComments.clear()
+        var asked = 0
+        val page = Page<app.ytlite.engine.Comment>(emptyList(), null)
+        suspend fun ask() = FirstComments.get(app.scope, "t") { asked++; kotlinx.coroutines.delay(50); page }
+        val both = listOf(app.scope.async { ask() }, app.scope.async { ask() })
+        both.forEach { assertTrue(it.await() === page) }
+        ask(); assertEquals(1, asked)
+        FirstComments.clear()
+        runCatching { FirstComments.get(app.scope, "t") { error("offline") } }
+        ask(); assertEquals("a failure is not kept", 2, asked)
+        FirstComments.clear()
+    }
 }

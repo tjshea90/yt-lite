@@ -47,8 +47,9 @@ object MuxIndex {
      * (never over a file that is there)
      */
     fun restore(f: File): Boolean {
-        if (f.isFile) return true
         val bak = File(f.path + ".bak")
+        // M39: a kill after the second rename leaves both: the indexed file is whole (it gets its name only when it is written) and longer, the other is the same video once more
+        if (f.isFile) { if (bak.isFile && f.length() >= bak.length()) bak.delete(); return true }
         return bak.isFile && bak.renameTo(f)
     }
 

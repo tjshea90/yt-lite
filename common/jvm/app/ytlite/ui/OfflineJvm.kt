@@ -80,6 +80,7 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
 
     /** a little after start: what killed downloads left is swept, and the videos of earlier versions are mended, once each */
     internal suspend fun tidy() {
+        if (movingTo.isFile) files.withLock { runCatching { bringBack() } }
         runCatching { cleanOrphans() }
         mendAll()
     }
@@ -98,6 +99,9 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
             for (s in old) {
                 val mark = File(home, "${s.id}/.seekable")
                 if (s.video.file != s.audio.file || mark.exists()) continue
+                // M39: it is written a second time next to itself: not on a storage that it would fill
+                val f = File(home, s.video.file)
+                if (home.usableSpace.let { it > 0 && it < f.length() + (200L shl 20) }) continue
                 if (runCatching { MuxIndex.ensure(File(home, s.video.file)) }.getOrDefault(false)) runCatching { mark.createNewFile() }
             }
             return@withLock
@@ -116,6 +120,27 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
                 catch (e: CancellationException) { throw e } catch (e: Exception) { /* it stays as it is and is tried again after the next start */ }
             }
         } finally { lowest.close() }
+    }
+
+    /** M39: while the videos are being moved, the folder they go to: a move that Android killed half-way is told by it */
+    private val movingTo = File(home, "moving-to")
+
+    /**
+     * M39: the list still names the old folder for the videos a killed move had moved already, so they showed as saved and did not play: they are put back beside the others, and the
+     * folder can be changed again. (Called with [files] held.)
+     */
+    private fun bringBack() {
+        val to = runCatching { File(movingTo.readText()) }.getOrNull() ?: return
+        val folder = dir
+        fun there(f: File, s: SavedVideo) = mine(f, s.video) != null && mine(f, s.audio) != null
+        val lost = if (to.path.isEmpty() || to.canonicalPath == folder.canonicalPath) emptyList() else index.value.items.values.filter { !there(folder, it) && there(to, it) }
+        if (lost.isNotEmpty()) {
+            val back = moveSaved(lost, to, folder, { folder.usableSpace >= it + (200L shl 20) }) ?: return       // (tried again after the next start)
+            index.update { l -> l.copy(items = l.items + back.map { it.second }.filter { it.id in l.items }.associateBy { it.id }) }
+            if (!flush()) return
+            app.platform.filesChanged(back.flatMap { (was, now) -> listOf(File(to, was.video.file).path, File(folder, now.video.file).path) })
+        }
+        movingTo.delete()
     }
 
     private suspend fun mend(id: String) {
@@ -191,10 +216,13 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
             if (!to.isDirectory && !to.mkdirs() || !to.canWrite()) return@withContext false
             files.withLock {
                 val from = dir
+                if (movingTo.isFile) bringBack()
                 if (to.canonicalPath == from.canonicalPath) return@withLock true
                 val room = { need: Long -> (to.usableSpace >= need + (200L shl 20)).also { if (!it) moveError = tr("Not enough free space") } }
                 val all = index.value.items.values.filter { mine(from, it.video) != null && mine(from, it.audio) != null }
-                val moved = moveSaved(all, from, to, room) ?: return@withLock false
+                home.mkdirs()
+                runCatching { movingTo.outputStream().use { it.write(to.absolutePath.toByteArray()); it.fd.sync() } }
+                val moved = moveSaved(all, from, to, room) ?: run { movingTo.delete(); return@withLock false }
                 // each with its captions in the app's own storage (M36), like the ones saved since
                 val now = moved.map { (was, now) -> now.copy(caption = was.caption?.let { c -> keepCaptions(was.id, c, File(from, c.file)) }) }
                 // (not one removed meanwhile)
@@ -204,6 +232,7 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
                 app.store.settings.update { it.copy(offlineDir = if (to.canonicalPath == home.canonicalPath) "" else to.absolutePath) }
                 // M32 F3: the new folder is on the disk before this returns: a kill now must not leave the setting on the old folder
                 app.store.settings.flushNow()
+                movingTo.delete()
                 for ((was, _) in moved) if ('/' in was.video.file) SavedFiles.clearOld(File(from, was.id), was.id)
                 app.platform.filesChanged(moved.flatMap { (was, now) -> listOf(File(from, was.video.file).path, File(to, now.video.file).path) })
                 true
@@ -320,6 +349,7 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
                 app.toast(tr("Couldn't download: {e}").replace("{e}", e.message ?: e.toString()))
             } finally {
                 app.platform.keepAwake(false)
+                claims.drop(v.id)
                 progress.remove(v.id); pending.remove(v.id); jobs.remove(v.id); speed.remove(v.id); meters.remove(v.id)
             }
         }
@@ -384,7 +414,7 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
         val vPart = partFile(video, vFile)
         val aPart = partFile(audio, aFile)
         // M34 F20: room for twice the video, and some for the system: the two parts and the finished file. What an earlier try left of the parts is there already
-        checkSpace(2 * (video.contentLength + audio.contentLength) - have(video, vPart) - have(audio, aPart), video.contentLength + audio.contentLength)
+        checkSpace(v.id, 2 * (video.contentLength + audio.contentLength), have(video, vPart) + have(audio, aPart), video.contentLength + audio.contentLength)
         // the captions, cleaned as the player shows them; without them the video is still saved
         val captions = File(place, "captions.vtt")
         val cap = caption?.let { want ->
@@ -434,7 +464,7 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
         val audio = (main.filter { it.mime.endsWith("mp4") }.ifEmpty { main }).maxByOrNull { it.bitrate } ?: error(tr("This video can't be downloaded"))
         log.links(from(s), "sound")
         ready(place)
-        checkSpace(2 * audio.contentLength, audio.contentLength)
+        checkSpace(v.id, 2 * audio.contentLength, 0, audio.contentLength)
         val got = File(place, "audio.${ext(audio)}")
         val total = audio.contentLength.coerceAtLeast(1)
         fetch(audio, got, busy = busy, log = log, renew = { fresh(v.id, audio, it) }) { n -> report(v.id, n, total) }
@@ -497,14 +527,16 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
 
     /** free bytes seen when a download was last refused for lack of room, 0 = it was not */
     @Volatile private var lowAt = 0L
+    private val claims = SpaceClaims()
 
     /** false while the disk is still about as full as when the last download was refused: automatic downloads wait, nothing is asked of the network */
     fun roomToTry(): Boolean = lowAt == 0L || work.usableSpace > lowAt + (100L shl 20)
 
-    /** refuses a download that would not fit: [need] bytes where it is put together, [size] in the chosen folder (usually the same storage), and 200 MB for the system */
-    private fun checkSpace(need: Long, size: Long) {
-        val free = work.apply { mkdirs() }.usableSpace
-        if (free > 0 && free < need + (200L shl 20) || dir.usableSpace.let { it > 0 && it < size + (200L shl 20) }) { lowAt = free; error(tr("Not enough free space on this device")) }
+    /** refuses a download that would not fit: [full] bytes where it is put together, of which [have] are there already, what the other downloads under way still have to write (M39), [size] in the chosen folder (usually the same storage), and 200 MB for the system */
+    private fun checkSpace(id: String, full: Long, have: Long, size: Long) {
+        val w = work.apply { mkdirs() }
+        val free = w.usableSpace
+        if (!claims.take(id, full, have, free) { other -> File(w, other).listFiles().orEmpty().sumOf { it.length() } } || dir.usableSpace.let { it > 0 && it < size + (200L shl 20) }) { lowAt = free; claims.drop(id); error(tr("Not enough free space on this device")) }
         lowAt = 0L
     }
 
@@ -762,3 +794,18 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
     }
 }
 
+
+/** M39: the room the downloads under way still need, so that two that each fit alone do not fill the storage together and both fail near their end */
+internal class SpaceClaims {
+    private val full = HashMap<String, Long>()
+
+    /** room for [id]'s [need] bytes, of which [have] are there already, beside what the others still have to write ([written]: what each has so far) and 200 MB; [free] 0 = not known */
+    @Synchronized fun take(id: String, need: Long, have: Long, free: Long, written: (String) -> Long): Boolean {
+        val others = full.entries.filter { it.key != id }.sumOf { (it.value - written(it.key)).coerceAtLeast(0) }
+        if (free > 0 && free < need - have + others + (200L shl 20)) return false
+        full[id] = need
+        return true
+    }
+
+    @Synchronized fun drop(id: String) { full.remove(id) }
+}

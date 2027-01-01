@@ -239,7 +239,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
             playback.close()
             val ok = kotlinx.coroutines.withContext(Sys.IO) { store.switchPerson(id) }
             if (!ok) { toast(tr("Couldn't switch: that person's files could not be read")); return false }
-            clearHome(); rec.clearCache(); clearMusicSession(); lastSearch = null
+            clearHome(); rec.clearCache(); clearMusicSession(); lastSearch = null; FirstComments.clear()
             bellAskedAt = null
             stack.clear(); stack.add(homeRoot)
             return true

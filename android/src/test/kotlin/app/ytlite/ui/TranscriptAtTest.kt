@@ -1,6 +1,7 @@
 package app.ytlite.ui
 
 import app.ytlite.engine.Vtt
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -47,5 +48,27 @@ class TranscriptAtTest {
         assertNull(transcriptAt(b, fetch = { sample }, parse = { throw IllegalStateException("unreadable") }))
         assertEquals(false, transcripts.containsKey(a))
         assertEquals(false, transcripts.containsKey(b))
+    }
+
+    @Test fun a_clean_text_gives_the_same_lines_without_being_cleaned_again() {
+        val rolling = "WEBVTT\n\n00:00:01.000 --> 00:00:03.000 align:start\n \nso <c>here</c>\n\n00:00:03.000 --> 00:00:05.000\nso here\nwe go\n\n00:00:05.000 --> 00:00:07.000\nwe go\nagain\n"
+        val clean = Vtt.clean(rolling)
+        assertEquals(listOf("so here", "we go", "again"), Vtt.linesOf(clean).map { it.text })
+        assertEquals(Vtt.lines(rolling), Vtt.linesOf(clean))
+    }
+
+    @Test fun a_page_that_went_is_no_failure() = runBlocking {
+        val thrown = runCatching { transcriptAt("test://gone", fetch = { throw kotlinx.coroutines.CancellationException("gone") }) }.exceptionOrNull()
+        assertEquals(true, thrown is kotlinx.coroutines.CancellationException)
+    }
+
+    @Test fun the_card_waits_until_the_picture_has_enough_ahead() = runBlocking {
+        val st = kotlinx.coroutines.flow.MutableStateFlow(PlayerState(videoId = "v", durationMs = 600_000, bufferedMs = 4_000))
+        val w = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch { lineFree(st, "v") }
+        kotlinx.coroutines.delay(150); assertEquals(true, w.isActive)
+        st.value = st.value.copy(bufferedMs = 16_000)
+        kotlinx.coroutines.withTimeout(2_000) { w.join() }
+        st.value = PlayerState(videoId = "v", durationMs = 8_000, bufferedMs = 7_900)
+        kotlinx.coroutines.withTimeout(2_000) { lineFree(st, "v") }
     }
 }

@@ -77,6 +77,8 @@ object Account {
     private val lock = Mutex()
     /** counts sign-outs: a renewal that started before one must not sign the person back in */
     private val generation = java.util.concurrent.atomic.AtomicLong()
+    /** M39: held for a moment while [tokens] and [generation] change together (never across the vault or the network) */
+    private val state = Any()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val signedInFlow = MutableStateFlow(false)
 
@@ -130,11 +132,16 @@ object Account {
     @Synchronized private fun ensureLoaded() {
         if (loaded) return
         loaded = true
+        val gen = generation.get()
         val raw = vault?.load()
-        val t = raw?.let(::decode)
-        tokens = t
-        premiumSeen = raw != null && t != null && runCatching { parse(raw).at("prem").bool }.getOrDefault(false)
-        if (t != null) signedInFlow.value = true
+        val t = raw?.let(::decode) ?: return
+        val prem = runCatching { parse(raw).at("prem").bool }.getOrDefault(false)
+        synchronized(state) {
+            if (gen != generation.get() || tokens != null) return       // signed in anew, or out, while the vault was slow
+            tokens = t
+            premiumSeen = prem
+            signedInFlow.value = true
+        }
     }
 
     val isSignedIn: Boolean get() { ensureLoaded(); return tokens != null }
@@ -156,28 +163,46 @@ object Account {
     }.getOrNull()
 
     /** the sign-in is kept by the platform's vault, within [vaultPatienceMs]; then (and only then) the screens see it */
-    private suspend fun store(t: Tokens) = withContext(NonCancellable) {
-        // M32 F7: a sign-out while the vault was writing wins: the file it wrote is deleted and the screens are not told "signed in"
-        val gen = generation.get()
+    // M39: [gen] is the count of sign-outs from BEFORE these tokens were asked for, and [replaces] the ones they renew: signed out (or in anew) since, they are dropped (false)
+    private suspend fun store(t: Tokens, gen: Long, replaces: Tokens? = null): Boolean = withContext(NonCancellable) {
         // YouTube hands these over once: a page closed in this very moment must not lose them
-        tokens = t
-        loaded = true
-        kept = keep(encode(t))
-        if (gen != generation.get()) { vault?.save(null); return@withContext }
-        signedInFlow.value = true
+        synchronized(state) {
+            if (gen != generation.get() || (replaces != null && tokens !== replaces)) return@withContext false
+            tokens = t
+            loaded = true
+        }
+        val ok = keep(encode(t), gen)
+        // M32 F7: a sign-out while the vault was writing wins: the screens are not told "signed in" ([keep] has put the file right)
+        synchronized(state) {
+            if (gen != generation.get()) return@withContext false
+            kept = ok
+            signedInFlow.value = true
+        }
+        true
+    }
+
+    /** M39: something was written for a sign-in that is over: the file says again what is true now (a new sign-in meanwhile was wiped by the plain delete that stood here) */
+    private fun putRight() {
+        val v = vault ?: return
+        val cur = tokens
+        runCatching { v.save(cur?.let(::encode)) }
+        if (cur != null && tokens == null) runCatching { v.save(null) }
     }
 
     /** true when the vault kept [value]; false when it could not, or did not answer in time (the sign-in then lasts until the app closes) */
-    private suspend fun keep(value: String): Boolean {
+    private suspend fun keep(value: String, gen: Long): Boolean {
         val v = vault ?: return false
-        val gen = generation.get()
-        val job = scope.async { runCatching { v.save(value) }.getOrDefault(false) }
+        val job = scope.async {
+            val ok = runCatching { v.save(value) }.getOrDefault(false)
+            if (gen != generation.get()) putRight()
+            ok
+        }
         val done = withTimeoutOrNull(vaultPatienceMs) { job.await() }
         if (done == null) {
             note("the vault did not answer within $vaultPatienceMs ms: this sign-in lasts until the app closes")
             // slow, not stuck: when it does finish, the flag follows. M32 F7: a sign-out meanwhile wins: what it wrote late is deleted
             scope.launch {
-                if (runCatching { job.await() }.getOrDefault(false)) { if (gen == generation.get()) kept = true else runCatching { v.save(null) } }
+                if (runCatching { job.await() }.getOrDefault(false) && gen == generation.get()) kept = true
             }
         }
         return done ?: false
@@ -186,11 +211,14 @@ object Account {
     /** signs out of this device: the tokens are forgotten and, best effort, told to Google to be revoked */
     fun signOut(revoke: Boolean = true) {
         ensureLoaded()
-        val t = tokens
-        generation.incrementAndGet()
-        tokens = null
-        premiumSeen = false
-        signedInFlow.value = false
+        val t = synchronized(state) {
+            val was = tokens
+            generation.incrementAndGet()
+            tokens = null
+            premiumSeen = false
+            signedInFlow.value = false
+            was
+        }
         // M32 F7: a file that could not be deleted would sign in again at the next start: tried again a little later, and noted
         if (vault?.save(null) == false) {
             note("could not remove the saved sign-in yet")
@@ -279,6 +307,7 @@ object Account {
     suspend fun poll(d: DeviceCode): Poll = withContext(Dispatchers.IO) {
         if (Sys.nowMs() > d.expiresAtMs) { noteChange("the code ran out"); return@withContext Poll.EXPIRED }
         val n = ++polls
+        val gen = generation.get()
         val (status, j) = oauth("token", buildJsonObject {
             put("client_id", d.clientId); put("client_secret", d.clientSecret); put("code", d.deviceCode); put("grant_type", GRANT_DEVICE)
         })
@@ -287,7 +316,8 @@ object Account {
         if (access != null && refresh != null) {
             premiumSeen = false
             val t0 = Sys.nowMs()
-            store(Tokens(access, refresh, now() + (j.at("expires_in").long ?: 3600L), d.clientId, d.clientSecret, j.at("scope").str ?: "", now()))
+            val stored = store(Tokens(access, refresh, now() + (j.at("expires_in").long ?: 3600L), d.clientId, d.clientSecret, j.at("scope").str ?: "", now()), gen)
+            if (!stored) { note("approved on try $n, but signed out meanwhile"); return@withContext Poll.FAILED }
             note("approved on try $n; the tokens were kept in ${Sys.nowMs() - t0} ms (in the vault: ${if (kept) "yes" else "no"})")
             return@withContext Poll.DONE
         }
@@ -328,11 +358,10 @@ object Account {
                     // signed out while the renewal was under way: stays signed out
                     null
                 } else if (access != null) {
-                    store(Tokens(access, j.at("refresh_token").str ?: cur.refresh, now() + (j.at("expires_in").long ?: 3600L), cur.clientId, cur.clientSecret, cur.scope, cur.sinceSec))
-                    access
+                    if (store(Tokens(access, j.at("refresh_token").str ?: cur.refresh, now() + (j.at("expires_in").long ?: 3600L), cur.clientId, cur.clientSecret, cur.scope, cur.sinceSec), gen, cur)) access else null
                 } else {
                     // the grant is gone (access removed on the Google account, or its password changed): signed out for good
-                    if (j.at("error").str == "invalid_grant") signOut(revoke = false)
+                    if (j.at("error").str == "invalid_grant" && tokens === cur) signOut(revoke = false)
                     null
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -349,10 +378,12 @@ object Account {
         if (premiumSeen) return
         premiumSeen = true
         // kept across restarts ("auto" plays with the account from the first video on); the Keystore is never asked on the caller's (maybe main) thread
-        val gen = generation.get()
-        tokens?.let { t -> scope.launch {
-            val ok = keep(encode(t))
-            if (gen == generation.get()) kept = ok else vault?.save(null)   // M32 F7: signed out meanwhile: what it wrote goes
+        // M39: after a renewal that is under way, and with the tokens as they are then: it wrote the old ones over the renewed ones
+        scope.launch { lock.withLock {
+            val (gen, t) = synchronized(state) { generation.get() to tokens }
+            if (t == null) return@withLock
+            val ok = keep(encode(t), gen)
+            if (gen == generation.get()) kept = ok
         } }
     }
 

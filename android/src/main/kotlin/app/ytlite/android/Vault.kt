@@ -16,30 +16,48 @@ import javax.crypto.spec.GCMParameterSpec
  * [load] answers null and the person signs in again; [save] says false and the sign-in then lasts only until the app closes.
  * Never called from the main thread (the account code keeps it off it and gives up on a Keystore that does not answer).
  */
-class Vault(private val file: File) : TokenVault {
-    private fun key(): SecretKey {
-        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
-        val g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        g.init(
-            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .build(),
-        )
-        return g.generateKey()
+class Vault(private val file: File, private val keys: Keys = KeystoreKeys) : TokenVault {
+    /** where the keys are (the tests have plain ones) */
+    interface Keys {
+        fun has(alias: String): Boolean
+        fun get(alias: String): SecretKey?
+        /** a new key under [alias], in place of one that is there */
+        fun make(alias: String): SecretKey
+        fun delete(alias: String)
     }
 
-    @Synchronized override fun load(): String? = runCatching {
-        if (!file.isFile) null
-        else {
-            val b = file.readBytes()
-            val c = Cipher.getInstance("AES/GCM/NoPadding")
-            c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, b, 0, IV))
-            String(c.doFinal(b, IV, b.size - IV), Charsets.UTF_8)
+    private object KeystoreKeys : Keys {
+        private val store: KeyStore get() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        override fun has(alias: String) = store.containsAlias(alias)
+        override fun get(alias: String) = store.getKey(alias, null) as? SecretKey
+        override fun delete(alias: String) = store.deleteEntry(alias)
+        override fun make(alias: String): SecretKey {
+            val g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            g.init(
+                KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build(),
+            )
+            return g.generateKey()
         }
-    }.getOrNull()
+    }
+
+    /** the saved text and the key it opens with: GCM says for sure whether a key fits. Never makes a key */
+    private fun open(): Pair<String, String>? {
+        if (!file.isFile) return null
+        val b = file.readBytes()
+        for (alias in ALIASES) runCatching {
+            val key = keys.get(alias) ?: return@runCatching null
+            val c = Cipher.getInstance("AES/GCM/NoPadding")
+            c.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, b, 0, IV))
+            alias to String(c.doFinal(b, IV, b.size - IV), Charsets.UTF_8)
+        }.getOrNull()?.let { return it }
+        return null
+    }
+
+    @Synchronized override fun load(): String? = runCatching { open()?.second }.getOrNull()
 
     override fun save(value: String?): Boolean {
         // forgetting needs no key, so it never waits behind a Keystore call that is stuck
@@ -64,33 +82,38 @@ class Vault(private val file: File) : TokenVault {
 
     @Synchronized private fun keep(value: String): Boolean = runCatching {
         val mark = wiped.get()
-        val out = try {
-            encrypt(value)
-        } catch (e: Exception) {
-            // M32 F7: once more with the same key first (a passing Keystore error must not cost the key and the saved sign-in)
-            try { encrypt(value) } catch (e2: Exception) {
-                // the stored key will not encrypt (some tablets lose or invalidate it): a new one. What it protected is replaced right now
-                runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(ALIAS) }
-                encrypt(value)
-            }
+        val there = ALIASES.filter { a -> runCatching { keys.has(a) }.getOrDefault(true) }
+        var used = ""
+        var out: ByteArray? = null
+        // M32 F7: twice with the same key (a passing Keystore error must not cost the key and the saved sign-in)
+        for (a in there) { out = tryEncrypt(value, a) ?: tryEncrypt(value, a); if (out != null) { used = a; break } }
+        if (out == null) {
+            // no key yet, or the one there will not encrypt (some tablets lose or invalidate it). M39: the new one gets the other name and the old one goes only when the new
+            // file is in its place: it was deleted first, and when the new one failed too the sign-in was lost
+            val opens = if (there.size == ALIASES.size) runCatching { open()?.first }.getOrNull() else there.firstOrNull()
+            used = ALIASES.first { it != opens }
+            out = encrypt(value, keys.make(used))
         }
         val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeBytes(out)
+        tmp.writeBytes(checkNotNull(out))
         synchronized(commit) {
             if (mark != wiped.get()) { tmp.delete(); return@runCatching false }
             check(tmp.renameTo(file))
         }
+        for (a in there) if (a != used) runCatching { keys.delete(a) }
         true
     }.getOrDefault(false)
 
-    private fun encrypt(value: String): ByteArray {
+    private fun tryEncrypt(value: String, alias: String): ByteArray? = runCatching { keys.get(alias)?.let { encrypt(value, it) } }.getOrNull()
+
+    private fun encrypt(value: String, key: SecretKey): ByteArray {
         val c = Cipher.getInstance("AES/GCM/NoPadding")
-        c.init(Cipher.ENCRYPT_MODE, key())
+        c.init(Cipher.ENCRYPT_MODE, key)
         return c.iv + c.doFinal(value.toByteArray(Charsets.UTF_8))
     }
 
     private companion object {
-        const val ALIAS = "ytlite-account"
+        val ALIASES = listOf("ytlite-account", "ytlite-account-b")
         const val IV = 12
     }
 }

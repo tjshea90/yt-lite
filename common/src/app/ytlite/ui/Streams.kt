@@ -1,6 +1,8 @@
 package app.ytlite.ui
 
+import app.ytlite.engine.Comment
 import app.ytlite.engine.Details
+import app.ytlite.engine.Page
 import app.ytlite.engine.Stream
 import app.ytlite.engine.Sys
 import app.ytlite.engine.YouTube
@@ -95,5 +97,30 @@ object Infos {
     }
 
     /** everything kept (the system is short of memory) */
+    fun clear() { done.clear() }
+}
+
+/**
+ * M39: the first page of a video's comments: the card under the video shows its first one, and the list it opens begins with the same page, which was asked for a second time. Kept for
+ * 5 minutes, the last 4; a page that failed is not kept. Used from the main thread only, like the two above.
+ */
+object FirstComments {
+    private const val KEEP = 4
+    private val done = LinkedHashMap<String, Pair<Long, Page<Comment>>>()
+    private val going = HashMap<String, Deferred<Page<Comment>>>()
+
+    suspend fun get(scope: CoroutineScope, token: String, ask: suspend (String) -> Page<Comment> = YouTube::comments): Page<Comment> {
+        done[token]?.let { (at, p) -> if (Sys.monoMs() - at < 5 * 60_000L) return p else done.remove(token) }
+        val d = going[token]?.takeIf { it.isActive } ?: scope.async {
+            try {
+                ask(token).also { p ->
+                    done.remove(token); done[token] = Sys.monoMs() to p
+                    while (done.size > KEEP) done.remove(done.keys.first())
+                }
+            } finally { going.remove(token) }
+        }.also { going[token] = it }
+        return d.await()
+    }
+
     fun clear() { done.clear() }
 }

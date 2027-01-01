@@ -399,4 +399,47 @@ class AccountTest {
     @Test fun a_sign_out_while_the_vault_writes_leaves_nothing_behind() = signOutWhileKeeping(10_000)
 
     @Test fun a_sign_out_after_the_vault_was_given_up_on_leaves_nothing_behind() = signOutWhileKeeping(300)
+
+    // ---- M39 F5: what comes back from a renewal that hung belongs to the sign-in it was asked for
+
+    private fun renewal() = MockResponse().setBodyDelay(600, TimeUnit.MILLISECONDS).setBody("""{"access_token":"AT-late","refresh_token":"RT-late","expires_in":3600}""")
+    private fun saved() = vault.data
+
+    /** [meanwhile] happens while a renewal of the sign-in "AT0" is under way; then what the vault holds */
+    private fun whileRenewing(answer: MockResponse, meanwhile: suspend () -> Unit): String? = runBlocking {
+        seed("AT0", "RT0", now() - 10)
+        server.enqueue(answer)
+        val r = kotlinx.coroutines.CompletableDeferred<String?>()
+        val j = launch(Dispatchers.IO) { r.complete(Account.bearer()) }
+        assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+        meanwhile()
+        j.join()
+        delay(100)
+        r.await()
+    }
+
+    @Test fun signed_out_during_a_renewal_stays_signed_out() {
+        assertNull(whileRenewing(renewal()) { Account.signOut(revoke = false) })
+        assertFalse(Account.isSignedIn); assertFalse(Account.signedIn.value); assertNull(saved())
+    }
+
+    @Test fun signed_in_anew_during_a_renewal_keeps_the_new_sign_in() {
+        fun test(late: MockResponse) {
+            whileRenewing(late) {
+                Account.signOut(revoke = false)
+                server.enqueue(approved())
+                assertEquals(Account.Poll.DONE, Account.poll(DeviceCode("DC", "U", "u", System.currentTimeMillis() + 60_000, 5, "cid", "sec")))
+                server.takeRequest(5, TimeUnit.SECONDS)
+            }
+            assertTrue(Account.isSignedIn); assertTrue(Account.signedIn.value)
+            assertTrue(saved(), "AT1" in saved()!! && "late" !in saved()!!)
+        }
+        test(renewal())
+        test(MockResponse().setBodyDelay(600, TimeUnit.MILLISECONDS).setResponseCode(400).setBody("""{"error":"invalid_grant"}"""))
+    }
+
+    @Test fun premium_seen_during_a_renewal_does_not_write_the_old_tokens_back() {
+        assertEquals("AT-late", whileRenewing(renewal()) { Account.sawPremium() })
+        assertTrue(saved(), "AT-late" in saved()!! && "\"prem\":true" in saved()!!)
+    }
 }

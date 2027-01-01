@@ -37,6 +37,7 @@ import app.ytlite.engine.Video
 import app.ytlite.engine.Vtt
 import app.ytlite.engine.YouTube
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlin.math.ln
 import kotlin.math.sqrt
@@ -189,7 +190,7 @@ fun SmartCard(app: AppState, v: Video) {
     val pb = app.playback
     val s = pb.stream ?: return
     if (s.id != v.id || s.captions.isEmpty()) return
-    // the captions' address says the language too: another one chosen makes another card. (Fresh links of the same video are the same captions: the address without its signature)
+    // the captions' address says the language too: another one chosen makes another card. (Fresh links of the same video are the same captions: the card is kept by video and track)
     val url = pb.captionChoice(s)?.let { (c, to) -> YouTube.captionUrl(c, to) }
     val key = v.id + " " + pb.captionChoice(s)?.let { (c, to) -> "${c.lang} ${c.name} ${c.auto} $to" }
     var result by remember(key) { mutableStateOf(smartCache[key]) }

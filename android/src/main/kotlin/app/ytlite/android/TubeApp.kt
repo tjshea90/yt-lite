@@ -88,7 +88,7 @@ class TubeApp : Application(), coil3.SingletonImageLoader.Factory {
         if (short) Cipher.solver?.trim()
         if (short || level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
             // what was asked for ahead of time (the next video's links and page: up to 12 and 30 of them) is asked again when it is wanted
-            Streams.clear(); Infos.clear()
+            Streams.clear(); Infos.clear(); app.ytlite.ui.FirstComments.clear()
             Caches.trimAll()
         }
     }

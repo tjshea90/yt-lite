@@ -50,6 +50,9 @@ class MainActivity : ComponentActivity() {
     private var controller: ListenableFuture<MediaController>? = null
 
     private var pendingSave: Pair<ByteArray, (Boolean) -> Unit>? = null
+    /** M39: the same bytes in the app's private storage while the system's file picker is open; gone when it is answered, or after an hour */
+    private val draft by lazy { java.io.File(filesDir, "save-draft") }
+    private fun oldDraft() = System.currentTimeMillis() - draft.lastModified() !in 0..3_600_000L
     private var pendingOpen: ((String?) -> Unit)? = null
     /** the download folder: what to tell once it is picked (and, if needed, all files access is given) */
     private var pendingFolder: ((String?) -> Unit)? = null
@@ -123,12 +126,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private val saver = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
-        val (bytes, done) = pendingSave ?: return@registerForActivityResult
+        val pending = pendingSave
         pendingSave = null
-        if (uri == null) return@registerForActivityResult done(false)
+        if (uri == null) { draft.delete(); pending?.second?.invoke(false); return@registerForActivityResult }
+        // M39: Android may close the app behind the system's file picker (2 GB tablet): what was to be saved is then in the draft
+        val bytes = pending?.first ?: draft.takeIf { it.isFile && !oldDraft() }?.let { runCatching { it.readBytes() }.getOrNull() } ?: return@registerForActivityResult
+        val done = pending?.second ?: { ok -> if (ok) state.toast(app.ytlite.ui.tr("Saved")) }
         // M32 F26: written off the main thread (the opener already was)
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val ok = runCatching { contentResolver.openOutputStream(uri)!!.use { it.write(bytes) } }.isSuccess
+            draft.delete()
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { done(ok) }
         }
     }
@@ -254,7 +261,10 @@ class MainActivity : ComponentActivity() {
 
     fun saveFile(name: String, @Suppress("UNUSED_PARAMETER") mime: String, bytes: ByteArray, done: (Boolean) -> Unit) {
         pendingSave = bytes to done
-        saver.launch(name)
+        lifecycleScope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { draft.writeBytes(bytes) }.onFailure { draft.delete() } }
+            runCatching { saver.launch(name) }.onFailure { pendingSave = null; draft.delete(); done(false) }
+        }
     }
 
     fun openTextFile(done: (String?) -> Unit) {
@@ -419,7 +429,7 @@ class MainActivity : ComponentActivity() {
         // the point is set in memory here; the files are written on another thread (each is swapped in whole, so a kill in the middle keeps the old one)
         Slow.time("saving the library when the app left the screen") { state.playback.saveResume() }
         val store = state.store
-        Thread({ runCatching { store.flush() } }, "flush-on-stop").apply { isDaemon = true; start() }
+        Thread({ runCatching { store.flush() }; runCatching { if (draft.isFile && oldDraft()) draft.delete() } }, "flush-on-stop").apply { isDaemon = true; start() }
         // background play is off: pause when the app goes away (but not into picture-in-picture)
         // (music always keeps playing, as a music app does)
         // a Short always pauses when the app goes away, whatever Background play says: Shorts loop, so one left playing
