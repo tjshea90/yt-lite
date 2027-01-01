@@ -168,13 +168,17 @@ object Smart {
 
 }
 
-/** results already made, by video */
+/** results already made, by the video and the address of the captions they were made from */
 private val smartCache: MutableMap<String, Smart.Result> = lru(12)
 
-/** the video's captions as lines, in the language the captions would show (cached with the transcript's) */
-suspend fun captionLines(app: AppState, s: Stream): List<Vtt.Line>? {
-    val (cap, to) = app.playback.captionChoice(s) ?: return null
-    return transcriptAt(YouTube.captionUrl(cap, to))
+/**
+ * M39: the captions wait until the picture has enough ahead (15 s, or all there is), at most 20 s: the card is no reason for a video to start later or to stop. What is kept, or a
+ * downloaded video's own file, needs no line
+ */
+internal suspend fun lineFree(player: kotlinx.coroutines.flow.StateFlow<PlayerState>, id: String) {
+    kotlinx.coroutines.withTimeoutOrNull(20_000) {
+        player.first { it.videoId == id && (it.bufferedMs - it.positionMs >= 15_000 || (it.durationMs > 0 && it.bufferedMs >= it.durationMs - 1_000)) }
+    }
 }
 
 /** the card under the video: the words, the moments, and the chapters made for it */
@@ -185,19 +189,25 @@ fun SmartCard(app: AppState, v: Video) {
     val pb = app.playback
     val s = pb.stream ?: return
     if (s.id != v.id || s.captions.isEmpty()) return
-    var result by remember(v.id) { mutableStateOf(smartCache[v.id]) }
+    // the captions' address says the language too: another one chosen makes another card. (Fresh links of the same video are the same captions: the address without its signature)
+    val url = pb.captionChoice(s)?.let { (c, to) -> YouTube.captionUrl(c, to) }
+    val key = v.id + " " + pb.captionChoice(s)?.let { (c, to) -> "${c.lang} ${c.name} ${c.auto} $to" }
+    var result by remember(key) { mutableStateOf(smartCache[key]) }
     var open by remember(v.id) { mutableStateOf(false) }
-    var lines by remember(v.id) { mutableStateOf<List<Vtt.Line>>(emptyList()) }
+    var lines by remember(key) { mutableStateOf<List<Vtt.Line>>(emptyList()) }
     var find by remember(v.id) { mutableStateOf("") }
-    LaunchedEffect(v.id, s) {
-        captionLines(app, s)?.let { lines = it }
+    LaunchedEffect(key, s) {
+        if (url == null) return@LaunchedEffect
+        if (transcripts[url] == null && !url.startsWith("file:")) lineFree(app.player.state, s.id)
+        val got = transcriptAt(url)
+        if (got != null) lines = got
         val have = result
         if (have != null) { if (have.chapters.isNotEmpty()) pb.autoChapters = v.id to have.chapters; return@LaunchedEffect }
-        val lines = captionLines(app, s) ?: return@LaunchedEffect
+        val lines = got ?: return@LaunchedEffect
         val len = v.lengthSec.takeIf { it > 0 }?.let { it * 1000L } ?: (s.lengthSec * 1000L)
         val own = pb.chapters.isEmpty()
         val a = withContext(Dispatchers.Default) { Smart.analyze(lines, len, own) }
-        smartCache[v.id] = a
+        smartCache[key] = a
         result = a
         if (a.chapters.isNotEmpty() && pb.video?.id == v.id) pb.autoChapters = v.id to a.chapters
     }

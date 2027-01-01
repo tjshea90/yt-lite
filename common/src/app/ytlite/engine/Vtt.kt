@@ -61,8 +61,11 @@ object Vtt {
     data class Line(val startMs: Long, val endMs: Long, val text: String)
 
     /** the captions as a transcript: each line once, in order (see [clean]) */
-    fun lines(src: String): List<Line> {
-        val rows = clean(src).split('\n')
+    fun lines(src: String): List<Line> = linesOf(clean(src))
+
+    /** M39: the same for a text that is clean already (everything [Net] fetches from YouTube's caption address is, and so is a track saved with a download): cleaned once, not twice */
+    fun linesOf(cleaned: String): List<Line> {
+        val rows = cleaned.split('\n')
         val out = ArrayList<Line>()
         var i = 0
         while (i < rows.size) {

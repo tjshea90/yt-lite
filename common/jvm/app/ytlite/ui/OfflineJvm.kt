@@ -390,7 +390,7 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
         val cap = caption?.let { want ->
             runCatching {
                 val c = s.captions.firstOrNull { it.lang == want.lang && it.name == want.name } ?: want
-                val text = Vtt.clean(Net.get(YouTube.captionUrl(c)))
+                val text = Net.get(YouTube.captionUrl(c))      // (Net cleans YouTube's captions as they arrive)
                 require("-->" in text)
                 captions.writeText(text)
                 SavedCaption(c.lang, c.name, captions.name)

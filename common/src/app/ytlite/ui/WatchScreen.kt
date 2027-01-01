@@ -219,7 +219,7 @@ fun WatchScreen(app: AppState) {
                 Box(Modifier.fillMaxSize().riseIn(v.id)) {
                     LazyColumn(Modifier.fillMaxSize()) {
                         under(app, v, openDescription = { commentsOpen = false; transcriptOpen = false; descOpen = true })
-                        if (token != null) item { CommentsTeaser(token, app.playback.details?.commentsCount.orEmpty().takeIf { !app.store.settings.value.calm }.orEmpty()) { commentsOpen = true } }
+                        if (token != null) item { CommentsTeaser(app, token, app.playback.details?.commentsCount.orEmpty().takeIf { !app.store.settings.value.calm }.orEmpty()) { commentsOpen = true } }
                         // phones: full-width cards; an upright tablet: rows with a larger picture
                         if (narrow) related(app, hidden.value, big = true, byViews = byViews) else related(app, hidden.value, big = false, thumb = 240.dp, byViews = byViews)
                     }
@@ -722,7 +722,7 @@ private fun Comments(app: AppState, token: String, info: Details? = app.playback
     // "Top" and "Newest", as YouTube offers them; each is its own list
     val sorts = info?.takeIf { it.commentsToken == token }?.commentSorts ?: emptyList()
     var sorted by remember(token) { mutableStateOf(token) }
-    val pager = rememberPager(sorted, { YouTube.comments(sorted) }, { YouTube.comments(it) })
+    val pager = rememberPager(sorted, { FirstComments.get(app.scope, sorted) }, { YouTube.comments(it) })
     val retryScope = rememberCoroutineScope()
     // a TV hands in the list's state: its remote scrolls it with up and down (TvWatch)
     LazyColumn(Modifier.fillMaxSize(), state = list ?: androidx.compose.foundation.lazy.rememberLazyListState()) {
@@ -797,7 +797,7 @@ private fun LazyListScope.related(app: AppState, hidden: Set<String>, big: Boole
         items(queue.size, key = { qKeys[it] }) { idx ->
             val v = queue[idx]
             // the handle at the end drags a video to another place in the queue (#85); the menu moves it one step
-            val at = queue.indexOfFirst { it.id == v.id }
+            val at = idx
             var dy by remember(v.id) { mutableStateOf(0f) }
             var rowH by remember { mutableStateOf(1) }
             Row(
@@ -807,15 +807,15 @@ private fun LazyListScope.related(app: AppState, hidden: Set<String>, big: Boole
             ) {
                 Box(Modifier.weight(1f)) {
                     VideoRow(v, app, extra = listOfNotNull(
-                        (tr("Move up") to { pb.moveInQueue(v, at - 1) }).takeIf { at > 0 },
-                        (tr("Move down") to { pb.moveInQueue(v, at + 1) }).takeIf { at < queue.lastIndex },
-                        tr("Remove from queue") to { pb.unqueue(v) },
-                    ), thumbWidth = minOf(thumb, 168.dp)) { pb.openFromQueue(v); app.stack[app.stack.size - 1] = Screen.Watch(v.id) }
+                        (tr("Move up") to { pb.moveInQueue(at, at - 1) }).takeIf { at > 0 },
+                        (tr("Move down") to { pb.moveInQueue(at, at + 1) }).takeIf { at < queue.lastIndex },
+                        tr("Remove from queue") to { pb.unqueueAt(at) },
+                    ), thumbWidth = minOf(thumb, 168.dp)) { pb.openFromQueue(at)?.let { app.stack[app.stack.size - 1] = Screen.Watch(it.id) } }
                 }
                 if (queue.size > 1) Icon(Sym.DragHandle.outline, tr("Move up") + " / " + tr("Move down"), tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(44.dp).padding(10.dp).pointerInput(v.id, at, queue.size) {
                         detectVerticalDragGestures(
-                            onDragEnd = { val to = at + kotlin.math.round(dy / rowH).toInt(); dy = 0f; if (to != at) pb.moveInQueue(v, to) },
+                            onDragEnd = { val to = at + kotlin.math.round(dy / rowH).toInt(); dy = 0f; if (to != at) pb.moveInQueue(at, to) },
                             onDragCancel = { dy = 0f },
                         ) { ch, d -> ch.consume(); dy += d }
                     })
@@ -841,8 +841,8 @@ private fun LazyListScope.related(app: AppState, hidden: Set<String>, big: Boole
 
 /** A card under the buttons: "Comments" and two lines of the first one; a tap opens them all. */
 @Composable
-private fun CommentsTeaser(token: String, count: String = "", open: () -> Unit) {
-    val pager = rememberPager(token, { YouTube.comments(token) }, { YouTube.comments(it) })
+private fun CommentsTeaser(app: AppState, token: String, count: String = "", open: () -> Unit) {
+    val pager = rememberPager(token, { FirstComments.get(app.scope, token) }, { YouTube.comments(it) })
     val first = pager.items.firstOrNull()
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(18.dp))
@@ -1110,7 +1110,7 @@ private fun PhoneBody(app: AppState, v: Video, list: androidx.compose.foundation
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues()) {
             item { PlayerNotes(app) }
             under(app, v, openDescription = { commentsOpen = false; transcriptOpen = false; descOpen = true })
-            if (token != null) item { CommentsTeaser(token, app.playback.details?.commentsCount.orEmpty().takeIf { !app.store.settings.value.calm }.orEmpty()) { commentsOpen = true } }
+            if (token != null) item { CommentsTeaser(app, token, app.playback.details?.commentsCount.orEmpty().takeIf { !app.store.settings.value.calm }.orEmpty()) { commentsOpen = true } }
             related(app, hidden.value, big = true, byViews = byViews)
         }
         androidx.compose.animation.AnimatedVisibility(

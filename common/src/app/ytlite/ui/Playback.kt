@@ -522,7 +522,7 @@ class Playback(private val app: AppState) {
     }
 
     /** M34 F13: a row of "Up next" was tapped: the rest of the same queue follows it, of the same kind */
-    fun openFromQueue(v: Video) = open(v, queue.dropWhile { it.id != v.id }.drop(1), implicit = queueImplicit)
+    fun openFromQueue(i: Int): Video? = queue.getOrNull(i)?.also { open(it, queue.drop(i + 1), implicit = queueImplicit) }
 
     /** plays this and the next videos the [method] way ("" the usual order), from where this one is */
     fun playWith(method: String) {
@@ -727,9 +727,9 @@ class Playback(private val app: AppState) {
     }
 
     /** the queue reordered by hand (#85): dragged by its handle, or Move up / Move down */
-    fun moveInQueue(v: Video, to: Int) {
-        val rest = queue.filter { it.id != v.id }
-        if (rest.size == queue.size) return
+    fun moveInQueue(from: Int, to: Int) {
+        val v = queue.getOrNull(from) ?: return      // M39: by its place: a video can be in the queue twice, and both used to move or go
+        val rest = queue.filterIndexed { i, _ -> i != from }
         queue = rest.take(to.coerceIn(0, rest.size)) + v + rest.drop(to.coerceIn(0, rest.size))
         ownQueue = true
     }
@@ -747,8 +747,9 @@ class Playback(private val app: AppState) {
         ownQueue = false
     }
 
-    fun unqueue(v: Video) {
-        queue = queue.filter { it.id != v.id }
+    fun unqueueAt(i: Int) {
+        if (i !in queue.indices) return
+        queue = queue.filterIndexed { at, _ -> at != i }
         if (queue.isEmpty()) ownQueue = false
     }
 

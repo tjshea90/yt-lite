@@ -47,16 +47,17 @@ internal val transcripts: MutableMap<String, List<Vtt.Line>> = lru(12)
 
 /**
  * The captions at [url] as transcript lines, kept in [transcripts]; null when they cannot be had. The text arrives on IO ([Net.get]) and is cut into
- * lines on Default ([parse]): this is called from composition effects, which run on the main thread, and cutting a long automatic track (it
- * cleans the whole text again, then splits it) took ~200 ms of the UI thread on the tablet while a video opened (1.5.0's report, part 25).
+ * lines on Default ([parse]): this is called from composition effects, which run on the main thread, and cutting a long automatic track took ~200 ms of the UI thread on the tablet while a video opened (1.5.0's report, part 25).
  */
 internal suspend fun transcriptAt(
     url: String,
     fetch: suspend (String) -> String = Net::get,
-    parse: (String) -> List<Vtt.Line> = Vtt::lines,
+    parse: (String) -> List<Vtt.Line> = Vtt::linesOf,
 ): List<Vtt.Line>? {
     transcripts[url]?.let { return it }
-    val r = runCatching { val text = fetch(url); withContext(Dispatchers.Default) { parse(text) } }.getOrNull() ?: return null
+    val r = try { val text = fetch(url); withContext(Dispatchers.Default) { parse(text) } }
+    catch (e: kotlinx.coroutines.CancellationException) { throw e }     // the page went: nothing failed
+    catch (e: Exception) { return null }
     transcripts[url] = r
     return r
 }
