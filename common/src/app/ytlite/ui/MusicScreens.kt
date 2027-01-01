@@ -810,7 +810,7 @@ fun NowPlayingScreen(app: AppState) {
         )
     }
     // only what the cover draws of the player: the position, which changes twice a second, is the seek bar's
-    val moving by remember(app.player) { app.player.moving() }
+    val moving by remember(app.player) { app.player.only { it.playing || it.buffering } }
         .collectAsState(app.player.state.value.let { it.playing || it.buffering })
     // paused: the cover sinks back a little, as music apps do
     val rest by animateFloatAsState(if (moving) 1f else 0.9f, spring(dampingRatio = 0.7f, stiffness = 300f))
@@ -1135,7 +1135,7 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
                       phone: Boolean = false, onLyrics: () -> Unit = {}, onQueue: () -> Unit = {}) {
     val pb = app.playback
     // not the position: SeekRow follows that itself
-    val (playing, videoId) = remember(app.player) { app.player.state.map { it.playing to it.videoId }.distinctUntilChanged() }
+    val (playing, videoId) = remember(app.player) { app.player.only { it.playing to it.videoId } }
         .collectAsState(app.player.state.value.let { it.playing to it.videoId }).value
     val c = MaterialTheme.colorScheme
     val liked = app.store.lib.state.collectAsState().value.likes.any { it.id == s.id }
@@ -1361,7 +1361,7 @@ private fun SeekRow(app: AppState) {
 /** the big round play button that dips when pressed */
 @Composable
 private fun BigPlay(app: AppState, size: androidx.compose.ui.unit.Dp) {
-    val (playing, buffering) = remember(app.player) { app.player.state.map { it.playing to it.buffering }.distinctUntilChanged() }
+    val (playing, buffering) = remember(app.player) { app.player.only { it.playing to it.buffering } }
         .collectAsState(app.player.state.value.let { it.playing to it.buffering }).value
     val c = MaterialTheme.colorScheme
     val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }

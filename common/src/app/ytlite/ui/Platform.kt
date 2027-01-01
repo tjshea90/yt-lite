@@ -177,8 +177,8 @@ data class PlayerState(
     val muted: Boolean = false,
 )
 
-/** whether it plays or is about to, told only when that changes */
-fun VideoPlayer.moving(): kotlinx.coroutines.flow.Flow<Boolean> = state.map { it.playing || it.buffering }.distinctUntilChanged()
+/** one thing of the state, told only when it changes: the position alone changes twice a second */
+fun <T> VideoPlayer.only(pick: (PlayerState) -> T): kotlinx.coroutines.flow.Flow<T> = state.map { pick(it) }.distinctUntilChanged()
 
 data class PlayOptions(
     val startMs: Long = 0,
