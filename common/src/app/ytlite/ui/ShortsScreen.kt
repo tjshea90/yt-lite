@@ -110,8 +110,10 @@ fun ShortsScreen(app: AppState) {
             val got = app.rec.shorts(10, list.map { it.id }.toSet(), seeds.toList())
             list.addAll(got.filter { g -> list.none { it.id == g.id } })
             error = if (list.isEmpty()) tr("No Shorts found") else null
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            if (list.isEmpty()) error = e.message
+            if (list.isEmpty()) error = e.message ?: tr("Something went wrong")
         } finally { loading = false }
     }
     LaunchedEffect(Unit) {
@@ -122,23 +124,30 @@ fun ShortsScreen(app: AppState) {
     val streams = remember { mutableStateMapOf<String, Stream>() }
     val fetching = remember { HashMap<String, Deferred<Result<Stream>>>() }
     var current by remember { mutableStateOf<Video?>(null) }
-    var watchStart by remember { mutableStateOf(0L) }
+    // how much of the Short on the screen was played (a pause is not watching; not read by anything drawn)
+    val played = remember { PlayedTime() }
+    LaunchedEffect(player) { player.state.collect { if (it.videoId == current?.id) played.at(it.positionMs, it.durationMs) } }
 
     /** one fetch per Short, shared by whoever asks first */
     suspend fun streamOf(id: String): Stream {
         streams[id]?.let { return it }
         // a failed fetch comes back as a Result: it must not cancel the screen's other work
-        val d = fetching.getOrPut(id) { scope.async { runCatching { YouTube.stream(id) } } }
-        return try {
-            d.await().getOrThrow().also {
-                streams[id] = it
-                // only the Short on the screen and its neighbours keep their streams: a long session must not hold hundreds
-                if (streams.size > 8) {
-                    val near = (pager.currentPage - 2..pager.currentPage + 2).mapNotNull { i -> list.getOrNull(i)?.id }.toSet()
-                    streams.keys.filter { k -> k !in near && k != id }.forEach { k -> streams.remove(k) }
-                }
+        // (the fetch stores its own answer and forgets itself: a swipe cancels whoever waits, not the fetch, which must not be asked twice)
+        val d = fetching.getOrPut(id) {
+            scope.async {
+                try {
+                    runCatching { YouTube.stream(id) }.onSuccess {
+                        streams[id] = it
+                        // only the Short on the screen and its neighbours keep their streams: a long session must not hold hundreds
+                        if (streams.size > 8) {
+                            val near = (pager.currentPage - 2..pager.currentPage + 2).mapNotNull { i -> list.getOrNull(i)?.id }.toSet()
+                            streams.keys.filter { k -> k !in near && k != id }.forEach { k -> streams.remove(k) }
+                        }
+                    }
+                } finally { fetching.remove(id) }
             }
-        } finally { fetching.remove(id) }
+        }
+        return d.await().getOrThrow()
     }
 
     fun ahead(page: Int) {
@@ -152,8 +161,8 @@ fun ShortsScreen(app: AppState) {
         val s = streams[v.id] ?: return
         val st = player.state.value
         if (st.videoId != v.id) return
-        // time actually spent on it, which counts the loops
-        val spent = (Sys.nowMs() - watchStart) / 1000.0
+        // what was actually played of it, which counts the loops
+        val spent = played.ms / 1000.0
         val liked = app.store.inList("likes", v.id)
         // (one from YouTube's Shorts list comes without its title: the stream has it)
         Learn.learn(
@@ -180,7 +189,7 @@ fun ShortsScreen(app: AppState) {
             try {
                 val s = streamOf(v.id)
                 if (current?.id != v.id) return@collectLatest
-                watchStart = Sys.nowMs()
+                played.reset()
                 val set = app.store.settings.value
                 // M34 F10: an answer that comes after the app left the screen waits paused (it played, and looped, unseen); a TV plays on
                 val seen = app.platform.appOnScreen || app.player.target.value !== app.player.local
@@ -233,6 +242,23 @@ fun ShortsScreen(app: AppState) {
                 RoundAction(Sym.KeyboardArrowDown.fill, tr("Next")) { go(1) }
             }
         }
+    }
+}
+
+/**
+ * The time a Short really played, from the player's position readings (twice a second; a TV's once a second): a step forward of up to 3 s is
+ * played time, a longer one is a seek, none is a pause or a stall. Back from the end to the start is the loop going round.
+ */
+internal class PlayedTime {
+    var ms = 0L
+        private set
+    private var last = 0L
+    fun reset() { ms = 0; last = 0 }
+    fun at(positionMs: Long, durationMs: Long) {
+        var step = positionMs - last
+        if (step < 0 && durationMs > 0) step = (durationMs - last).coerceAtLeast(0) + positionMs
+        if (step in 0..3000) ms += step
+        last = positionMs
     }
 }
 

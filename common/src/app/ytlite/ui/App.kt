@@ -129,7 +129,7 @@ fun App(app: AppState) {
     val settings by app.store.settings.state.collectAsState()
     Sym.apple = app.platform.name == "ios"
     YouTube.accountMode = settings.accountPlay
-    LaunchedEffect(Unit) { YouTube.force = settings.playMethod }
+    LaunchedEffect(settings.playMethod) { YouTube.force = settings.playMethod }   // another person has their own
     PlayerExtrasEffects(app)
     TubeTheme(settings.dark, app.platform::wallpaperColors, app.platform.font, look = if (TV) 0 else when (settings.look) { 0 -> 0; 4 -> 4; else -> 3 }, night = settings.nightTheme) {
         val tv = TV

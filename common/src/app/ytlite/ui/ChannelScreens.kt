@@ -1,5 +1,6 @@
 package app.ytlite.ui
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.rememberScrollState
 
 import androidx.compose.foundation.background
@@ -164,7 +165,10 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
                 }
             }, { YouTube.browseMore(it) })
             val hereSort = byViews && (query != null || sortedHere)
-            val shownItems = if (hereSort) remember(pager, pager.items.size, hereSort) { sortByViewsFirst(pager.items.toList(), LOCAL_SORT_MAX) } else pager.items
+            // "No Shorts in lists" holds in a channel's search too (its own Shorts tab is hidden above)
+            val noShorts = query != null && app.noShorts
+            val found: List<Item> = if (noShorts) remember(pager) { derivedStateOf { pager.items.filterNot { it is Video && it.short } } }.value else pager.items
+            val shownItems = if (hereSort) remember(pager, pager.items.size, hereSort, noShorts) { sortByViewsFirst(found.toList(), LOCAL_SORT_MAX) } else found
             // sorted here: a few more pages are read at once, so the most viewed of them can come to the top (bounded)
             AutoLoad(pager, hereSort, LOCAL_SORT_MAX)
             if (pager.items.isEmpty() && pager.error != null && head == null) Problem(pager.error!!) { scope.launch { pager.load() } }
@@ -179,7 +183,7 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
                             Text(pager.error!!, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             TextButton(onClick = { scope.launch { pager.load() } }) { Text(tr("Try again")) }
                         }
-                        else if (pager.items.isEmpty() && pager.started && !pager.loading) Empty(tr(if (query != null) "No results" else "Nothing here"))
+                        else if ((pager.items.isEmpty() || found.isEmpty() && pager.next == null) && pager.started && !pager.loading) Empty(tr(if (query != null) "No results" else "Nothing here"))
                     }
                 },
             )
@@ -259,16 +263,24 @@ private fun ChannelHome(app: AppState, id: String, tab: String?, load: suspend (
     val pager = rememberPager(id to "home:$tab", { load().also { page = it }.shelves }, { YouTube.shelvesMore(it, id) })
     val state = rememberLazyListState()
     MoreAtEnd(state, pager)
+    // "No Shorts in lists": without them, and without a row that had nothing else
+    val noShorts = app.noShorts
+    val shelves by remember(pager, noShorts) { derivedStateOf { if (noShorts) withoutShorts(pager.items) else pager.items } }
     LazyColumn(Modifier.fillMaxSize(), state) {
         item { header() }
         page?.featured?.let { f -> item { FeaturedVideo(app, f, page?.featuredText ?: "") } }
-        items(pager.items) { s -> ShelfRow(app, s, openTab) }
+        items(shelves) { s -> ShelfRow(app, s, openTab) }
         if (pager.loading) item { Busy() }
-        if (pager.items.isEmpty() && !pager.loading && pager.started) item {
+        if (shelves.isEmpty() && !pager.loading && pager.started) item {
             if (pager.error != null) Problem(pager.error!!) { scope.launch { pager.load() } }
             else if (page?.featured == null) Empty(tr("Nothing here"))
         }
     }
+}
+
+internal fun withoutShorts(shelves: List<Shelf>): List<Shelf> = shelves.mapNotNull { s ->
+    val kept = s.items.filterNot { it is Video && it.short }
+    if (kept.isEmpty() && s.items.isNotEmpty()) null else s.copy(items = kept)
 }
 
 @Composable

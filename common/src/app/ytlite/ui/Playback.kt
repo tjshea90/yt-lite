@@ -171,7 +171,8 @@ class Playback(private val app: AppState) {
         val hits = segments.filter { it.category != SponsorBlock.HIGHLIGHT && pos >= it.startMs && pos < it.endMs - 300 }
         val seg = hits.firstOrNull { it.category in set.sponsorCats && it.uuid !in skipped } ?: hits.firstOrNull()
         val before = lastSponsorPos
-        lastSponsorPos = pos
+        // only where it played (and the first reading): a jump while paused, then Play, is a jump into the part, not playing into it
+        if (st.playing || before < 0) lastSponsorPos = pos
         if (seg != null && seg.category in set.sponsorCats && seg.uuid !in skipped) {
             if (!st.playing) return
             // skipped by itself only when playing ran into it: a jump into the part (the seek bar, a time in the
@@ -487,6 +488,7 @@ class Playback(private val app: AppState) {
                 title = s.title, artist = s.author,
                 artwork = video?.thumbHigh ?: "",
                 sessionArtwork = video?.thumbSmall ?: "",
+                loop = loop,   // a reload (another quality or codec) keeps looping, as the menu says
             ),
         )
         player.setSound(soundFor(set, s, music))

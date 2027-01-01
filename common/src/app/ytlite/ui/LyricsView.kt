@@ -298,7 +298,8 @@ fun rememberSongClock(positionMs: Long, playing: Boolean, speed: Float, enabled:
             while (true) withFrameMillis { clock.longValue = base + ((it - t0) * speed).toLong() }
         } else {
             val t0 = Sys.nowMs()
-            while (true) { delay(250); clock.longValue = base + ((Sys.nowMs() - t0) * speed).toLong() }
+            // set inside a frame: with the app in the background no frame is drawn, and this waits instead of waking it four times a second
+            while (true) { delay(250); withFrameMillis { clock.longValue = base + ((Sys.nowMs() - t0) * speed).toLong() } }
         }
     }
     return remember { { clock.longValue } }

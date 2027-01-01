@@ -1,5 +1,8 @@
 package app.ytlite.ui
 
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 
@@ -221,13 +224,14 @@ fun MusicScreen(app: AppState, searchPage: Boolean = false) {
         val x = t.trim()
         q = x
         if (x.isEmpty()) { term = ""; return }
-        if (x != term) { term = x; res = null }
+        if (x != term) { term = x; res = null } else if (failed) attempt++   // the same words after a failure: ask again
         app.store.rememberMusicSearch(x)
     }
     LaunchedEffect(term, attempt) {
         if (term.isEmpty() || (res != null && term == lastTerm)) return@LaunchedEffect
         busy = true; failed = false
-        val r = runCatching { Music.search(term) }.getOrNull()
+        // an overtaken search must not write its state: the cancel goes on
+        val r = try { Music.search(term) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
         busy = false
         if (r == null) failed = true else { res = r; lastResults = r; lastTerm = term }
     }
@@ -272,15 +276,19 @@ private fun RecentMusicSearches(searches: List<String>, search: (String) -> Unit
 @Composable
 fun MusicLibraryScreen(app: AppState) {
     val md by app.store.music.state.collectAsState()
-    val liked = md.liked.map { it.song() }
-    val recent = md.recent.map { it.song() }
-    val opened = md.opened.map { it.card() }
+    // (mapped once per change of their source, not at every recomposition)
+    val liked = remember(md.liked) { md.liked.map { it.song() } }
+    val recent = remember(md.recent) { md.recent.map { it.song() } }
+    val opened = remember(md.opened) { md.opened.map { it.card() } }
     // the songs saved here: on the device or on their way (the downloaded videos stay in the video library)
     val ids = savedSongIds(app)
     val files = app.offline.saved.collectAsState().value.items
-    val offline = md.saved.filter { it.id in ids && (it.id in files || app.offline.progress[it.id] != null) }.map { it.song() }
+    // only which songs are on their way: the page is not drawn again for each step of a download's progress
+    val busy by remember(app) { derivedStateOf { app.offline.progress.keys.toSet() } }
+    val going = busy
+    val offline = remember(md.saved, ids, files, going) { md.saved.filter { it.id in ids && (it.id in files || it.id in going) }.map { it.song() } }
     val lib by app.store.lib.state.collectAsState()
-    val lists = lib.playlists.entries.filter { it.value.items.isNotEmpty() }.sortedByDescending { it.value.updated }
+    val lists = remember(lib.playlists) { lib.playlists.entries.filter { it.value.items.isNotEmpty() }.sortedByDescending { it.value.updated } }
     var importing by remember { mutableStateOf(false) }
     if (importing) ImportPlaylistDialog(app) { importing = false }
     Narrow {
@@ -295,7 +303,7 @@ fun MusicLibraryScreen(app: AppState) {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             items(lists, key = { "p" + it.key }) { (id, pl) ->
-                val songs = pl.items.map { m -> Song(m.id, m.title, m.author, m.authorId, lengthSec = m.len) }
+                val songs = remember(pl) { pl.items.map { m -> Song(m.id, m.title, m.author, m.authorId, lengthSec = m.len) } }
                 Row(
                     Modifier.fillMaxWidth().pressable { app.playback.playSongs(songs, 0) }.padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -368,7 +376,7 @@ private fun MusicHome(app: AppState, recent: List<Song>, opened: List<MusicCard>
     var quick by remember { mutableStateOf(if (seed != null && seed.id == picksFor) picks else emptyList()) }
     LaunchedEffect(seed?.id) {
         if (seed == null || seed.id == picksFor) return@LaunchedEffect
-        val r = runCatching { Music.radio(seed.id) }.getOrDefault(emptyList()).filter { it.id != seed.id }.take(20)
+        val r = try { Music.radio(seed.id).filter { it.id != seed.id }.take(20) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() }
         if (r.isNotEmpty()) { picksFor = seed.id; picks = r; quick = r }
     }
     val phone = LocalCompact.current
@@ -803,9 +811,11 @@ fun NowPlayingScreen(app: AppState) {
             },
         )
     }
-    val st by app.player.state.collectAsState()
+    // only what the cover draws of the player: the position, which changes twice a second, is the seek bar's
+    val moving by remember(app.player) { app.player.state.map { it.playing || it.buffering }.distinctUntilChanged() }
+        .collectAsState(app.player.state.value.let { it.playing || it.buffering })
     // paused: the cover sinks back a little, as music apps do
-    val rest by animateFloatAsState(if (st.playing || st.buffering) 1f else 0.9f, spring(dampingRatio = 0.7f, stiffness = 300f))
+    val rest by animateFloatAsState(if (moving) 1f else 0.9f, spring(dampingRatio = 0.7f, stiffness = 300f))
     val coverLook = Modifier.graphicsLayer {
         translationX = skip.value
         scaleX = rest; scaleY = rest
@@ -1126,7 +1136,9 @@ private fun NowTabs(at: Int, pick: (Int) -> Unit) {
 private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Modifier, peek: (@Composable (androidx.compose.ui.unit.Dp) -> Unit)? = null,
                       phone: Boolean = false, onLyrics: () -> Unit = {}, onQueue: () -> Unit = {}) {
     val pb = app.playback
-    val st by app.player.state.collectAsState()
+    // not the position: SeekRow follows that itself
+    val (playing, videoId) = remember(app.player) { app.player.state.map { it.playing to it.videoId }.distinctUntilChanged() }
+        .collectAsState(app.player.state.value.let { it.playing to it.videoId }).value
     val c = MaterialTheme.colorScheme
     val liked = app.store.lib.state.collectAsState().value.likes.any { it.id == s.id }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -1144,7 +1156,7 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
             }
             IconButton(onClick = { pb.previous() }) { Icon(Sym.SkipPrevious.fill, tr("Previous")) }
             IconButton(onClick = { app.playback.playPause() }) {
-                Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"))
+                Icon(if (playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (playing) "Pause" else "Play"))
             }
             IconButton(onClick = { pb.skipNext() }) { Icon(Sym.SkipNext.fill, tr("Next")) }
         }
@@ -1157,7 +1169,7 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
         if (pb.withVideo) {
             Box(Modifier.widthIn(max = side * 16f / 9f).fillMaxWidth().aspectRatio(16f / 9f).then(cover).clip(RoundedCornerShape(12.dp)).background(androidx.compose.ui.graphics.Color.Black)
                 .pressable(RoundedCornerShape(12.dp)) { app.go(Screen.Watch(s.id)) }) {
-                if (st.videoId == s.id) app.player.View(Modifier.fillMaxSize())
+                if (videoId == s.id) app.player.View(Modifier.fillMaxSize())
             }
         } else Box(contentAlignment = Alignment.Center) {
             peek?.invoke(side)
@@ -1351,15 +1363,16 @@ private fun SeekRow(app: AppState) {
 /** the big round play button that dips when pressed */
 @Composable
 private fun BigPlay(app: AppState, size: androidx.compose.ui.unit.Dp) {
-    val st by app.player.state.collectAsState()
+    val (playing, buffering) = remember(app.player) { app.player.state.map { it.playing to it.buffering }.distinctUntilChanged() }
+        .collectAsState(app.player.state.value.let { it.playing to it.buffering }).value
     val c = MaterialTheme.colorScheme
     val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val down by press.collectIsPressedAsState()
     val dip by animateFloatAsState(if (down) 0.9f else 1f, if (down) tween(90) else spring(dampingRatio = 0.5f, stiffness = 500f))
     Box(Modifier.size(size).graphicsLayer { scaleX = dip; scaleY = dip }.clip(CircleShape).background(c.onBackground)
         .clickable(interactionSource = press, indication = androidx.compose.material3.ripple()) { app.playback.playPause() }, contentAlignment = Alignment.Center) {
-        if (st.buffering && !st.playing) CircularProgressIndicator(Modifier.size(size * 0.4f), color = c.background, strokeWidth = 3.dp)
-        else Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"), Modifier.size(size * 0.52f), tint = c.background)
+        if (buffering && !playing) CircularProgressIndicator(Modifier.size(size * 0.4f), color = c.background, strokeWidth = 3.dp)
+        else Icon(if (playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (playing) "Pause" else "Play"), Modifier.size(size * 0.52f), tint = c.background)
     }
 }
 

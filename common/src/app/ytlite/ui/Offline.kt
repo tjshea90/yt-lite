@@ -230,7 +230,7 @@ fun savedSongIds(app: AppState): Set<String> {
         val old = saved.items.values.filter { it.video.file == it.audio.file && it.video.height <= 0 && md.saved.none { m -> m.id == it.id } }
         app.store.music.update { m -> m.copy(saved = m.saved + old.map { SongMeta(it.id, it.title, it.author, it.channelId, len = it.lengthSec) }, savedSorted = true) }
     }
-    return md.saved.map { it.id }.toSet()
+    return remember(md.saved) { md.saved.map { it.id }.toSet() }
 }
 
 /** Library → Downloads: what is being saved, and what is saved (it plays without internet). */

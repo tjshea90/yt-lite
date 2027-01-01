@@ -592,9 +592,13 @@ fun SubscribeButton(cid: String, name: String, thumb: String, app: AppState) {
                 leadingIcon = { Icon(Sym.Close.outline, null) },
                 onClick = {
                     menu = false
+                    val wasMuted = cid in app.store.settings.value.bellMuted
                     unsubscribe()
                     app.store.settings.update { it.copy(bellMuted = it.bellMuted - cid) }
-                    app.toast(tr("Unsubscribed"), tr("Undo")) { app.store.subscribe(cid, name, thumb, true) }
+                    app.toast(tr("Unsubscribed"), tr("Undo")) {
+                        app.store.subscribe(cid, name, thumb, true)
+                        if (wasMuted) app.store.settings.update { it.copy(bellMuted = (it.bellMuted - cid) + cid) }
+                    }
                 },
             )
         }

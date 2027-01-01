@@ -1566,7 +1566,8 @@ private fun Arrows(dir: Int, modifier: Modifier, running: Boolean = false) {
 private fun UpNextCard(app: AppState, n: Video, fullscreen: Boolean) {
     val ring = remember(n.id) { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(n.id) { ring.animateTo(1f, tween(UP_NEXT_MS.toInt(), easing = androidx.compose.animation.core.LinearEasing)) }
-    val left = ((1f - ring.value) * UP_NEXT_MS / 1000f).let { kotlin.math.ceil(it).toInt() }.coerceAtLeast(0)
+    // the card is composed again when the number changes (once a second), not on every frame of the ring
+    val left by remember(n.id) { androidx.compose.runtime.derivedStateOf { ((1f - ring.value) * UP_NEXT_MS / 1000f).let { kotlin.math.ceil(it).toInt() }.coerceAtLeast(0) } }
     Box(
         Modifier.fillMaxSize().background(Color(0xB3000000))
             .pointerInput(Unit) { detectTapGestures { } },

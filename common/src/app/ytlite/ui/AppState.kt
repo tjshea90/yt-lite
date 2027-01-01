@@ -240,11 +240,15 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
             val ok = kotlinx.coroutines.withContext(Sys.IO) { store.switchPerson(id) }
             if (!ok) { toast(tr("Couldn't switch: that person's files could not be read")); return false }
             clearHome(); rec.clearCache(); clearMusicSession(); lastSearch = null
+            bellAskedAt = null
             stack.clear(); stack.add(homeRoot)
             return true
         } finally { switching = false }
     }
     private var switching = false
+
+    /** when the bell last asked for the subscription feed ([Sys.monoMs]); null: not yet */
+    var bellAskedAt: Long? = null
 
     /** a Short opened from a list: the Shorts player starts on it (then goes on with others) */
     var shortFirst: Video? = null

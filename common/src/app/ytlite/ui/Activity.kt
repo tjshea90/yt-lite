@@ -1,5 +1,6 @@
 package app.ytlite.ui
 
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -288,7 +289,12 @@ fun NotifBell(app: AppState) {
     val hidden = app.store.taste.state.collectAsState().value.hiddenVideos
     LaunchedEffect(Unit) {
         delay(8000)
-        if (app.feed.cached().isEmpty() && !app.feed.busy) runCatching { app.feed.all() }
+        // the top bar comes back often: with no feed to be had (offline), ask at most every 10 minutes
+        val now = Sys.monoMs()
+        if (app.feed.cached().isEmpty() && !app.feed.busy && app.bellAskedAt.let { it == null || now - it >= 600_000 }) {
+            app.bellAskedAt = now
+            app.scope.launch { runCatching { app.feed.all() } }   // not cut off by the bar sliding away again
+        }
     }
     val seen = remember(set.notifSeen) { app.notifSeen() }
     val n = remember(rev, seen, set.bellMuted, subs, hidden) { app.notifItems(app.feed.cached()).count { it.publishedAt > seen } }

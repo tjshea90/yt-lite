@@ -1,5 +1,6 @@
 package app.ytlite.ui
 
+import androidx.compose.runtime.State
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.asPaddingValues
@@ -101,6 +102,7 @@ import kotlinx.coroutines.flow.map
 fun WatchScreen(app: AppState) {
     // Most viewed (one switch for every list) also orders the related videos shown here; Up next keeps YouTube's order
     val byViews = app.store.settings.state.collectAsState().value.sortViews
+    val hidden = rememberHiddenChannels(app)
     val pb = app.playback
     val v = pb.video
     if (v == null) {
@@ -183,7 +185,7 @@ fun WatchScreen(app: AppState) {
                             shown == "comments" && token != null -> Comments(app, token)
                             shown == "details" -> LazyColumn(Modifier.fillMaxSize()) { item { Info(app, v) } }
                             shown == "transcript" -> TranscriptPanel(app, if (tabs.size == 1) ({ transcriptOpen = false }) else null)
-                            else -> LazyColumn(Modifier.fillMaxSize()) { related(app, big = false, thumb = if (sideWidth < 340.dp) 128.dp else 200.dp, byViews = byViews) }
+                            else -> LazyColumn(Modifier.fillMaxSize()) { related(app, hidden.value, big = false, thumb = if (sideWidth < 340.dp) 128.dp else 200.dp, byViews = byViews) }
                         }
                     }
                 }
@@ -219,7 +221,7 @@ fun WatchScreen(app: AppState) {
                         under(app, v, openDescription = { commentsOpen = false; transcriptOpen = false; descOpen = true })
                         if (token != null) item { CommentsTeaser(token, app.playback.details?.commentsCount.orEmpty().takeIf { !app.store.settings.value.calm }.orEmpty()) { commentsOpen = true } }
                         // phones: full-width cards; an upright tablet: rows with a larger picture
-                        if (narrow) related(app, big = true, byViews = byViews) else related(app, big = false, thumb = 240.dp, byViews = byViews)
+                        if (narrow) related(app, hidden.value, big = true, byViews = byViews) else related(app, hidden.value, big = false, thumb = 240.dp, byViews = byViews)
                     }
                     // the comments slide up over the space under the video, as on YouTube, and back
                     // down when closed; the video keeps playing above
@@ -261,6 +263,13 @@ fun WatchScreen(app: AppState) {
     }
 }
 
+/** the channels hidden from lists, followed as they change (the list beside a video read them once) */
+@Composable
+private fun rememberHiddenChannels(app: AppState): State<Set<String>> {
+    val flow = remember(app) { app.store.taste.state.map { it.hiddenChannels }.distinctUntilChanged().map { it.toSet() } }
+    return flow.collectAsState(remember(app) { app.store.taste.value.hiddenChannels.toSet() })
+}
+
 @Composable
 private fun PlayerBox(
     app: AppState, sideGestures: Boolean = false, onPull: ((Float) -> Unit)? = null, onPullEnd: ((Float) -> Unit)? = null,
@@ -270,16 +279,17 @@ private fun PlayerBox(
     size: Modifier? = null,
 ) {
     val pb = app.playback
-    val st by app.player.state.collectAsState()
+    // only which video is in the player: the position, which changes twice a second, is read by the parts that draw it
+    val videoId by remember(app.player) { app.player.state.map { it.videoId }.distinctUntilChanged() }.collectAsState(app.player.state.value.videoId)
     val touch = TOUCH
     // Ambient mode: in the dark theme the video's colours glow around it, a fresh frame each second
-    val showing = pb.error == null && !pb.loading && st.videoId == pb.video?.id
+    val showing = pb.error == null && !pb.loading && videoId == pb.video?.id
     // not on the sharp picture (the default since 1.15.0; before that: not on the TextureView, whose window is redrawn for every video frame, so the glow - a frame grabbed
     // from the video each second, then two big pictures and two gradients through an offscreen layer - would be drawn 60 times a second on a chip that cannot keep up as it is;
     // the own renderer's window is not redrawn per picture, but the glow was never tried with it, so it stays off as it was by default)
     val ambient = app.store.settings.state.collectAsState().value.let { it.ambient && !(it.glPicture && app.player.canGlPicture) } && MaterialTheme.colorScheme.background.luminance() < 0.3f
     var glow by remember { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(ambient && showing, st.videoId) {
+    LaunchedEffect(ambient && showing, videoId) {
         glow = null
         if (!ambient || !showing) return@LaunchedEffect
         while (true) {
@@ -328,14 +338,14 @@ private fun PlayerBox(
                     modifier = Modifier.padding(top = 12.dp)) { Text(tr("Open on YouTube")) }
                 else Button(onClick = { pb.retry() }, modifier = Modifier.padding(top = 12.dp)) { Text(tr("Try again")) }
             }
-            pb.loading || st.videoId != v?.id -> {
+            pb.loading || videoId != v?.id -> {
                 if (v != null && !app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.fillMaxSize())
                 CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
             }
             else -> VideoArea(app, Modifier.fillMaxSize(), sideGestures = sideGestures, controls = controls)
         }
         // while loading there are no controls yet: keep a way back
-        if (controls && (pb.error != null || pb.loading || st.videoId != v?.id)) {
+        if (controls && (pb.error != null || pb.loading || videoId != v?.id)) {
             IconButton(onClick = { app.back() }, modifier = Modifier.align(Alignment.TopStart)) {
                 Icon(Sym.ArrowBack.fill, tr("Back"), tint = Color.White)
             }
@@ -347,8 +357,8 @@ private fun PlayerBox(
 /** what the player has to say under the video: an error, or no sound */
 @Composable
 private fun PlayerNotes(app: AppState) {
-    val st by app.player.state.collectAsState()
-    st.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
+    val error by remember(app.player) { app.player.state.map { it.error }.distinctUntilChanged() }.collectAsState(app.player.state.value.error)
+    error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
 }
 
 /**
@@ -744,7 +754,7 @@ private fun Comments(app: AppState, token: String, info: Details? = app.playback
 }
 
 /** big: phones show related videos as full-width cards, wide screens as rows with larger pictures */
-private fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.dp, byViews: Boolean = false) {
+private fun LazyListScope.related(app: AppState, hidden: Set<String>, big: Boolean, thumb: Dp = 200.dp, byViews: Boolean = false) {
     val pb = app.playback
     val queue = pb.queue
     if (queue.isNotEmpty()) {
@@ -814,7 +824,6 @@ private fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.d
     }
     if (app.store.settings.value.hideRelated) return
     val d = pb.details ?: run { item(key = "bones") { val sw = rememberSweep(); Column { repeat(4) { BoneVideo(big, thumb, sw) } } }; return }
-    val hidden = app.store.taste.value.hiddenChannels.toSet()
     val shown = d.related.filter { !(app.noShorts && it is Video && it.short) && !(it is Video && it.channelId in hidden) }.distinctBy { it.id }
     // the Most viewed switch over the related videos: only the order shown changes, what plays next stays YouTube's pick
     if (shown.count { it is Video } >= 3) item(key = "rsort") {
@@ -1078,6 +1087,7 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
 private fun PhoneBody(app: AppState, v: Video, list: androidx.compose.foundation.lazy.LazyListState) {
     val pb = app.playback
     val byViews = app.store.settings.state.collectAsState().value.sortViews
+    val hidden = rememberHiddenChannels(app)
     val set = app.store.settings.value
     val token = pb.details?.commentsToken?.takeIf { !set.hideComments }
     var commentsOpen by remember(v.id) { mutableStateOf(false) }
@@ -1101,7 +1111,7 @@ private fun PhoneBody(app: AppState, v: Video, list: androidx.compose.foundation
             item { PlayerNotes(app) }
             under(app, v, openDescription = { commentsOpen = false; transcriptOpen = false; descOpen = true })
             if (token != null) item { CommentsTeaser(token, app.playback.details?.commentsCount.orEmpty().takeIf { !app.store.settings.value.calm }.orEmpty()) { commentsOpen = true } }
-            related(app, big = true, byViews = byViews)
+            related(app, hidden.value, big = true, byViews = byViews)
         }
         androidx.compose.animation.AnimatedVisibility(
             commentsOpen && token != null,
