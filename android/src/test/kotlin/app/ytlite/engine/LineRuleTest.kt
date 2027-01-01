@@ -54,8 +54,8 @@ class LineRuleTest {
         return stood
     }
 
-    @Test fun a_hotspot_that_gets_weak_for_a_minute_no_longer_stops_the_video() {
-        val line = { s: Int -> if (s in 40..100) 900_000L else 15_000_000L }
+    @Test fun a_hotspot_that_gets_weak_for_three_minutes_no_longer_stops_the_video() {
+        val line = { s: Int -> if (s in 40..220) 900_000L else 15_000_000L }
         val before = play(false, line); val after = play(true, line)
         assertTrue("fixed quality stood still for $before s", before > 5)
         assertTrue("with the rule $after s", after < 1)
