@@ -35,6 +35,18 @@ object LineRule {
         return if (up != null && aheadSec >= 20 && sinceMs >= 20_000 && need(up) <= 0.8 * line) up else at
     }
 
+    /**
+     * Whether the piece that is being fetched is given up for a smaller one. The line's speed is known only once a piece has come, and a large one on a line that has just got weak takes
+     * longer than there is loaded. [sec] and [bytes]: how long it has been coming and how much of [total] is there; [aheadSec]: watching loaded before this piece; [lowest]: bits of the
+     * smallest piece in its place. Only when it would come too late (within 2 s), and the smaller one in less than two thirds of the time that is left for this one.
+     */
+    fun giveUp(sec: Double, bytes: Long, total: Long, aheadSec: Double, lowest: Double): Boolean {
+        if (sec < 2 || bytes <= 0 || total <= bytes) return false
+        val rate = bytes * 8 / sec
+        val left = (total - bytes) * 8 / rate
+        return left > aheadSec - 2 && lowest / rate * 1.5 < left
+    }
+
     /** the real bitrate of the last pieces ([bits] in [seconds] of video) against the stated one; 1 when nothing is known. Held between 0.25 and 1.5: a still picture says little about what comes next */
     fun share(bits: Double, statedBits: Double): Double = if (bits <= 0 || statedBits <= 0) 1.0 else (bits / statedBits).coerceIn(0.25, 1.5)
 }

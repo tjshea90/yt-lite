@@ -37,6 +37,17 @@ class LineRuleTest {
         assertEquals("none joins on: as it is", 0, pick(0, 1.0, 1000, s = listOf(Size(720, 1, false), Size(480, 1, false))))
     }
 
+    @Test fun a_piece_that_comes_too_late_is_given_up_for_a_smaller_one() {
+        val total = 1_600_000L; val lowest = 2_300_000.0                                   // 5 s of 720p, and of 240p with its sound
+        assertTrue("0.6 Mbit/s: 19 s to go, 12 loaded", LineRule.giveUp(2.5, 187_500, total, 12.0, lowest))
+        assertEquals("30 s loaded: it comes in time", false, LineRule.giveUp(2.5, 187_500, total, 30.0, lowest))
+        assertEquals("nearly there", false, LineRule.giveUp(18.0, 1_350_000, total, 1.0, lowest))
+        assertEquals("a good line", false, LineRule.giveUp(2.0, 1_500_000, total, 0.0, lowest))
+        assertEquals("too early to say", false, LineRule.giveUp(1.0, 10_000, total, 0.0, lowest))
+        assertEquals("nothing comes at all: a smaller one would not either", false, LineRule.giveUp(9.0, 0, total, 0.0, lowest))
+        assertEquals("the size is not known", false, LineRule.giveUp(9.0, 10_000, -1, 0.0, lowest))
+    }
+
     /** two minutes on a line that gives [line](second): how long the player stood still. Pieces of 5 s, one at a time, 60 s ahead at most */
     private fun play(rule: Boolean, line: (Int) -> Long): Double {
         var t = 0.0; var ahead = 0.0; var now = 0; var changed = -100.0; var stood = 0.0; var loaded = 0; var measured = 0L

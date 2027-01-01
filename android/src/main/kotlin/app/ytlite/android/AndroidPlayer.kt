@@ -306,13 +306,14 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     // A live stream keeps 30 s (a broadcast can pause for longer), and so does the app's own server on 127.0.0.1 (LiveDvr), which asks
     // YouTube for an older piece, up to three times, before it answers anything
     @Volatile private var liveNow = false
+    private val coming = Coming()
     private val dataSource = DefaultDataSource.Factory(ctx, OkHttpDataSource.Factory(Net.client.newBuilder()
         .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
         .addInterceptor { chain ->
             if (liveNow || chain.request().url.host == "127.0.0.1") chain.withReadTimeout(30, java.util.concurrent.TimeUnit.SECONDS).proceed(chain.request())
             else chain.proceed(chain.request())
         }
-        .build()))
+        .build()).setTransferListener(coming))
 
     /**
      * The memory this app may use. The read-ahead lives there: ExoPlayer's usual ~130 MB of video is more than a
@@ -511,7 +512,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
 
     val exo: ExoPlayer = ExoPlayer.Builder(ctx, renderers)
         .setBandwidthMeter(meter)
-        .setTrackSelector(androidx.media3.exoplayer.trackselection.DefaultTrackSelector(ctx, LineFactory({ if (lineBytes >= LINE_BYTES) meter.bitrateEstimate else 0L }, { lineState })))
+        .setTrackSelector(androidx.media3.exoplayer.trackselection.DefaultTrackSelector(ctx, LineFactory({ if (lineBytes >= LINE_BYTES) meter.bitrateEstimate else 0L }, coming) { lineState }))
         .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         .setHandleAudioBecomingNoisy(true)
@@ -966,6 +967,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             if (plain != null && plain.family != p.family) "${p.family.uppercase()} instead of ${plain.family.uppercase()} (its decoder manages ${decoderRate(plain.format)} frames a second at that size, the video has ${plain.format.fps})" else ""
         } ?: ""
         val pin = plan?.format?.height ?: 0
+        coming.clear()
         // the same video again (a reconnect, another codec): at the height that could be had a moment ago
         lineState = if (pin <= 0) null else lineState?.takeIf { same && it.pin == pin }?.also { it.started = false } ?: LineState(pin)
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
