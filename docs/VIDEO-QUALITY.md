@@ -67,7 +67,7 @@ Things to look at in the tablet's own Settings (names vary by maker; none verifi
 - Display: Night Light / Reading mode / eye-comfort tint (a colour cast reads as "less crisp"), any "colour mode", "picture mode" or MiraVision-style sharpness/contrast/dynamic-contrast menu, Adaptive brightness. Display size (170 dpi) and Font size (1.2) only change layout, not video quality.
 - Accessibility: Colour correction, Colour inversion, High contrast.
 - Battery saver / heat: lowers clocks -> dropped frames, not blur.
-- Wi-Fi: with the pin a weak link stalls instead of blurring.
+- Wi-Fi: since M39 (1.21.0) the quality of Settings gives way for a while on a weak link; only a quality picked in the video's own menu is held, and stalls.
 - Fixed by the hardware: 1024x600 panel (a 1280x720 picture is scaled by 0.8 in landscape fullscreen, 0.47 in the portrait page), decoders above.
 
 ## 4. Suspects, strongest first
