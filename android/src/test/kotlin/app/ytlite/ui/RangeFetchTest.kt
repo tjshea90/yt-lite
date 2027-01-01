@@ -116,14 +116,14 @@ class RangeFetchTest {
     @Test fun the_player_needs_the_line_only_while_it_has_little_ahead() {
         val s = PlayerState(videoId = "x", playing = true, positionMs = 60_000, durationMs = 600_000, bufferedMs = 100_000)
         assertFalse("40 s ahead", Offline.needsLine(s, saved = false))
-        assertFalse("25 s ahead", Offline.needsLine(s.copy(bufferedMs = 85_000), saved = false))
+        assertTrue("25 s ahead", Offline.needsLine(s.copy(bufferedMs = 85_000), saved = false))
         assertTrue("5 s ahead", Offline.needsLine(s.copy(bufferedMs = 65_000), saved = false))
         assertTrue("filling up", Offline.needsLine(s.copy(playing = false, buffering = true, bufferedMs = 90_000), saved = false))
         assertFalse("a saved video uses no line", Offline.needsLine(s.copy(bufferedMs = 60_000, buffering = true), saved = true))
         assertFalse("paused", Offline.needsLine(s.copy(playing = false, bufferedMs = 60_000), saved = false))
         assertFalse("all of it is there", Offline.needsLine(s.copy(positionMs = 595_000, bufferedMs = 599_500), saved = false))
         assertTrue("a live stream says no length", Offline.needsLine(s.copy(durationMs = 0, bufferedMs = 64_000), saved = false))
-        assertTrue("before the player itself loads again, which is at 15 s", Offline.needsLine(s.copy(bufferedMs = 78_000), saved = false))
+        assertTrue("before the player itself loads again, which is at 30 s", Offline.needsLine(s.copy(bufferedMs = 93_000), saved = false))
     }
 
     @Test fun a_download_goes_from_one_connection_to_several_when_the_player_has_enough() {

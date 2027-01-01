@@ -364,7 +364,7 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
     override fun setHeight(h: Int) {
         if (h == height) return
         height = h
-        st.value = st.value.copy(height = h)
+        st.value = st.value.copy(height = h, heightPicked = h > 0)
         again()
     }
 

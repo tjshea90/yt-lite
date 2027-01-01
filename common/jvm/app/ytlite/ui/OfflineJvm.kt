@@ -687,14 +687,14 @@ class Offline(private val app: AppState, private val streamOf: suspend (String) 
         }
 
         /**
-         * M36: whether the video in the player needs the line for itself: it is filling up, or it streams with less than twenty seconds loaded ahead
-         * (it loads up to 45 and starts again at 15: at 20 a download steps aside in time). [saved]: it plays from this device. 1.20.1 held a download to one connection while anything played
+         * M36: whether the video in the player needs the line for itself: it is filling up, or it streams with less than 35 seconds loaded ahead
+         * (it loads up to 60 and starts again at 30: at 35 a download steps aside in time). [saved]: it plays from this device. 1.20.1 held a download to one connection while anything played
          */
         internal fun needsLine(s: PlayerState, saved: Boolean): Boolean = when {
             saved || !(s.playing || s.buffering) -> false
             s.buffering -> true
             s.durationMs > 0 && s.bufferedMs >= s.durationMs - 1_000 -> false         // all of it is there
-            else -> s.bufferedMs - s.positionMs < 20_000
+            else -> s.bufferedMs - s.positionMs < 35_000
         }
 
         /**
