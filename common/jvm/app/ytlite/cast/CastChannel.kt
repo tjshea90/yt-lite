@@ -47,7 +47,8 @@ internal class CastChannel(host: String, port: Int) {
     private val writer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "cast-write").apply { isDaemon = true } }
     private val ids = AtomicInteger(1)
     private val waiting = ConcurrentHashMap<Int, CompletableDeferred<JsonObject>>()
-    @Volatile private var heard = System.currentTimeMillis()
+    /** when the device last said something; nanoTime, so that a changed clock neither drops the connection nor keeps a dead one (compare by subtraction only) */
+    @Volatile private var heard = System.nanoTime()
     private val closing = java.util.concurrent.atomic.AtomicBoolean(false)
     val closed: Boolean get() = closing.get()
 
@@ -77,7 +78,7 @@ internal class CastChannel(host: String, port: Int) {
         }
         thread(isDaemon = true, name = "cast-read") { readLoop() }
         writer.scheduleWithFixedDelay({
-            if (System.currentTimeMillis() - heard > 20_000) fail("The device stopped answering")
+            if (System.nanoTime() - heard > SILENT_NS) fail("The device stopped answering")
             else write(NS_HEARTBEAT, "receiver-0", """{"type":"PING"}""")
         }, 5, 5, TimeUnit.SECONDS)
     }
@@ -149,7 +150,7 @@ internal class CastChannel(host: String, port: Int) {
                 if (len <= 0 || len > (4 shl 20)) throw IOException("bad frame")
                 val p = ByteArray(len)
                 inp.readFully(p)
-                heard = System.currentTimeMillis()
+                heard = System.nanoTime()
                 handle(p)
             }
         } catch (_: Exception) {
@@ -196,6 +197,10 @@ internal class CastChannel(host: String, port: Int) {
         val id = runCatching { msg["requestId"]?.jsonPrimitive?.intOrNull }.getOrNull()
         runCatching { onMessage(ns, source, msg) }
         if (id != null && id != 0) waiting.remove(id)?.complete(msg)
+    }
+
+    private companion object {
+        const val SILENT_NS = 20_000_000_000L
     }
 
     private object TrustAny : X509TrustManager {

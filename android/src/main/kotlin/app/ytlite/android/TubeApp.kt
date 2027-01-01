@@ -250,9 +250,12 @@ class AndroidPlatform(private val app: Application) : Platform {
             put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/YT Lite" + if (sub.isNotEmpty()) "/$sub" else "")
         }
         val r = app.contentResolver
-        val uri = r.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
-        r.openOutputStream(uri)?.use { out -> java.io.File(png).inputStream().use { it.copyTo(out) } } ?: return null
-        java.io.File(png).delete()
+        val uri = keepPicture(
+            java.io.File(png),
+            insert = { r.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) },
+            copy = { uri, from -> r.openOutputStream(uri)?.use { out -> from.inputStream().use { it.copyTo(out) } } != null },
+            drop = { r.delete(it, null, null) },
+        ) ?: return null
         if (clip) runCatching {
             val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
             cm.setPrimaryClip(android.content.ClipData.newUri(r, name, uri))
@@ -452,5 +455,24 @@ class AndroidPlatform(private val app: Application) : Platform {
         0x1 -> "1"; 0x2 -> "1b"; 0x4 -> "1.1"; 0x8 -> "1.2"; 0x10 -> "1.3"; 0x20 -> "2"; 0x40 -> "2.1"; 0x80 -> "2.2"; 0x100 -> "3"; 0x200 -> "3.1"
         0x400 -> "3.2"; 0x800 -> "4"; 0x1000 -> "4.1"; 0x2000 -> "4.2"; 0x4000 -> "5"; 0x8000 -> "5.1"; 0x10000 -> "5.2"
         else -> "0x" + Integer.toHexString(l)
+    }
+}
+
+/**
+ * The temporary [png] put into a new gallery row: [insert] makes the row, [copy] fills it (false: it could not). A row that was
+ * not filled is [drop]ped, not left empty in the gallery; the temporary file goes either way. The row, or null.
+ */
+internal fun <U : Any> keepPicture(png: java.io.File, insert: () -> U?, copy: (U, java.io.File) -> Boolean, drop: (U) -> Unit): U? {
+    try {
+        val row = insert() ?: return null
+        var filled = false
+        try {
+            filled = copy(row, png)
+        } finally {
+            if (!filled) runCatching { drop(row) }
+        }
+        return row.takeIf { filled }
+    } finally {
+        png.delete()
     }
 }

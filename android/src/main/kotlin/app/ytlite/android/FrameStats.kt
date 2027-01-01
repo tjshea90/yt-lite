@@ -9,6 +9,16 @@ import android.view.Window
 import app.ytlite.ui.FrameTimes
 import app.ytlite.ui.PerfReport
 
+/** how many of this screen's own refreshes a frame took longer than: 0, 1, or 2 (two or more); 0 while the refresh time is not known */
+internal fun refreshesOver(totalNs: Long, refreshNs: Long): Int = when {
+    refreshNs <= 0 || totalNs <= refreshNs -> 0
+    totalNs <= 2 * refreshNs -> 1
+    else -> 2
+}
+
+/** one refresh of a screen of [hz] in nanoseconds; 0 for a rate that makes no sense */
+internal fun refreshNanos(hz: Float): Long = if (hz > 0f) (1_000_000_000.0 / hz).toLong() else 0L
+
 /**
  * The numbers behind "is it smooth", for the report on the account page, so the next round of tuning starts from facts and not from guesses.
  * The system times every frame this window draws (FrameMetrics, Android 7+); this counts them by length and by the step that took longest.
@@ -43,6 +53,9 @@ object FrameStats {
         var over33 = 0L
         var over100 = 0L
         var over700 = 0L
+        /** frames longer than one and than two refreshes of this screen (see [refreshesOver]) */
+        var overOne = 0L
+        var overTwo = 0L
         val byStep = LongArray(STEPS.size)
         /** the same for the frames that missed a refresh of the screen (over 33 ms): the ones a person sees */
         val byStep33 = LongArray(STEPS.size)
@@ -51,8 +64,10 @@ object FrameStats {
         val worstNs = LongArray(WORST)
         val worstStep = Array(WORST) { "" }
 
-        fun add(total: Long, step: Int) {
+        fun add(total: Long, step: Int, refreshes: Int) {
             frames++
+            if (refreshes >= 1) overOne++
+            if (refreshes >= 2) overTwo++
             totalNs += total
             hist[((total + MS - 1) / MS).coerceIn(0L, HIST_MS.toLong()).toInt()]++
             if (total <= LATE_NS) return
@@ -95,6 +110,8 @@ object FrameStats {
     private val thread by lazy { HandlerThread("frame-stats", Process.THREAD_PRIORITY_BACKGROUND).also { it.start() } }
     private val handler by lazy { Handler(thread.looper) }
     private var window: Window? = null
+    /** one refresh of this screen, read at the first [attach] (65.3 Hz on the tablet: 15.3 ms, not the 16.7 of 60 Hz); 0: not known */
+    @Volatile private var refreshNs = 0L
 
     private val listener = Window.OnFrameMetricsAvailableListener { _, fm, dropped -> add(fm, dropped) }
 
@@ -102,6 +119,7 @@ object FrameStats {
     fun attach(w: Window) {
         if (window === w) return
         detach()
+        if (refreshNs == 0L) runCatching { @Suppress("DEPRECATION") val hz = w.windowManager.defaultDisplay.refreshRate; refreshNs = refreshNanos(hz) }
         runCatching { w.addOnFrameMetricsAvailableListener(listener, handler); window = w }
     }
 
@@ -126,12 +144,13 @@ object FrameStats {
             val v = fm.getMetric(STEPS[i].first)
             if (v > most) { most = v; step = i }
         }
+        val refreshes = refreshesOver(total, refreshNs)
         synchronized(lock) {
             missed += dropped
             // the first frame is the whole inflation of the screen: counted apart, not as a stutter
             if (first) { if (firstFrameNs == 0L) firstFrameNs = total; return }
-            all.add(total, step)
-            part?.add(total, step)
+            all.add(total, step, refreshes)
+            part?.add(total, step, refreshes)
         }
     }
 
@@ -153,6 +172,9 @@ object FrameStats {
         )
     }
 
+    /** nanoseconds as milliseconds with one decimal, no locale in it */
+    private fun tenths(ns: Long): String = ((ns + 50_000) / 100_000).let { "${it / 10}.${it % 10}" }
+
     /** the report's lines (empty before the first frame was counted) */
     fun report(): String = synchronized(lock) {
         val sb = StringBuilder()
@@ -167,6 +189,10 @@ object FrameStats {
             .append(PerfReport.upTo(c.quantileMs(0.5))).append(", nine in ten ").append(PerfReport.upTo(c.quantileMs(0.9))).append("). Missed a refresh (over 33 ms): ")
             .append(c.over33).append(" = ").append(c.over33 * 100 / c.frames).append("%; over 100 ms ").append(c.over100)
             .append(", over 700 ms ").append(c.over700).append(". Over the 60 Hz budget (17 ms): ").append(c.late).append(" = ").append(c.late * 100 / c.frames).append("%\n")
+        val one = refreshNs
+        if (one > 0) sb.append("  Against this screen's own refresh of ").append(tenths(one)).append(" ms: over one (").append(tenths(one)).append(" ms): ")
+            .append(c.overOne).append(" = ").append(c.overOne * 100 / c.frames).append("%; over two (").append(tenths(2 * one)).append(" ms): ")
+            .append(c.overTwo).append(" = ").append(c.overTwo * 100 / c.frames).append("%\n")
         if (c.over33 > 0) sb.append("  What the frames over 33 ms spent most time on: ")
             .append(c.steps33().joinToString(", ") { it.first + " " + it.second }).append('\n')
         if (c.late > 0) {

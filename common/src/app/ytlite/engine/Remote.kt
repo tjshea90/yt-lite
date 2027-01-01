@@ -1,5 +1,6 @@
 package app.ytlite.engine
 
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.concurrent.Volatile
 
@@ -36,7 +37,8 @@ object Remote {
         val text = runCatching { Net.get(CLIENTS_URL) }.getOrNull() ?: return false
         val list = runCatching { clients(text) }.getOrNull() ?: return false
         Clients.PLAYERS = list
-        runCatching { clientsFile?.writeText(text); versionFile?.writeText(appVersion) }
+        // (file work: the check is started from the main thread)
+        withContext(Sys.IO) { runCatching { clientsFile?.writeText(text); versionFile?.writeText(appVersion) } }
         return true
     }
 

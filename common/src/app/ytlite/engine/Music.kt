@@ -279,5 +279,8 @@ object Music {
     }
 
     /** the pictures come small ("=w120-h120-..."); ask for a size that stays sharp on a large cover */
-    private fun square(u: String): String = u.replace(Regex("=w\\d+-h\\d+"), "=w544-h544")
+    private fun square(u: String): String = u.replace(SQUARE, "=w544-h544")
+
+    /** compiled once, not for every row */
+    private val SQUARE = Regex("=w\\d+-h\\d+")
 }

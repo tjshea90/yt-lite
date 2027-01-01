@@ -430,7 +430,9 @@ internal class GlPicture(private val dir: File, private val onFailed: (GlPicture
         val mine = !guardOn
         if (mine) guard(true)
         try {
-            while (GLES20.glGetError() != GLES20.GL_NO_ERROR) { /* an old error is not this texture's */ }
+            // (an old error is not this texture's. At most 16 reads: a driver that keeps saying the context is lost would hold this thread for ever)
+            var reads = 0
+            while (GLES20.glGetError() != GLES20.GL_NO_ERROR && ++reads < 16) { /* read away */ }
             val ids = IntArray(1)
             try {
                 s.detachFromGLContext()

@@ -265,6 +265,12 @@ internal object CastServer {
             }
             if (whole || pos > end || total == null) break
             piece = fetch(url, pos, min(pos + CHUNK - 1, end))
+            // a later piece must start at [pos]: a 200 starts at byte 0, and passed on it would be wrong bytes in the middle of the file.
+            // Nothing is sent: the connection ends short of its Content-Length and the TV asks again
+            if (piece.code != 206 || piece.header("Content-Range")?.startsWith("bytes $pos-") != true) {
+                piece.close()
+                throw IOException("wrong piece")
+            }
         }
     }
 

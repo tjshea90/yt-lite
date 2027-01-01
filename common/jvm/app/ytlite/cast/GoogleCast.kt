@@ -21,6 +21,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -91,6 +93,7 @@ class GoogleCast(
 
 /** What plays on one Cast device: the app's player controls drive it like the one on this device. */
 internal class CastPlayer(override val device: CastDevice, private val scope: CoroutineScope) : CastLink {
+    /** written from the reader thread, the UI and loads: only with update(), so that one never puts back what another has just changed */
     private val st = MutableStateFlow(PlayerState())
     override val state: StateFlow<PlayerState> = st
     override val lost = MutableStateFlow<String?>(null)
@@ -141,7 +144,7 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
     /** our player app in a receiver status: remember where to talk to it; false when it isn't running */
     private fun takeApp(r: JsonObject): Boolean {
         val s = r.obj("status") ?: return false
-        s.obj("volume")?.let { v -> st.value = st.value.copy(volume = v.num("level")?.toFloat() ?: st.value.volume, muted = (v["muted"] as? JsonPrimitive)?.content == "true") }
+        s.obj("volume")?.let { v -> st.update { it.copy(volume = v.num("level")?.toFloat() ?: it.volume, muted = (v["muted"] as? JsonPrimitive)?.content == "true") } }
         val apps = s["applications"] as? JsonArray ?: return false
         val app = apps.mapNotNull { it as? JsonObject }.firstOrNull { it.str("appId") == RECEIVER_APP } ?: return false
         transport = app.str("transportId") ?: return false
@@ -167,7 +170,7 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
     }
 
     private fun failed() {
-        st.value = st.value.copy(buffering = false, playing = false, error = tr("The TV couldn't play this video"))
+        st.update { it.copy(buffering = false, playing = false, error = tr("The TV couldn't play this video")) }
     }
 
     /** a MEDIA_STATUS of what plays now */
@@ -185,16 +188,17 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
         val pos = m.num("currentTime")?.let { (it * 1000).toLong() }
         val dur = m.obj("media")?.num("duration")?.takeIf { it > 0 }?.let { (it * 1000).toLong() }
         val ended = ps == "IDLE" && idle == "FINISHED"
-        val cur = st.value
-        st.value = cur.copy(
-            playing = ps == "PLAYING" || (ps == "BUFFERING" && cur.playing),
-            buffering = ps == "BUFFERING",
-            positionMs = if (ended) cur.durationMs.takeIf { it > 0 } ?: pos ?: cur.positionMs else pos ?: cur.positionMs,
-            durationMs = dur ?: cur.durationMs,
-            ended = ended,
-            speed = m.num("playbackRate")?.toFloat() ?: cur.speed,
-            error = null,
-        )
+        st.update { cur ->
+            cur.copy(
+                playing = ps == "PLAYING" || (ps == "BUFFERING" && cur.playing),
+                buffering = ps == "BUFFERING",
+                positionMs = if (ended) cur.durationMs.takeIf { it > 0 } ?: pos ?: cur.positionMs else pos ?: cur.positionMs,
+                durationMs = dur ?: cur.durationMs,
+                ended = ended,
+                speed = m.num("playbackRate")?.toFloat() ?: cur.speed,
+                error = null,
+            )
+        }
     }
 
     // ------------------------------------------------------------------ VideoPlayer
@@ -211,12 +215,12 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
         if (!sameVideo) { audioLang = null; height = 0 }
         val heights = castable(s.video).map { it.height }.filter { it > 0 }.distinct().sortedDescending()
         val langs = s.audio.mapNotNull { f -> f.audioLang?.let { it to (f.audioTrackName ?: it) } }.distinctBy { it.first }
-        st.value = PlayerState(
+        st.update { PlayerState(
             videoId = s.id, buffering = true, durationMs = s.lengthSec * 1000L, speed = o.speed,
             captions = caption, captionsTranslated = translateTo.takeIf { caption != null }, heights = heights, height = height,
             audioTracks = langs, audioTrack = audioLang ?: s.audio.firstOrNull { it.audioDefault }?.audioLang,
-            volume = st.value.volume, muted = st.value.muted, positionMs = o.startMs,
-        )
+            volume = it.volume, muted = it.muted, positionMs = o.startMs,
+        ) }
         send(o.startMs, o.autoplay)
     }
 
@@ -248,11 +252,11 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
         val online = YouTube.stream(s.id)
         if (stream?.id != s.id) return online
         stream = online
-        st.value = st.value.copy(
+        st.update { it.copy(
             heights = castable(online.video).map { it.height }.filter { it > 0 }.distinct().sortedDescending(),
             audioTracks = online.audio.mapNotNull { f -> f.audioLang?.let { it to (f.audioTrackName ?: it) } }.distinctBy { it.first },
             audioTrack = audioLang ?: online.audio.firstOrNull { it.audioDefault }?.audioLang,
-        )
+        ) }
         return online
     }
 
@@ -342,36 +346,36 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
 
     override fun play() {
         if (st.value.ended) { seekTo(0); cmd("PLAY") } else cmd("PLAY")
-        st.value = st.value.copy(playing = true, ended = false)
+        st.update { it.copy(playing = true, ended = false) }
     }
 
     override fun pause() {
         cmd("PAUSE")
-        st.value = st.value.copy(playing = false)
+        st.update { it.copy(playing = false) }
     }
 
     override fun seekTo(ms: Long) {
         cmd("SEEK") { put("currentTime", ms / 1000.0) }
-        st.value = st.value.copy(positionMs = ms, ended = false)
+        st.update { it.copy(positionMs = ms, ended = false) }
     }
 
     override fun setSpeed(x: Float) {
         cmd("SET_PLAYBACK_RATE") { put("playbackRate", x.toDouble()) }
         opts = opts.copy(speed = x)
-        st.value = st.value.copy(speed = x)
+        st.update { it.copy(speed = x) }
     }
 
     override fun setHeight(h: Int) {
         if (h == height) return
         height = h
-        st.value = st.value.copy(height = h, heightPicked = h > 0)
+        st.update { it.copy(height = h, heightPicked = h > 0) }
         again()
     }
 
     override fun setCaptions(c: Caption?, translateTo: String?) {
         caption = c
         this.translateTo = translateTo
-        st.value = st.value.copy(captions = c, captionsTranslated = translateTo.takeIf { c != null })
+        st.update { it.copy(captions = c, captionsTranslated = translateTo.takeIf { c != null }) }
         // off, or back on with the track that went with the video: just show or hide it
         if (c == null || (c == sentCaption && translateTo == sentTranslate)) {
             cmd("EDIT_TRACKS_INFO") { putJsonArray("activeTrackIds") { if (c != null) add(1) } }
@@ -384,15 +388,14 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
 
     override fun setAudioTrack(lang: String) {
         audioLang = lang
-        st.value = st.value.copy(audioTrack = lang)
+        st.update { it.copy(audioTrack = lang) }
         again()
     }
 
     /** the same video loaded again where it is (another quality, subtitle track or language) */
     private fun again() {
-        val s = st.value
         if (stream == null) return
-        st.value = s.copy(buffering = true)
+        val s = st.getAndUpdate { it.copy(buffering = true) }
         send(s.positionMs, s.playing || s.buffering)
     }
 
@@ -404,7 +407,7 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
         cmd("STOP")
         media = null
         stream = null
-        st.value = PlayerState(volume = st.value.volume, muted = st.value.muted)
+        st.update { PlayerState(volume = it.volume, muted = it.muted) }
     }
 
     override val hasVolume: Boolean get() = true
@@ -412,12 +415,12 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
     override fun setVolume(v: Float) {
         val x = v.coerceIn(0f, 1f)
         ch?.send(NS_RECEIVER, "receiver-0", json { put("type", "SET_VOLUME"); putJsonObject("volume") { put("level", x.toDouble()) } })
-        st.value = st.value.copy(volume = x)
+        st.update { it.copy(volume = x) }
     }
 
     override fun setMuted(on: Boolean) {
         ch?.send(NS_RECEIVER, "receiver-0", json { put("type", "SET_VOLUME"); putJsonObject("volume") { put("muted", on) } })
-        st.value = st.value.copy(muted = on)
+        st.update { it.copy(muted = on) }
     }
 
     override fun disconnect() {

@@ -17,3 +17,4 @@ hs_err_pid*.log
 *.aab
 # the non-secret, committed signing key (so every build -- here and in CI -- is signed identically and updates install over each other)
 !signing/ytlite.keystore
+__pycache__/

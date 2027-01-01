@@ -29,20 +29,6 @@ object Net {
         }
         .build()
 
-    /** a subtitle track, cleaned, as a file the desktop player can open; null when it can't be fetched */
-    fun captionFile(url: String): String? = runCatching {
-        if (url.startsWith("file:")) return java.io.File(java.net.URI(url)).takeIf { it.isFile }?.absolutePath
-        client.newCall(Request.Builder().url(url).build()).execute().use { r ->
-            if (!r.isSuccessful) return null
-            val f = java.io.File.createTempFile("ytlite-subs", ".vtt")
-            f.deleteOnExit()
-            // the cue settings after the times (YouTube's "align:start position:0%") pin captions where the player's
-            // own placement (margin, top or bottom, above the controls) can't move them: the player places them
-            f.writeText((r.body?.string() ?: "").replace(Regex("""(?m)^(\S+ --> \S+)[ \t]+.*$"""), "$1"))
-            f.absolutePath
-        }
-    }.getOrNull()
-
     private val JSON = "application/json".toMediaType()
 
     suspend fun get(url: String, headers: Map<String, String> = emptyMap()): String = withContext(Dispatchers.IO) {

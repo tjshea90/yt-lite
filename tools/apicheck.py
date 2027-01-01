@@ -89,11 +89,15 @@ ALLOW = (
     "android/os/Vibrator.areAllPrimitivesSupported",                        # same
     "android/os/Vibrator.vibrate(Landroid/os/VibrationEffect;Landroid/os/VibrationAttributes;)",   # Haptics.play, SDK_INT >= 33
     "android/security/NetworkSecurityPolicy.getDomainEncryptionMode",   # OkHttp AndroidDns, SDK-gated
+    "[MISSING CLASS] android/os/VibratorManager",                           # Haptics.vibrator, SDK_INT >= 31
+    "[MISSING CLASS] android/os/VibrationEffect$Composition",               # Haptics.composed (@RequiresApi 30)
+    "[MISSING CLASS] android/os/VibrationAttributes",                       # Haptics.play, SDK_INT >= 33
+    "[MISSING CLASS] android/util/CloseGuard",                              # OkHttp Android10Platform, SDK_INT >= 30 in both methods
 )
 
 # ---- scan dex ----------------------------------------------------------------------------------------------------
 ref = re.compile(r"invoke-\w+(?:/range)?\s+\{[^}]*\},\s+L((?:java|javax|android|org/json|org/xml|org/w3c|dalvik)/[^;]*);\.([^:]+):(\([^)]*\)\S+)")
-fref = re.compile(r"[is]get(?:-\w+)?\s+\w+,(?:\s+\w+,)?\s+L((?:java|javax|android|org/json|org/xml|org/w3c|dalvik)/[^;]*);\.([^:]+):")
+fref = re.compile(r"[is](?:get|put)(?:-\w+)?\s+\w+,(?:\s+\w+,)?\s+L((?:java|javax|android|org/json|org/xml|org/w3c|dalvik)/[^;]*);\.([^:]+):")
 hdr = re.compile(r"\|\[[0-9a-f]+\] (\S+)")
 problems = collections.defaultdict(set)
 with tempfile.TemporaryDirectory() as td:
@@ -121,7 +125,7 @@ with tempfile.TemporaryDirectory() as td:
                 ok = has_method(cls, name, desc)
             if ok is False:
                 problems[f"{cls}.{name}{desc}"].add(caller.split(":")[0])
-            elif ok is None and cls.startswith(("java/", "javax/")):
+            elif ok is None and cls.startswith(("java/", "javax/", "android/")):
                 problems[f"[MISSING CLASS] {cls}"].add(caller.split(":")[0])
 
 def area(c):  # which library does the caller belong to
