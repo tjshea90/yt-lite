@@ -29,7 +29,7 @@ class Probe : ComponentActivity() {
     private fun stream(id: String, w: JSONObject): Stream {
         fun f(itag: Int, mime: String, codecs: String, wd: Int, h: Int, bits: Int): Format {
             val o = w.getJSONObject("$itag"); fun r(k: String) = o.getJSONArray(k).let { it.getLong(0)..it.getLong(1) }
-            return Format(itag, "$base/$itag.mp4?$id", mime, codecs, wd, h, 0, bits, o.getLong("size"), r("init"), r("index"), sampleRate = if (h > 0) 0 else 44100, durationMs = 240_000)
+            return Format(itag, "$base/$itag.mp4?$id", mime, codecs, 0 * wd, h, 0, bits, o.getLong("size"), r("init"), r("index"), sampleRate = if (h > 0) 0 else 44100, durationMs = 240_000)
         }
         return Stream(id = id, title = "Test", author = "Test", channelId = "c", lengthSec = 240, views = 0, description = "", keywords = emptyList(), live = false, hls = null,
             video = listOf(f(136, "video/mp4", "avc1.4d401f", 1280, 720, 1_950_000), f(135, "video/mp4", "avc1.4d401e", 854, 480, 950_000), f(133, "video/mp4", "avc1.4d4015", 426, 240, 270_000)),
@@ -43,6 +43,8 @@ class Probe : ComponentActivity() {
         setContent { p.View(Modifier) }
         lifecycleScope.launch {
             val w = JSONObject(get("/where"))
+            for (c in android.media.MediaCodecList(0).codecInfos) if (!c.isEncoder && "video/avc" in c.supportedTypes) c.getCapabilitiesForType("video/avc").videoCapabilities.let { v ->
+                say("DECODER ${c.name} hardware ${c.isHardwareAccelerated} ${v.supportedWidths} x ${v.supportedHeights} 720p ${v.isSizeSupported(1280, 720)}") }
             line(p, w, "weak (900 kbit/s for 2 minutes)", "0=8000,30=900,150=8000", 195)
             line(p, w, "very weak (450 kbit/s for 1 minute)", "0=8000,30=450,90=8000", 120)
             line(p, w, "gone for 20 s", "0=8000,30=8,50=8000", 75)
