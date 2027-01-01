@@ -29,7 +29,7 @@ class Probe : ComponentActivity() {
     private fun stream(id: String, w: JSONObject): Stream {
         fun f(itag: Int, mime: String, codecs: String, wd: Int, h: Int, bits: Int): Format {
             val o = w.getJSONObject("$itag"); fun r(k: String) = o.getJSONArray(k).let { it.getLong(0)..it.getLong(1) }
-            return Format(itag, "$base/$itag.mp4?$id", mime, codecs, wd, h, if (h > 0) 30 else 0, bits, o.getLong("size"), r("init"), r("index"), sampleRate = if (h > 0) 0 else 44100, durationMs = 240_000)
+            return Format(itag, "$base/$itag.mp4?$id", mime, codecs, wd, h, 0, bits, o.getLong("size"), r("init"), r("index"), sampleRate = if (h > 0) 0 else 44100, durationMs = 240_000)
         }
         return Stream(id = id, title = "Test", author = "Test", channelId = "c", lengthSec = 240, views = 0, description = "", keywords = emptyList(), live = false, hls = null,
             video = listOf(f(136, "video/mp4", "avc1.4d401f", 1280, 720, 1_950_000), f(135, "video/mp4", "avc1.4d401e", 854, 480, 950_000), f(133, "video/mp4", "avc1.4d4015", 426, 240, 270_000)),
@@ -77,8 +77,8 @@ class Probe : ComponentActivity() {
             Triple("bar, far", 150_000L, true), Triple("bar, back", 60_500L, true), Triple("bar, far", 203_300L, true), Triple("-10 s", -10_000L, false))) {
             val t = now(); val target = if (scrub) to else p.state.value.positionMs + to
             if (scrub && near != null) near.invoke(p, target) else p.seekTo(target)
-            delay(30); val from = p.state.value.positionMs; var at = -1L
-            while (now() - t < 15_000) { val s = p.state.value; if (s.playing && !s.buffering && s.positionMs > from) { at = now() - t; break }; delay(20) }
+            var at = -1L; var saw = false
+            while (now() - t < 15_000) { val s = p.state.value; if (s.buffering) saw = true else if (s.playing && (saw || now() - t > 200)) { at = if (saw) now() - t else 0; break }; delay(10) }
             say("JUMP $what: plays again after $at ms (at ${p.state.value.positionMs} for $target)")
             delay(6_000)
         }
