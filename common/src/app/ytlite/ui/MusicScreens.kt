@@ -1,7 +1,5 @@
 package app.ytlite.ui
 
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -812,7 +810,7 @@ fun NowPlayingScreen(app: AppState) {
         )
     }
     // only what the cover draws of the player: the position, which changes twice a second, is the seek bar's
-    val moving by remember(app.player) { app.player.state.map { it.playing || it.buffering }.distinctUntilChanged() }
+    val moving by remember(app.player) { app.player.moving() }
         .collectAsState(app.player.state.value.let { it.playing || it.buffering })
     // paused: the cover sinks back a little, as music apps do
     val rest by animateFloatAsState(if (moving) 1f else 0.9f, spring(dampingRatio = 0.7f, stiffness = 300f))

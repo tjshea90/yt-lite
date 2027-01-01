@@ -8,6 +8,8 @@ import androidx.compose.ui.Modifier
 import app.ytlite.engine.Caption
 import app.ytlite.engine.Stream
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import okio.Path
 
 /**
@@ -174,6 +176,9 @@ data class PlayerState(
     val volume: Float = 1f,
     val muted: Boolean = false,
 )
+
+/** whether it plays or is about to, told only when that changes */
+fun VideoPlayer.moving(): kotlinx.coroutines.flow.Flow<Boolean> = state.map { it.playing || it.buffering }.distinctUntilChanged()
 
 data class PlayOptions(
     val startMs: Long = 0,
