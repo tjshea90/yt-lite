@@ -423,7 +423,7 @@ class Playback(private val app: AppState) {
         val s = stream ?: return
         if (s.live || s.video.isEmpty()) return
         val st = player.state.value
-        val h = if (keepHeight) st.height else 0
+        val h = if (keepHeight && st.heightPicked) st.height else 0   // M39: the quality of Settings is loaded as such again, not held like a picked one
         codecFor = null
         replay(st.positionMs, autoplay = st.playing || st.buffering) { if (h > 0) player.setHeight(h) }
     }

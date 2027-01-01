@@ -1,8 +1,8 @@
 package app.ytlite.ui
 
 /**
- * M39: every wait of the video loaded last, told apart: its start, after a jump, and a stop (it was playing and ran dry, or the connection was lost). A pause ends the count of a
- * wait, and the same video loaded again (a reconnect) goes on counting. Times are a clock that never goes back, in ms. For the account report and the performance test: memory only.
+ * M39: every wait of the video loaded last, told apart: its start, after a jump, and a stop (it was playing and ran dry, or the connection was lost). Only the time in which
+ * the video should be playing counts, and a reconnect goes on counting. Times are a clock that never goes back, in ms. For the account report and the performance test: memory only.
  */
 class Waits {
     enum class Kind { START, JUMP, STOP }
@@ -29,12 +29,11 @@ class Waits {
         begin(now, Kind.START, -1)
     }
 
-    /** the same video is loaded again: by itself after the connection was lost ([lost], the stop goes on), or because something was chosen (a start) */
-    fun again(now: Long, play: Boolean, lost: Boolean) {
-        wants = play
-        if (lost) { if (!waiting) begin(now, Kind.STOP, -1) } else { end(now); begin(now, Kind.START, -1) }
-        run(now)
-    }
+    /** the connection is lost and the player goes on trying: a stop, until it plays again (a start or a jump that was under way stays one) */
+    fun lost(now: Long) { if (!waiting) begin(now, Kind.STOP, -1) }
+
+    /** the video is put together anew where it stands (other captions were chosen): asked for, so no stop */
+    fun rebuilt(now: Long) { end(now); begin(now, Kind.START, -1) }
 
     /** the player has to wait for data; without a jump before it that is a stop, [aheadMs] with so much still loaded */
     fun buffering(now: Long, aheadMs: Long) { if (!waiting) begin(now, Kind.STOP, aheadMs) }

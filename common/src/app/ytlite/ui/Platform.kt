@@ -157,6 +157,8 @@ data class PlayerState(
     val heights: List<Int> = emptyList(),
     /** chosen height, 0 = automatic */
     val height: Int = 0,
+    /** M39: [height] was picked for this video by hand (the menu), so it is held whatever the connection gives; false: it is the one of Settings, which gives way for a while */
+    val heightPicked: Boolean = false,
     /** the picture and sound playing now, by YouTube's itag (0: unknown); Stats for nerds shows these (#167) */
     val videoItag: Int = 0,
     val audioItag: Int = 0,
@@ -231,6 +233,8 @@ interface VideoPlayer {
     fun play()
     fun pause()
     fun seekTo(ms: Long)
+    /** M39: a jump made on the seek bar: in a long video it may land up to 2.7 s beside [ms], at the start of the nearest piece, so that it plays on sooner */
+    fun seekNear(ms: Long) = seekTo(ms)
     fun setSpeed(x: Float)
     /** 0 = automatic */
     fun setHeight(h: Int)
@@ -243,7 +247,7 @@ interface VideoPlayer {
     fun setLoop(on: Boolean)
     /** full screen on a phone: the picture fills the screen, its edges cut (a pinch out), or fits whole (a pinch in) */
     fun setZoom(on: Boolean) {}
-    /** read up to 3 minutes ahead instead of 45 seconds (still in a small, fixed memory budget) */
+    /** read up to 3 minutes ahead instead of 1 minute (still in a small, fixed memory budget) */
     fun setReadAhead(long: Boolean) {}
     /**
      * where the video's surface can be chosen at all (Android 14+ has no choice: a SurfaceView). [setTextureSurface] is for the picture test only: a TextureView is the one
@@ -306,3 +310,21 @@ interface VideoPlayer {
 }
 
 val LocalPlatform = staticCompositionLocalOf<Platform> { error("no platform") }
+
+/**
+ * M39: how [o] stands now, for loading the same video again by itself after the connection was lost: everything that was chosen since it was loaded (speed, loop, captions and their
+ * translation) is kept, and the captions come from the [fresh] stream, whose addresses have not run out.
+ */
+fun againOptions(
+    o: PlayOptions, fresh: Stream, startMs: Long, autoplay: Boolean, speed: Float, loop: Boolean,
+    caption: Caption?, translateTo: String?, standby: Caption?, standbyTranslate: String?,
+): PlayOptions {
+    fun now(c: Caption?): Caption? = c?.let { old ->
+        fresh.captions.firstOrNull { it.lang == old.lang && it.auto == old.auto && it.name == old.name }
+            ?: fresh.captions.firstOrNull { it.lang == old.lang && it.auto == old.auto } ?: fresh.captions.firstOrNull { it.lang == old.lang } ?: old
+    }
+    return o.copy(
+        startMs = startMs, autoplay = autoplay, speed = speed, loop = loop, captions = now(caption), captionLang = translateTo,
+        standbyCaption = if (caption == null) now(standby) else null, standbyTranslate = if (caption == null) standbyTranslate else null,
+    )
+}

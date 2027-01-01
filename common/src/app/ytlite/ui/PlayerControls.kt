@@ -708,7 +708,7 @@ private fun TouchOverlay(
             }
             // outside full screen the bar ran to the video's edges and the handle stuck out past them (#56)
             Box(Modifier.padding(horizontal = if (fullscreen) 0.dp else 12.dp)) {
-                SeekBar(app, st, dragging, onDrag) { f -> player.seekTo((f * st.durationMs).toLong()); onDragEnd() }
+                SeekBar(app, st, dragging, onDrag) { f -> player.seekNear((f * st.durationMs).toLong()); onDragEnd() }
             }
             if (fullscreen) FullscreenActions(app) { poke() }
         }
@@ -889,7 +889,7 @@ private fun MouseOverlay(
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xAA000000))))
                 .padding(horizontal = 12.dp).padding(top = 24.dp, bottom = 4.dp),
         ) {
-            SeekBar(app, st, dragging, onDrag) { f -> player.seekTo((f * st.durationMs).toLong()); onDragEnd() }
+            SeekBar(app, st, dragging, onDrag) { f -> player.seekNear((f * st.durationMs).toLong()); onDragEnd() }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Bar(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"),
                     playFocus?.let { Modifier.focusRequester(it) } ?: Modifier) {

@@ -5,7 +5,7 @@ package app.ytlite.engine
  * each piece (about 5 s of video) is fetched, so it can be tested without a phone. Nothing that is loaded is ever thrown away: only the NEXT piece is smaller.
  */
 object LineRule {
-    /** one picture height the video has ([bitrate]: what its manifest says); [fits]: it can be taken now (its pieces join on, its address was not refused) */
+    /** one picture height the video has ([bitrate]: what its manifest says); [fits]: it can be taken now (its pieces join on) */
     class Size(val height: Int, val bitrate: Int, val fits: Boolean = true)
 
     /** the sound, and what the requests themselves cost, in bits a second */

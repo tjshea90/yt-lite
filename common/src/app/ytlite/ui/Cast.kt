@@ -86,6 +86,7 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     override fun play() = p.play()
     override fun pause() = p.pause()
     override fun seekTo(ms: Long) = p.seekTo(ms)
+    override fun seekNear(ms: Long) = p.seekNear(ms)
     override fun setSpeed(x: Float) = p.setSpeed(x)
     override fun setHeight(h: Int) = p.setHeight(h)
     override fun plays(f: app.ytlite.engine.Format) = p.plays(f)

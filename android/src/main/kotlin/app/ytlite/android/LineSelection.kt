@@ -59,8 +59,8 @@ internal class LineSelection(group: TrackGroup, tracks: IntArray, type: Int, pri
     override fun getSelectionReason() = reason
     override fun getSelectionData(): Any? = null
 
-    /** a refused address at the start of a load is not this height's fault (links that ran out, a client YouTube refuses): it fails at once, as with one stream, and the player asks for fresh links */
-    override fun excludeTrack(index: Int, exclusionDurationMs: Long): Boolean = s.started && super.excludeTrack(index, exclusionDurationMs)
+    /** a refused address is as good as never one height's fault (links that ran out, a client YouTube refuses): it fails at once, as with one stream, and the player asks for fresh links */
+    override fun excludeTrack(index: Int, exclusionDurationMs: Long): Boolean = false
 
     override fun updateSelectedTrack(playbackPositionUs: Long, bufferedDurationUs: Long, availableDurationUs: Long, queue: List<MediaChunk>, mediaChunkIterators: Array<out MediaChunkIterator>) {
         val nowMs = SystemClock.elapsedRealtime()
@@ -73,12 +73,7 @@ internal class LineSelection(group: TrackGroup, tracks: IntArray, type: Int, pri
             if (next === MediaChunkIterator.EMPTY) return true          // its index is not read yet: asked again once it is
             return next.next() && kotlin.math.abs(next.chunkStartTimeUs - last.endTimeUs) <= 500_000L
         }
-        val stream = IntArray(heights.size)
-        val sizes = heights.mapIndexed { n, (h, all) ->
-            val ok = all.firstOrNull { !isTrackExcluded(it, nowMs) }
-            stream[n] = ok ?: all.first()
-            LineRule.Size(h, getFormat(stream[n]).bitrate, ok != null && joins(ok))
-        }
+        val sizes = heights.map { (h, all) -> LineRule.Size(h, getFormat(all.first()).bitrate, joins(all.first())) }
         val now = heights.indexOfFirst { it.first <= s.height }.let { if (it < 0) heights.size - 1 else it }
         var bits = 0.0
         var stated = 0.0
@@ -93,6 +88,6 @@ internal class LineSelection(group: TrackGroup, tracks: IntArray, type: Int, pri
             if (s.started) line() else 0L, LineRule.share(bits, stated), speed,
         )
         if (to != now) { s.height = heights[to].first; s.changedAt = nowMs; reason = C.SELECTION_REASON_ADAPTIVE }
-        selected = stream[to]
+        selected = heights[to].second.first()
     }
 }

@@ -70,6 +70,8 @@ import app.ytlite.ui.Plane
 import app.ytlite.ui.Rgb
 import app.ytlite.ui.PlayerState
 import app.ytlite.ui.VideoPlayer
+import app.ytlite.ui.Waits
+import app.ytlite.ui.againOptions
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -105,6 +107,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         @Volatile var glPicture = true
         /** the last run stopped in the graphics driver while the own renderer started: off for THIS run whatever the setting says (Settings re-sends it at start); switching the setting off clears it */
         @Volatile var glOffThisRun = false
+        /** so many bytes must have come before the measured line speed is believed */
+        private const val LINE_BYTES = 512 * 1024L
     }
 
     override fun setReadAhead(long: Boolean) { longBuffer = long }
@@ -223,9 +227,15 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     // (the analytics listener's), read by it too; the decoder's own counters are read after ensureUpdated()
     private var statCounters: androidx.media3.exoplayer.DecoderCounters? = null
     private var statFirstPicture = 0L
-    private var statStalls = 0
-    private var statStallMs = 0L
-    private var stallStart = 0L
+    /** M39: the waits of the video loaded last (its start, after a jump, stops), and below what the connection gave it: for the account report, kept in memory only */
+    private val waits = Waits()
+    private var pieces = 0
+    private var pieceBits = 0L
+    private var pieceMs = 0L
+    private var slowestPiece = 0L
+    private var lastPieceHeight = 0
+    private var stepsDown = 0
+    private var stepsUp = 0
     private var statVideoId = ""
     /** what the decoder's counter of released pictures had already reached when the own renderer was made (a renderer made later in the same video counts from zero, the decoder's counter does not) */
     private var glBase = 0
@@ -243,11 +253,11 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         if (c == null && statFormat.isEmpty()) return null
         c?.ensureUpdated()
         val offsets = c?.videoFrameProcessingOffsetCount ?: 0
-        val waiting = stallStart != 0L
+        val now = android.os.SystemClock.elapsedRealtime()
+        val stops = waits.of(Waits.Kind.STOP, now)
         return app.ytlite.ui.PlaybackStats(
             videoId = statVideoId, decoder = statDecoder, format = statFormat, firstPictureAt = statFirstPicture,
-            stalls = statStalls + if (waiting) 1 else 0,
-            stallMs = statStallMs + if (waiting) android.os.SystemClock.elapsedRealtime() - stallStart else 0,
+            stalls = stops.times, stallMs = stops.ms,
             rendered = c?.renderedOutputBufferCount ?: 0, dropped = c?.droppedBufferCount ?: 0, skipped = c?.skippedOutputBufferCount ?: 0,
             maxDroppedInARow = c?.maxConsecutiveDroppedBufferCount ?: 0,
             // how long before its time a frame was ready: near 0 or below on average = the decoder is struggling
@@ -276,6 +286,15 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             append("Last video: ").append(statFormat).append(", decoder ").append(statDecoder.ifEmpty { "?" })
                 .append(", dropped frames ").append(statDropped).append('\n')
         }
+        // M39: does it stop to load, and is it the connection? Sums and counts only: no address, no title
+        waits.line(android.os.SystemClock.elapsedRealtime()).let { if (it.isNotEmpty()) append("Waits of the last video: ").append(it).append('\n') }
+        if (pieces > 0) {
+            append("Loading of the last video: ").append(pieces).append(" pieces of picture, on average ").append(if (pieceMs > 0) pieceBits / pieceMs else 0).append(" kbit/s, the slowest ").append(slowestPiece)
+                .append(" kbit/s; quality gave way ").append(stepsDown).append(" times, came back ").append(stepsUp).append(" times, last piece ").append(lastPieceHeight).append("p")
+            lineState?.let { append(" of ").append(it.pin).append("p") }
+            if (lineBytes >= LINE_BYTES) append("; the line is measured at ").append(meter.bitrateEstimate / 1000).append(" kbit/s")
+            append('\n')
+        }
     }
 
     private val st = MutableStateFlow(PlayerState())
@@ -283,7 +302,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     // M29: the player's copy of the one client (same connections, same caption cleaning) gives up on a read that stalls after 10 s instead
-    // of 30: a connection that stops sending mid-video is dropped and the piece asked again while the 15-45 s read-ahead still lasts.
+    // of 30: a connection that stops sending mid-video is dropped and the piece asked again while the 30-60 s read-ahead still lasts.
     // A live stream keeps 30 s (a broadcast can pause for longer), and so does the app's own server on 127.0.0.1 (LiveDvr), which asks
     // YouTube for an older piece, up to three times, before it answers anything
     @Volatile private var liveNow = false
@@ -484,7 +503,15 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 .build()
     }
 
+    // M39: what the connection gives, as the library measures it from the pieces themselves. Before half a megabyte has come its number is a guess by country and kind of network: not used
+    private val meter = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(ctx)
+    @Volatile private var lineBytes = 0L
+    /** the video plays at the quality of Settings and gives way while the line is too weak for it ([LineSelection]); null: Auto, a quality picked by hand, a live stream, a file */
+    @Volatile private var lineState: LineState? = null
+
     val exo: ExoPlayer = ExoPlayer.Builder(ctx, renderers)
+        .setBandwidthMeter(meter)
+        .setTrackSelector(androidx.media3.exoplayer.trackselection.DefaultTrackSelector(ctx, LineFactory({ if (lineBytes >= LINE_BYTES) meter.bitrateEstimate else 0L }, { lineState })))
         .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         .setHandleAudioBecomingNoisy(true)
@@ -498,12 +525,13 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         .setSeekBackIncrementMs(10_000)
         .setSeekForwardIncrementMs(10_000)
         // yt-lite (2 GB tablet): a short read-ahead in a small fixed budget (upstream: 1 to 5 minutes, up to 400 MB of the app's heap).
-        // 15 s to 45 s, at most 24 MB and a sixth of the heap (Settings → Read further ahead: up to 3 minutes and 48 MB, at most a quarter of the
-        // heap, so the setting does something on a 128 MB heap: about 32 MB there instead of the same 21 MB as without it).
+        // M39: 30 s to 60 s (it was 15 to 45: a hotspot that pauses for 20 s emptied it), at most 24 MB and a sixth of the heap (Settings → Read further ahead: up to 3 minutes and 48 MB, at most a quarter of the
+        // heap, so the setting does something on a 128 MB heap: about 32 MB there instead of the same 21 MB as without it). The memory is the same as before.
+        // It starts with 1 s loaded and goes on after a stop with 2 s (1.5 and 3 before); 11 s behind stay loaded, so the 10 s back button needs no network.
         .setLoadControl(
             DefaultLoadControl.Builder()
-                .setBufferDurationsMs(15_000, if (longBuffer) 180_000 else 45_000, 1_500, 3_000)
-                .setBackBuffer(5_000, true)
+                .setBufferDurationsMs(if (longBuffer) 60_000 else 30_000, if (longBuffer) 180_000 else 60_000, 1_000, 2_000)
+                .setBackBuffer(11_000, true)
                 .setTargetBufferBytes((if (longBuffer) minOf(48 * 1024 * 1024L, heap / 4) else minOf(24 * 1024 * 1024L, heap / 6)).toInt())
                 .setPrioritizeTimeOverSizeThresholds(false)
                 .build(),
@@ -651,6 +679,10 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private var recovering: kotlinx.coroutines.Job? = null
     private var recoverId: String? = null
     private var lastPos = 0L
+    /** M39: where you jumped to while the connection was being got back: the fresh links start there, not where it broke off */
+    private var seekWanted: Long? = null
+    /** M39: the quality picked by hand for the video loaded (0 = Auto); null: as Settings says. Kept when the video is loaded again by itself */
+    private var picked: Int? = null
     /** M32 F9: play or pause as last asked (a pause during a recovery is kept; it used to be undone by the value read before the waits) */
     @Volatile private var intent = true
     /** M32 F9: the last error's text, kept for after a recovery that gave up (sync() had cleared it while recovering) */
@@ -662,7 +694,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         if (recovering?.isActive == true && recoverId == s.id) return
         recovering?.cancel()
         recoverId = s.id
-        val pos = exo.currentPosition.takeIf { it > 0 } ?: lastPos
+        var pos = exo.currentPosition.takeIf { it > 0 } ?: lastPos
+        seekWanted = null
         val me = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             var n = 0
             var needFresh = fresh
@@ -687,7 +720,10 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     val got = runCatching { YouTube.stream(s.id, avoid) }.getOrNull()
                     if (got != null && stream?.id == s.id) {
                         refreshedId = s.id; refreshedAt = android.os.SystemClock.elapsedRealtime()
-                        load(got, opts.copy(startMs = pos, autoplay = intent))
+                        seekWanted?.let { pos = it }
+                        val height = picked
+                        load(got, againOptions(opts, got, pos, intent, exo.playbackParameters.speed, exo.repeatMode == Player.REPEAT_MODE_ONE, caption, translateTo, loadedCaption, loadedTranslate))
+                        if (height != null) setHeight(height)
                         exo.playWhenReady = intent
                         needFresh = false
                         // the answer of this try before the next one
@@ -706,6 +742,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 }
             }
             if (recovering === coroutineContext[kotlinx.coroutines.Job]) recovering = null
+            if (exo.playerError != null) waits.end(android.os.SystemClock.elapsedRealtime())     // given up
             sync()
         }
         recovering = me
@@ -721,6 +758,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             if (had == null) return
             // another network: the old pooled connections lead nowhere now
             runCatching { Net.client.connectionPool.evictAll() }
+            lineBytes = 0L          // what the old one gave says nothing about this one
             netChanged.trySend(Unit)
             scope.launch {
                 val s = stream ?: return@launch
@@ -792,12 +830,24 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             }
             override fun onPlaybackStateChanged(t: AnalyticsListener.EventTime, state: Int) {
                 val now = android.os.SystemClock.elapsedRealtime()
-                if (state == Player.STATE_BUFFERING) {
-                    // a wait after the picture was already showing, while it should be playing: the player ran out of data (the first load is not one)
-                    if (statFirstPicture != 0L && stallStart == 0L && exo.playWhenReady) stallStart = now
-                } else if (stallStart != 0L) {
-                    statStalls++; statStallMs += now - stallStart; stallStart = 0L
+                when {
+                    state == Player.STATE_BUFFERING -> waits.buffering(now, exo.totalBufferedDuration)
+                    state == Player.STATE_IDLE && recovering?.isActive == true -> waits.lost(now)
+                    else -> waits.end(now)
                 }
+            }
+            override fun onPositionDiscontinuity(t: AnalyticsListener.EventTime, oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) waits.jump(android.os.SystemClock.elapsedRealtime())
+            }
+            override fun onPlayWhenReadyChanged(t: AnalyticsListener.EventTime, playWhenReady: Boolean, reason: Int) = waits.wants(android.os.SystemClock.elapsedRealtime(), playWhenReady)
+            override fun onBandwidthEstimate(t: AnalyticsListener.EventTime, totalLoadTimeMs: Int, totalBytesLoaded: Long, bitrateEstimate: Long) { lineBytes += totalBytesLoaded }
+            override fun onLoadCompleted(t: AnalyticsListener.EventTime, info: LoadEventInfo, data: MediaLoadData) {
+                val h = data.trackFormat?.height ?: 0
+                if (data.trackType != C.TRACK_TYPE_VIDEO || data.dataType != C.DATA_TYPE_MEDIA || h <= 0) return
+                pieces++; pieceBits += info.bytesLoaded * 8; pieceMs += info.loadDurationMs
+                if (info.loadDurationMs > 0) (info.bytesLoaded * 8 / info.loadDurationMs).let { if (pieces == 1 || it < slowestPiece) slowestPiece = it }
+                if (lastPieceHeight != 0 && h < lastPieceHeight) stepsDown++ else if (lastPieceHeight != 0 && h > lastPieceHeight) stepsUp++
+                lastPieceHeight = h
             }
             // YouTube often turns down its machine translations (HTTP 429): then the track as it is
             override fun onLoadError(t: AnalyticsListener.EventTime, info: LoadEventInfo, data: MediaLoadData, error: IOException, wasCanceled: Boolean) {
@@ -850,7 +900,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         val heights = trackHeights
         val languages = trackLanguages
         val playingLang = trackPlayingLang
-        val pinned = exo.trackSelectionParameters.minVideoHeight.takeIf { it > 0 && it != Int.MAX_VALUE } ?: 0
+        val pinned = lineState?.pin ?: exo.trackSelectionParameters.minVideoHeight.takeIf { it > 0 && it != Int.MAX_VALUE } ?: 0
         st.update {
             it.copy(
                 videoId = stream?.id,
@@ -863,6 +913,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 idle = exo.playbackState == Player.STATE_IDLE && exo.playerError == null,
                 heights = heights,
                 height = pinned,
+                heightPicked = (picked ?: 0) > 0,
                 // the manifest names each representation by its itag (an audio one "itag-track")
                 videoItag = exo.videoFormat?.id?.toIntOrNull() ?: 0,
                 audioItag = exo.audioFormat?.id?.substringBefore('-')?.toIntOrNull() ?: 0,
@@ -888,11 +939,15 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         if (s.id != stream?.id) lastPos = o.startMs
         lastErr = null
         intent = o.autoplay
+        val same = stream?.id == s.id
+        seekWanted = null; picked = null
         stream = s
         liveNow = s.live
         opts = o
         statDropped = 0; statDecoder = ""; statFormat = ""; statColourFile = ""; statColourDecoder = ""
-        statCounters = null; glBase = 0; statFirstPicture = 0L; statStalls = 0; statStallMs = 0L; stallStart = 0L; statVideoId = s.id
+        statCounters = null; glBase = 0; statFirstPicture = 0L; statVideoId = s.id
+        // loaded again by itself after the connection was lost: the same watching, so its waits and pieces are counted on
+        if (!same || recovering?.isActive != true) { waits.load(android.os.SystemClock.elapsedRealtime(), o.autoplay); countPieces() }
         gl?.let { it.stats.reset(android.os.SystemClock.elapsedRealtime()); it.forget() }
         caption = o.captions
         translateTo = if (o.captions != null && o.captionLang != null && o.captions.lang.substringBefore('-') != o.captionLang) o.captionLang else null
@@ -902,7 +957,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         if (caption == null && loadedCaption?.let { YouTube.captionUrl(it, loadedTranslate) in refusedCaptions } == true) { loadedCaption = null; loadedTranslate = null }
         st.value = PlayerState(videoId = s.id, buffering = true, speed = o.speed, captions = caption, captionsTranslated = translateTo)
         // Settings → Default video quality: the video starts at it, or at the next best one it has, pinned (no ramp-up from a low quality) with the
-        // most bits at that size; "Auto" in the quality menu lets it adapt to the connection up to it again
+        // most bits at that size; "Auto" in the quality menu lets it adapt to the connection up to it again. M39: where the line gives less than that takes, the next pieces
+        // come smaller until it is better ([LineSelection]); a quality picked in the menu is held as before
         plan = if (o.quality >= 0 && !s.live && s.video.isNotEmpty()) Quality.plan(s.video, familyOrder(o), o.quality, plays = ::decodes, fits = ::fitsScreen, preferPremium = o.codec.isEmpty(), slow = if (o.fastDecoder) ::busyDecoder else { _ -> false }) else null
         // said in the report when the 60 fps rule moved the video to another codec (what the chosen one would have been is asked once more, without the rule)
         statCodecRule = plan?.takeIf { o.fastDecoder && it.format.fps > 30 }?.let { p ->
@@ -910,10 +966,12 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             if (plain != null && plain.family != p.family) "${p.family.uppercase()} instead of ${plain.family.uppercase()} (its decoder manages ${decoderRate(plain.format)} frames a second at that size, the video has ${plain.format.fps})" else ""
         } ?: ""
         val pin = plan?.format?.height ?: 0
+        // the same video again (a reconnect, another codec): at the height that could be had a moment ago
+        lineState = if (pin <= 0) null else lineState?.takeIf { same && it.pin == pin }?.also { it.started = false } ?: LineState(pin)
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
-            .setMinVideoSize(0, pin)
+            .setMinVideoSize(0, 0)
             .setMaxVideoSize(Int.MAX_VALUE, if (pin > 0) pin else o.maxHeight)
-            .setForceHighestSupportedBitrate(pin > 0)
+            .setForceHighestSupportedBitrate(false)
             .viewportFor(pin > 0)
             .setPreferredAudioLanguage(audioLang)      // null: the original track (the manifest's "main" one)
             .setPreferredTextLanguage(caption?.lang)
@@ -972,7 +1030,22 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         exo.play()
     }
     override fun pause() { intent = false; exo.pause() }
-    override fun seekTo(ms: Long) = exo.seekTo(ms)
+    override fun seekTo(ms: Long) {
+        if (recovering?.isActive == true && !liveNow) seekWanted = ms
+        exo.seekTo(ms)
+    }
+
+    /** the pieces are about 5 s long: a jump into the middle of one loads and decodes it from its start. In a long video a seek bar is not that exact anyway (a pixel is half a second or more) */
+    override fun seekNear(ms: Long) {
+        val long = !liveNow && exo.duration.let { it != C.TIME_UNSET && it >= 270_000L }
+        if (!long) { seekTo(ms); return }
+        try {
+            exo.setSeekParameters(androidx.media3.exoplayer.SeekParameters(2_700_000L, 2_700_000L))
+            seekTo(ms)
+        } finally { exo.setSeekParameters(androidx.media3.exoplayer.SeekParameters.EXACT) }
+    }
+
+    private fun countPieces() { pieces = 0; pieceBits = 0L; pieceMs = 0L; slowestPiece = 0L; lastPieceHeight = 0; stepsDown = 0; stepsUp = 0 }
 
     override fun setSpeed(x: Float) {
         exo.playbackParameters = PlaybackParameters(x); sync()
@@ -991,6 +1064,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     }
 
     override fun setHeight(h: Int) {
+        picked = h.coerceAtLeast(0)
+        lineState = null
         val p: TrackSelectionParameters.Builder = exo.trackSelectionParameters.buildUpon()
         if (h <= 0) p.setMinVideoSize(0, 0).setMaxVideoSize(Int.MAX_VALUE, opts.maxHeight).setForceHighestSupportedBitrate(false)
         else p.setMinVideoSize(0, h).setMaxVideoSize(Int.MAX_VALUE, h).setForceHighestSupportedBitrate(true)
@@ -1012,6 +1087,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         loadedTranslate = translateTo
         val pos = exo.currentPosition
         val playing = exo.playWhenReady
+        lineState?.started = false
+        waits.rebuilt(android.os.SystemClock.elapsedRealtime())
         exo.setMediaItem(item(s), pos)
         exo.prepare()
         exo.playWhenReady = playing
@@ -1029,6 +1106,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         loadedTranslate = null
         val pos = exo.currentPosition
         val playing = exo.playWhenReady
+        lineState?.started = false
+        waits.rebuilt(android.os.SystemClock.elapsedRealtime())
         exo.setMediaItem(item(s), pos)
         exo.prepare()
         exo.playWhenReady = playing
@@ -1154,9 +1233,10 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         exo.clearMediaItems()
         gl?.forget()
         stream = null
+        seekWanted = null; picked = null; lineState = null
         st.value = PlayerState()
         // the performance test's counters are of a video that is no longer there (the report's "Last video" line keeps what it knew)
-        statCounters = null; glBase = 0; statFirstPicture = 0L; statStalls = 0; statStallMs = 0L; stallStart = 0L; statVideoId = ""
+        statCounters = null; glBase = 0; statFirstPicture = 0L; statVideoId = ""
     }
 
     @Composable
